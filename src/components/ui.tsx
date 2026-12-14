@@ -8,7 +8,7 @@ export const cn = (...v: ClassValue[]) => twMerge(clsx(v));
 
 // shadcn/ui-style primitives (pattern: cva variants + Slot), themed with Torch tokens.
 const button = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[10px] text-[15px] font-semibold min-h-11 px-4 transition-colors disabled:opacity-50 disabled:pointer-events-none",
+  "inline-flex items-center justify-center gap-2 text-center rounded-[10px] text-[15px] font-semibold min-h-11 px-4 transition-colors disabled:opacity-50 disabled:pointer-events-none",
   {
     variants: {
       variant: {

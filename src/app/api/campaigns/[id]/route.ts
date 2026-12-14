@@ -3,7 +3,7 @@ import { q, q1, tx } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { notFound } from "@/lib/errors";
 import { bumpPolicy, computeOccurrences, type CampaignRow } from "@/domain/campaigns";
-import { CampaignInput, assertRefs } from "../route";
+import { CampaignBase, assertRefs } from "../route";
 
 export const GET = authed<{ id: string }>(async ({ req, user, params }) => {
   const ws = await wsOf(req, user);
@@ -16,7 +16,7 @@ export const GET = authed<{ id: string }>(async ({ req, user, params }) => {
 
 export const PATCH = authed<{ id: string }>(async ({ req, user, params }) => {
   const ws = await wsOf(req, user);
-  const b = await body(req, CampaignInput.partial());
+  const b = await body(req, CampaignBase.partial());
   await assertRefs(ws.id, b);
   return tx(async (c) => {
     const cur = await q1<CampaignRow>(`SELECT * FROM campaigns WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, [ws.id, params.id], c);

@@ -27,6 +27,7 @@ const securityHeaders = [
 const config: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  devIndicators: false,
   serverExternalPackages: ["sharp", "pg", "graphile-worker", "@node-rs/argon2", "opentype.js"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

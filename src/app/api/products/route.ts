@@ -5,15 +5,25 @@ import { audit } from "@/lib/audit";
 import { validatePurchaseUrl } from "@/lib/urls";
 import { AppError } from "@/lib/errors";
 
-export const ProductInput = z.object({
+// Base has no defaults so PATCH (partial) never overwrites fields the client did not send.
+export const ProductBase = z.object({
   name: z.string().trim().min(1).max(160),
-  kind: z.enum(["book", "course", "service", "other"]).default("book"),
-  approvedDescription: z.string().max(1500).default(""),
-  approvedFacts: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
-  purchaseUrl: z.string().max(500).optional().nullable(),
-  price: z.string().regex(/^\d+(\.\d{1,2})?$/).optional().nullable(),
-  currency: z.string().regex(/^[A-Z]{3}$/).optional().nullable(),
-  coverAssetId: z.string().uuid().optional().nullable(),
+  kind: z.enum(["book", "course", "service", "other"]),
+  approvedDescription: z.string().max(1500),
+  approvedFacts: z.array(z.string().trim().min(1).max(300)).max(20),
+  purchaseUrl: z.string().max(500).nullable(),
+  price: z.string().regex(/^\d+(\.\d{1,2})?$/).nullable(),
+  currency: z.string().regex(/^[A-Z]{3}$/).nullable(),
+  coverAssetId: z.string().uuid().nullable(),
+});
+export const ProductInput = ProductBase.extend({
+  kind: ProductBase.shape.kind.default("book"),
+  approvedDescription: ProductBase.shape.approvedDescription.default(""),
+  approvedFacts: ProductBase.shape.approvedFacts.default([]),
+  purchaseUrl: ProductBase.shape.purchaseUrl.optional(),
+  price: ProductBase.shape.price.optional(),
+  currency: ProductBase.shape.currency.optional(),
+  coverAssetId: ProductBase.shape.coverAssetId.optional(),
 });
 
 export const GET = authed(async ({ req, user }) => {

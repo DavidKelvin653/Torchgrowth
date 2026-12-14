@@ -32,9 +32,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHeader title="Calendar" subtitle={`Times shown in ${tz}. Campaign slots appear before their content is prepared (about 36 hours ahead).`}
-        action={<div className="flex items-center gap-2">
+        action={<div className="flex flex-wrap items-center gap-2">
           <Button asChild size="sm" aria-label="Previous month"><Link href={`/calendar?m=${prev}`}><ChevronLeft size={18} /></Link></Button>
-          <span className="min-w-[130px] text-center font-bold">{month.toFormat("LLLL yyyy")}</span>
+          <span className="min-w-[104px] text-center font-bold">{month.toFormat("LLLL yyyy")}</span>
           <Button asChild size="sm" aria-label="Next month"><Link href={`/calendar?m=${next}`}><ChevronRight size={18} /></Link></Button>
           <Button asChild size="sm" variant="ghost"><Link href="/calendar">Today</Link></Button>
         </div>} />

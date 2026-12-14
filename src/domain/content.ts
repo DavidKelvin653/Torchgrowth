@@ -57,12 +57,21 @@ export async function generateDraft(workspaceId: string, productId: string, opts
     if (content) source = "ai";
   }
   let variant = opts.variant ?? 0;
+  let usedAngle: Angle = angle;
   if (!content) {
     content = templateContent(product, brand, angle, variant);
-    // Skip near-identical posts by rotating to another approved fact.
-    for (let i = 1; i < 6 && recent.some((r) => similarity(r, content!.caption) > 0.8); i++) {
-      variant++;
-      content = templateContent(product, brand, angle, variant);
+    // Skip near-identical posts: first rotate approved facts, then move to the next content angle.
+    const order = [angle, ...ANGLES.filter((a) => a !== angle)];
+    search: for (const a of order) {
+      for (let i = 0; i < Math.max(1, product.approvedFacts.length); i++) {
+        const candidate = templateContent(product, brand, a, (opts.variant ?? 0) + i);
+        if (!recent.some((r) => similarity(r, candidate.caption) > 0.8)) {
+          content = candidate;
+          usedAngle = a;
+          variant = (opts.variant ?? 0) + i;
+          break search;
+        }
+      }
     }
   }
   if (recent.some((r) => similarity(r, content!.caption) > 0.9)) throw new AppError("DUPLICATE_CONTENT", "Generated content is too similar to a recent post. Add more approved facts or edit manually.", 409);
@@ -83,8 +92,8 @@ export async function generateDraft(workspaceId: string, productId: string, opts
     renderWarnings = g.warnings;
   }
   return {
-    ...content, source, angle, destinationUrl, mediaAssetId, renderWarnings,
-    generator: { kind: source, angle, variant, templateId: content.templateId, templateVersion: TEMPLATE_VERSION, factsVersion: product.factsVersion, productId, altText: `${content.headline}. ${content.subheadline ?? ""}`.trim() },
+    ...content, source, angle: usedAngle, destinationUrl, mediaAssetId, renderWarnings,
+    generator: { kind: source, angle: usedAngle, variant, templateId: content.templateId, templateVersion: TEMPLATE_VERSION, factsVersion: product.factsVersion, productId, altText: `${content.headline}. ${content.subheadline ?? ""}`.trim() },
   };
 }
 

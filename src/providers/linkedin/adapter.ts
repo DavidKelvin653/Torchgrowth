@@ -56,8 +56,11 @@ export class LinkedInRestAdapter implements PublishingProvider {
     try {
       res = await this.fetch(url, { ...init, signal: AbortSignal.timeout(this.opts.timeoutMs ?? 30000), redirect: "error" });
     } catch (e) {
-      const code = (e as { cause?: { code?: string } }).cause?.code ?? "";
-      if (NOT_SENT_CODES.has(code)) throw new ProviderError("not_sent", `Could not reach LinkedIn (${code}); request was not sent`);
+      const cause = (e as { cause?: { code?: string; message?: string; errors?: { code?: string }[] } }).cause;
+      const codes = [cause?.code, ...(cause?.errors ?? []).map((x) => x.code)].filter(Boolean) as string[];
+      // All connection attempts failed before any byte was sent, or fetch refused locally (e.g. blocked port).
+      if ((codes.length && codes.every((c) => NOT_SENT_CODES.has(c))) || cause?.message === "bad port")
+        throw new ProviderError("not_sent", `Could not reach LinkedIn (${codes.join(",") || cause?.message}); request was not sent`);
       // Timeout or connection drop after the request may have been transmitted.
       throw new ProviderError(phase === "create" ? "ambiguous" : "server", `Network error talking to LinkedIn: ${(e as Error).name}`);
     }

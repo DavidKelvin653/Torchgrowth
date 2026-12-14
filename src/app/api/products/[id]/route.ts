@@ -5,9 +5,9 @@ import { audit } from "@/lib/audit";
 import { validatePurchaseUrl } from "@/lib/urls";
 import { AppError, notFound } from "@/lib/errors";
 import { bumpPolicy } from "@/domain/campaigns";
-import { ProductInput } from "../route";
+import { ProductBase } from "../route";
 
-const Patch = ProductInput.partial().extend({ confirmUrl: z.boolean().optional(), archive: z.boolean().optional() });
+const Patch = ProductBase.partial().extend({ confirmUrl: z.boolean().optional(), archive: z.boolean().optional() });
 
 type P = { id: string; purchase_url: string | null; approved_description: string; approved_facts: string[]; price: string | null; currency: string | null; url_confirmed_at: Date | null };
 

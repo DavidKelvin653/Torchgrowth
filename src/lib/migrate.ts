@@ -26,7 +26,7 @@ export async function migrate(dir = path.resolve(process.cwd(), "migrations")): 
       await c.query("COMMIT");
     } catch (e) {
       await c.query("ROLLBACK");
-      throw new Error(`Migration ${f} failed: ${(e as Error).message}`);
+      throw new Error(`Migration ${f} failed: ${(e as Error).message}`, { cause: e });
     } finally {
       c.release();
     }

@@ -1,0 +1,8 @@
+# Torch Growth
+
+Master scope: `TORCH_GROWTH_MVP.md`. Progress and verified evidence: `BUILD_STATUS.md`. Licences: `THIRD_PARTY.md`.
+LinkedIn endpoint facts are NOT verified against live LinkedIn yet; see `docs/linkedin-integration.md`.
+
+Commands: `pnpm dev`, `pnpm worker`, `pnpm db:migrate`, `pnpm owner:create --email …`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (needs Postgres DB `torch_test`), `pnpm test:e2e` (needs DB server; set `PW_CHROMIUM_PATH` if Playwright's bundled browser is absent), `pnpm build`.
+
+Invariants: never send without approval/authorization; never blind-retry ambiguous sends; never fake analytics or receipts; mock provider never in production.

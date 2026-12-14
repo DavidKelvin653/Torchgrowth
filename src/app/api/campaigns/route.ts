@@ -6,20 +6,29 @@ import { audit } from "@/lib/audit";
 import { AppError } from "@/lib/errors";
 import { ANGLES } from "@/content/types";
 
-export const CampaignInput = z.object({
+// Base has no defaults so PATCH (partial) only touches fields that were sent.
+export const CampaignBase = z.object({
   name: z.string().trim().min(1).max(120),
-  goal: z.string().max(300).default(""),
+  goal: z.string().max(300),
   connectionId: z.string().uuid(),
   productIds: z.array(z.string().uuid()).min(1).max(20),
   weekdays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
   localTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   timezone: z.string().refine((t) => IANAZone.isValidZone(t), "Unknown timezone"),
   startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),
-  approvalMode: z.enum(["MANUAL", "AUTO"]).default("MANUAL"),
-  contentTypes: z.array(z.enum(["text", "image"])).min(1).default(["text", "image"]),
-  angleRotation: z.array(z.enum(ANGLES)).min(1).optional(),
-  maxDailyPosts: z.number().int().min(1).max(3).default(1),
+  endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  approvalMode: z.enum(["MANUAL", "AUTO"]),
+  contentTypes: z.array(z.enum(["text", "image"])).min(1),
+  angleRotation: z.array(z.enum(ANGLES)).min(1),
+  maxDailyPosts: z.number().int().min(1).max(3),
+});
+export const CampaignInput = CampaignBase.extend({
+  goal: CampaignBase.shape.goal.default(""),
+  endsOn: CampaignBase.shape.endsOn.default(null),
+  approvalMode: CampaignBase.shape.approvalMode.default("MANUAL"),
+  contentTypes: CampaignBase.shape.contentTypes.default(["text", "image"]),
+  angleRotation: CampaignBase.shape.angleRotation.optional(),
+  maxDailyPosts: CampaignBase.shape.maxDailyPosts.default(1),
 });
 
 export async function assertRefs(workspaceId: string, b: { connectionId?: string; productIds?: string[] }) {

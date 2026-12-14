@@ -1,0 +1,43 @@
+# Self-hosted deployment: web + always-on worker + PostgreSQL with durable volumes.
+# The database port is NOT published. Put an HTTPS reverse proxy (see docs/deployment.md) in front of "web".
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: torch
+      POSTGRES_DB: torch
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U torch"], interval: 10s, retries: 10 }
+
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment: { ASSET_ROOT: /data/assets }
+    command: ["sh", "-c", "pnpm db:migrate && pnpm start"]
+    depends_on: { db: { condition: service_healthy } }
+    volumes: [assets:/data/assets]
+    ports: ["127.0.0.1:3000:3000"]   # only reachable via the local reverse proxy
+    healthcheck: { test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/api/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""], interval: 30s, retries: 3 }
+    stop_grace_period: 30s
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment: { ASSET_ROOT: /data/assets }
+    command: ["node", "--import", "tsx", "src/worker/main.ts"]   # node directly so SIGTERM reaches the worker
+    depends_on: { db: { condition: service_healthy } }
+    volumes: [assets:/data/assets]
+    stop_grace_period: 60s   # lets an in-flight send finish; interrupted sends are reconciled, never resent blindly
+
+volumes:
+  pgdata:
+  assets:
+
+secrets:
+  db_password:
+    file: ./secrets/db_password.txt

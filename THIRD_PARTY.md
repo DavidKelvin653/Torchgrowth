@@ -1,0 +1,37 @@
+# Third-party components
+
+Recorded 14 Dec 2026. Versions are pinned in `package.json` / `pnpm-lock.yaml`. `pnpm audit --prod`: no known vulnerabilities at time of recording.
+Production dependency licences (`pnpm licenses list --prod`): MIT 86, Apache-2.0 11, ISC 9, LGPL-3.0-or-later 2, BSD-3-Clause 1, 0BSD 1, Python-2.0 1, CC-BY-4.0 1.
+
+| Component | Version | Licence | Purpose | Integration | Notes / obligations |
+|---|---|---|---|---|---|
+| next (vercel/next.js) | 16.5.1 | MIT | Web UI + API routes | npm dependency | — |
+| react / react-dom | 19.3.1 | MIT | UI | npm | — |
+| graphile-worker | 0.18.1 | MIT | Durable Postgres job queue, cron, retries | npm; jobs enqueued via its SQL `add_job` inside our transactions | Chosen over BullMQ: no Redis needed |
+| pg (node-postgres) | 8.23.1 | MIT | Database driver | npm | — |
+| sharp | 0.35.6 | Apache-2.0 | Image decode/re-encode, graphic compositing | npm | Ships prebuilt **libvips** binaries (`@img/sharp-libvips-*` 1.3.5, **LGPL-3.0-or-later**), dynamically linked. Keep the libvips licence notice and allow relinking/replacement when distributing. |
+| FFmpeg / ffprobe | system package (Debian bookworm in Docker) | LGPL-2.1+/GPL-2+ depending on build | Video probe, decode check, H.264/AAC normalization | Separate executable invoked with argument arrays | Debian's build includes libx264 (GPL). We run it as a separate program and do not link it; if you redistribute the Docker image, include FFmpeg/x264 source offer + licences. Get legal review before commercial redistribution. |
+| zod | 4.6.7 | MIT | Input + AI output validation | npm | — |
+| luxon | 3.7.2 | MIT | IANA timezone / DST scheduling | npm | — |
+| jose | 6.x | MIT | OIDC id_token verification (JWKS) | npm | — |
+| @node-rs/argon2 | 2.2.2 | MIT | Owner password hashing (Argon2id) | npm | — |
+| opentype.js | 2.0.2 | MIT | Text measurement + glyph paths for graphics | npm | — |
+| Inter font (rsms/inter) | system fonts-inter (4.x) | OFL-1.1 | Graphic typography (bundled in `assets/fonts/`) | Files copied; licence at `assets/fonts/LICENSE-Inter.txt` | OFL: may not sell the font by itself; keep licence |
+| tailwindcss / @tailwindcss/postcss | 4.3.5 | MIT | Styling | npm (dev/build) | — |
+| class-variance-authority, clsx, tailwind-merge, @radix-ui/react-slot | 0.7.1 / 2.1.1 / 3.7.3 / 1.5.3 | Apache-2.0 / MIT / MIT / MIT | shadcn/ui-pattern primitives | npm | shadcn/ui (MIT) used as a **pattern** (cva + Slot); components hand-written, not copied, because the shadcn registry is not reachable from the build environment |
+| lucide-react | 1.91.0 | ISC | Icons | npm | — |
+| caniuse-lite | (transitive, via Next) | CC-BY-4.0 | Browser data for build tooling | transitive | attribution retained in package |
+| vitest | 5.1.2 | MIT | Unit/integration tests | dev | — |
+| @playwright/test | 1.66.0 | Apache-2.0 | E2E + responsive tests | dev | — |
+| typescript, eslint, typescript-eslint, tsx | 5.9.3 / 10 / 8 / 4.23 | Apache-2.0 / MIT / MIT / MIT | Tooling | dev | TypeScript 7 (native) not adopted yet: Next.js compatibility unverified |
+
+## Evaluated and not incorporated
+
+| Upstream | Decision |
+|---|---|
+| gitroomhq/postiz-app (AGPL-3.0) | Not copied, linked or forked. Publishing/state design written clean-room from the spec and LinkedIn docs. |
+| inovector/mixpost | Not used. |
+| taskforcesh/bullmq | Not needed: Graphile Worker avoids a Redis service. |
+| nextauthjs/next-auth | Not adopted: single-owner credentials login is simpler as server sessions (hashed session IDs in Postgres, Argon2id, HttpOnly/SameSite cookies, CSRF tokens). |
+| remotion-dev/remotion | Not used (conditional commercial licence). Template video rendering is deferred to P1.1; FFmpeg is the planned renderer. |
+| BerriAI/litellm, langchain-ai/langgraphjs | Not needed: a direct OpenAI-compatible adapter suffices; no orchestration framework in P1. |

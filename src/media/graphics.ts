@@ -145,7 +145,7 @@ async function renderAt(input: GraphicInput, s: number): Promise<{ png: Buffer; 
   svg.push(textPaths(F.bold, [brand.slice(0, 48)], pad + 22, pad + brandSize - 2, brandSize, 1.2, "#F5F6F8"));
 
   const composites: NonNullable<Parameters<ReturnType<typeof sharp>["composite"]>[0]> = [];
-  let textX = pad;
+  const textX = pad;
   let textW = W - pad * 2;
   const top = pad + brandSize + Math.round(H * 0.07 * s);
 

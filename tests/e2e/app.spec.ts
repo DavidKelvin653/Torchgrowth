@@ -1,0 +1,213 @@
+import { expect, test, type Page } from "@playwright/test";
+import fs from "node:fs";
+import pg from "pg";
+import sharp from "sharp";
+import { E2E_ENV } from "../../playwright.config";
+import { OWNER } from "./global-setup";
+
+// End-to-end against the real Next.js app, real PostgreSQL and the real worker process.
+// The LinkedIn side uses the MOCK provider (labelled in the UI): nothing is published anywhere.
+
+const db = () => new pg.Client({ connectionString: E2E_ENV.DATABASE_URL });
+async function sql<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
+  const c = db();
+  await c.connect();
+  try {
+    return (await c.query(text, params)).rows as T[];
+  } finally {
+    await c.end();
+  }
+}
+
+const STATE = "data/e2e-session.json";
+/** Logs in once and reuses the session cookie (the login rate limiter allows 8 attempts per 15 min per email). */
+async function login(page: Page) {
+  if (fs.existsSync(STATE)) {
+    await page.context().addCookies(JSON.parse(fs.readFileSync(STATE, "utf8")).cookies);
+    await page.goto("/");
+    if (!page.url().includes("/login")) return;
+  }
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(OWNER.email);
+  await page.getByLabel("Password").fill(OWNER.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL("/");
+  await page.context().storageState({ path: STATE });
+}
+
+const COVER = "data/e2e-cover.png";
+test.beforeAll(async () => {
+  const svg = `<svg width="600" height="900" xmlns="http://www.w3.org/2000/svg"><rect width="600" height="900" fill="#1F3B57"/><rect x="40" y="40" width="520" height="820" fill="none" stroke="#E8C27A" stroke-width="8"/><rect x="90" y="330" width="420" height="16" fill="#E8C27A"/><rect x="90" y="380" width="300" height="12" fill="#E8C27A" opacity=".7"/></svg>`;
+  await sharp(Buffer.from(svg)).png().toFile(COVER);
+});
+
+test("T01/T21: private routes require auth and CSRF", async ({ page, request }) => {
+  expect((await request.get("/api/posts")).status()).toBe(401);
+  expect((await request.post("/api/system/stop", { data: { stopped: true } })).status()).toBe(401);
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login/);
+  await login(page);
+  // Authenticated but without CSRF token → rejected.
+  const r = await page.request.post("/api/system/stop", { data: { stopped: true } });
+  expect(r.status()).toBe(403);
+  expect((await r.json()).error.code).toBe("CSRF_REJECTED");
+  expect((await sql<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`))[0]!.value.stopped).toBe(false);
+  const health = await (await request.get("/api/health/ready")).json();
+  expect(Object.keys(health).sort()).toEqual(["database", "status", "worker"]);
+});
+
+test("vertical slice: connect (mock) → product → generate → preview → publish → evidence", async ({ page }) => {
+  await login(page);
+
+  // Connect and explicitly confirm the account.
+  await page.goto("/connections");
+  await expect(page.getByText("LinkedIn app not configured on this server")).toBeVisible();
+  await page.getByRole("button", { name: /Add MOCK account/ }).click();
+  await expect(page.getByText("Confirm this account")).toBeVisible();
+  await page.getByRole("checkbox", { name: /is the profile the/ }).check();
+  await page.getByRole("button", { name: "Confirm account" }).click();
+  await expect(page.getByText("Connected & confirmed")).toBeVisible();
+
+  // Upload a cover with rights confirmation; create a product; confirm its link.
+  await page.goto("/library");
+  await page.getByLabel("Choose file").setInputFiles(COVER);
+  await page.getByRole("checkbox", { name: /own or am licensed/ }).check();
+  await page.getByRole("button", { name: "Upload" }).click();
+  await expect(page.locator("text=valid").first()).toBeVisible();
+  await page.getByRole("button", { name: "+ Add product" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Money Mechanics");
+  await page.getByLabel("Approved description").fill("A practical guide to how money moves through a small business.");
+  await page.getByLabel(/Approved facts/).fill("Explains cash flow with worked examples\nShows how to price services for profit\nIncludes a simple monthly money routine");
+  await page.getByLabel("Purchase link (https)").fill("https://example.com/money-mechanics");
+  await page.getByLabel("Cover image").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Add product" }).click();
+  await page.getByRole("button", { name: /I checked it: confirm link/ }).click();
+  await expect(page.getByText("link confirmed")).toBeVisible();
+
+  // Generate from approved facts with no AI model, render the graphic, preview.
+  await page.goto("/studio");
+  await page.getByLabel("Product (optional)").selectOption({ label: "Money Mechanics" });
+  await page.getByLabel("Content angle").selectOption("book-feature");
+  await page.getByRole("button", { name: "Generate" }).click();
+  await expect(page.getByText("Written by deterministic templates from approved facts only.")).toBeVisible();
+  const preview = page.getByRole("article", { name: "Post preview" });
+  await expect(preview).toContainText("Money Mechanics");
+  await expect(preview).toContainText("https://example.com/money-mechanics");
+  const img = preview.getByRole("img", { name: "Attached graphic preview" });
+  await expect(img).toBeVisible();
+  await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1080);
+  await page.screenshot({ path: "docs/screenshots/mock-studio-desktop.png", fullPage: true });
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await page.waitForURL(/\/posts\//);
+
+  // Explicit confirmation, then the worker publishes via the MOCK provider.
+  await page.getByRole("button", { name: "Publish now…" }).click();
+  await expect(page.getByText("Send to the MOCK provider (nothing is published).")).toBeVisible();
+  await page.getByRole("checkbox", { name: /approve this exact post/ }).check();
+  const [resp] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/publish-now")),
+    page.getByRole("button", { name: "Confirm publish" }).click(),
+  ]);
+  expect(resp.status(), await resp.text()).toBe(200);
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByText("Publication evidence")).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 45_000 });
+  await expect(page.getByText("Provider accepted", { exact: true })).toBeVisible();
+  await expect(page.getByText("MOCK receipt: nothing was sent to LinkedIn.")).toBeVisible();
+  await expect(page.getByText(/urn:li:share:MOCK-/).first()).toBeVisible();
+  await page.screenshot({ path: "docs/screenshots/mock-post-evidence-desktop.png", fullPage: true });
+
+  const rows = await sql<{ status: string; evidence_level: string; is_mock: boolean; attempts: number }>(
+    `SELECT p.status, pb.evidence_level, pb.is_mock, (SELECT count(*)::int FROM publish_attempts a WHERE a.post_id=p.id) attempts FROM posts p JOIN publications pb ON pb.post_id=p.id`);
+  expect(rows).toEqual([{ status: "PROVIDER_ACCEPTED", evidence_level: "PROVIDER_ACCEPTED", is_mock: true, attempts: 1 }]);
+
+  // Dashboard counts match the database (T24).
+  await page.goto("/");
+  await expect(page.getByText(/Accepted \(30d\) · 1 mock/)).toBeVisible();
+  await expect(page.getByText("Worker online").first()).toBeVisible();
+});
+
+test("campaign: create draft, authorize, exact UTC slots for 09:00 Africa/Lagos", async ({ page }) => {
+  await login(page);
+  await page.goto("/campaigns/new");
+  await page.getByLabel("Name", { exact: true }).fill("MMM daily 9am");
+  await page.getByRole("button", { name: "Save draft campaign" }).click();
+  await page.waitForURL(/\/campaigns\/[0-9a-f-]{36}$/);
+  await expect(page.getByText("draft", { exact: true })).toBeVisible();
+  const slots = page.locator("li", { hasText: "Africa/Lagos" }).filter({ hasText: /T08:00:00Z/ });
+  expect(await slots.count()).toBeGreaterThanOrEqual(5);
+  await page.getByRole("checkbox", { name: /I authorize this campaign/ }).check();
+  await page.getByRole("button", { name: /Authorize & activate/ }).click();
+  await expect(page.getByText("active", { exact: true })).toBeVisible();
+  // Worker planner materializes occurrences within ~1 minute.
+  await expect(async () => {
+    const n = await sql<{ n: number }>(`SELECT count(*)::int n FROM occurrences`);
+    expect(n[0]!.n).toBeGreaterThanOrEqual(7);
+  }).toPass({ timeout: 80_000 });
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByText(/Paused\. No new sends will start\./)).toBeVisible();
+});
+
+test("T01: workspaces are isolated", async ({ page }) => {
+  await login(page);
+  const owner = await sql<{ id: string }>(`SELECT id FROM users WHERE email=$1`, [OWNER.email]);
+  const [ws1] = await sql<{ id: string }>(`SELECT workspace_id AS id FROM workspace_members WHERE user_id=$1 LIMIT 1`, [owner[0]!.id]);
+  const [conn] = await sql<{ id: string }>(`INSERT INTO social_connections(workspace_id, provider, external_account_id, author_urn, status) VALUES ($1,'mock','iso-'||gen_random_uuid(),'urn:li:person:iso','ACTIVE') RETURNING id`, [ws1!.id]);
+  const [post] = await sql<{ id: string }>(`INSERT INTO posts(workspace_id, connection_id, status) VALUES ($1,$2,'DRAFT') RETURNING id`, [ws1!.id, conn!.id]);
+  const png = await sharp({ create: { width: 300, height: 300, channels: 3, background: "#000" } }).png().toBuffer();
+  const key = `aa/${crypto.randomUUID()}.png`;
+  fs.mkdirSync(`${E2E_ENV.ASSET_ROOT}/aa`, { recursive: true });
+  fs.writeFileSync(`${E2E_ENV.ASSET_ROOT}/${key}`, png);
+  await sql(`INSERT INTO assets(workspace_id, kind, storage_key, sha256, mime, byte_size, validation_status) VALUES ($1,'image',$2,'x','image/png',$3,'VALID')`, [ws1!.id, key, png.length]);
+  // Sanity: the owner can read its own post and asset.
+  expect((await page.request.get(`/api/posts/${post!.id}`, { headers: { "x-workspace-id": ws1!.id } })).status()).toBe(200);
+  const [ws2] = await sql<{ id: string }>(`INSERT INTO workspaces(owner_id, name) VALUES ($1,'MoneyShift Africa') RETURNING id`, [owner[0]!.id]);
+  await sql(`INSERT INTO workspace_members(workspace_id, user_id) VALUES ($1,$2)`, [ws2!.id, owner[0]!.id]);
+  const r = await page.request.get(`/api/posts/${post!.id}`, { headers: { "x-workspace-id": ws2!.id } });
+  expect(r.status()).toBe(404);
+  const foreign = await page.request.get(`/api/posts`, { headers: { "x-workspace-id": "00000000-0000-4000-8000-000000000000" } });
+  expect(foreign.status()).toBe(404);
+  // Media of a workspace the user does not belong to is not served.
+  const [stranger] = await sql<{ id: string }>(`INSERT INTO users(email, password_hash) VALUES ('stranger@e2e.test','x') RETURNING id`);
+  const [ws3] = await sql<{ id: string }>(`INSERT INTO workspaces(owner_id, name) VALUES ($1,'Not yours') RETURNING id`, [stranger!.id]);
+  const [asset] = await sql<{ id: string }>(`SELECT id FROM assets WHERE storage_key=$1`, [key]);
+  expect((await page.request.get(`/api/assets/${asset!.id}/file`)).status()).toBe(200);
+  await sql(`UPDATE assets SET workspace_id=$1 WHERE id=$2`, [ws3!.id, asset!.id]);
+  expect((await page.request.get(`/api/assets/${asset!.id}/file`)).status()).toBe(404);
+});
+
+test("T26: worker offline is shown", async ({ page }) => {
+  await login(page);
+  await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
+  await page.goto("/");
+  await expect(page.getByText("Worker offline").first()).toBeVisible();
+});
+
+const PAGES = ["/", "/connections", "/studio", "/library", "/calendar", "/campaigns", "/history", "/settings"];
+for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
+  test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });
+    const page = await ctx.newPage();
+    await login(page);
+    for (const path of PAGES) {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, `${path} overflows by ${overflow}px at ${width}px`).toBeLessThanOrEqual(1);
+      if (label === "390" || label === "1440") {
+        const name = path === "/" ? "dashboard" : path.slice(1);
+        fs.mkdirSync("docs/screenshots", { recursive: true });
+        await page.screenshot({ path: `docs/screenshots/mock-${name}-${label}.png`, fullPage: label === "390" });
+      }
+    }
+    if (width < 768) {
+      await page.goto("/");
+      await expect(page.getByRole("navigation", { name: "Main" }).last()).toBeVisible();
+      const btn = page.getByRole("button", { name: "More" });
+      const box = await btn.boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+    await ctx.close();
+  });
+}

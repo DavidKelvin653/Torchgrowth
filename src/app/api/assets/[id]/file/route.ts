@@ -1,17 +1,22 @@
 import fs from "node:fs";
 import { Readable } from "node:stream";
 import { authed } from "@/lib/api";
-import { cookies } from "next/headers";
-import { WORKSPACE_COOKIE } from "@/lib/auth";
-import { requireWorkspace } from "@/lib/workspace";
-import { getAsset } from "@/domain/assets";
+import { q1 } from "@/lib/db";
+import { notFound } from "@/lib/errors";
+import { isUuid } from "@/lib/workspace";
+import type { AssetRow } from "@/domain/assets";
 import { assetPath } from "@/media/storage";
 
-// Authenticated media download (img/video tags send cookies, not custom headers; workspace comes from the cookie, verified).
+// Authenticated media download. <img>/<video> tags send cookies but no custom headers, so access is
+// authorized by the requesting user's membership of the asset's own workspace.
 export const GET = authed<{ id: string }>(async ({ req, user, params }) => {
-  const wsId = req.headers.get("x-workspace-id") ?? (await cookies()).get(WORKSPACE_COOKIE)?.value;
-  const ws = await requireWorkspace(user.id, wsId);
-  const a = await getAsset(ws.id, params.id);
+  if (!isUuid(params.id)) throw notFound("Asset");
+  const a = await q1<AssetRow>(
+    `SELECT a.* FROM assets a JOIN workspace_members m ON m.workspace_id=a.workspace_id
+      WHERE a.id=$1 AND m.user_id=$2 AND a.deleted_at IS NULL`,
+    [params.id, user.id],
+  );
+  if (!a) throw notFound("Asset");
   const p = assetPath(a.storage_key);
   const stat = await fs.promises.stat(p);
   const range = req.headers.get("range");
