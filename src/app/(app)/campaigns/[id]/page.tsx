@@ -1,0 +1,69 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireWs } from "@/lib/page";
+import { q, q1 } from "@/lib/db";
+import { env } from "@/lib/env";
+import { computeOccurrences, type CampaignRow } from "@/domain/campaigns";
+import { Badge, Card, CardTitle, PageHeader, StatusBadge, fmtDate } from "@/components/ui";
+import { CampaignControls } from "./controls";
+
+export const metadata = { title: "Campaign" };
+const DAYS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export default async function CampaignPage({ params }: { params: Promise<{ id: string }> }) {
+  const { ws } = await requireWs();
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  const c = await q1<CampaignRow & { authorized_at: Date | null }>(`SELECT * FROM campaigns WHERE workspace_id=$1 AND id=$2`, [ws.id, id]);
+  if (!c) notFound();
+  const conn = (await q1<{ display_name: string | null; provider: string; status: string; external_account_id: string }>(`SELECT display_name, provider, status, external_account_id FROM social_connections WHERE id=$1`, [c.connection_id]))!;
+  const prods = await q<{ name: string; purchase_url: string | null; url_confirmed_at: Date | null }>(`SELECT name, purchase_url, url_confirmed_at FROM products WHERE id = ANY($1::uuid[])`, [c.product_ids]);
+  const upcoming = computeOccurrences(c, new Date(), new Date(Date.now() + 21 * 864e5)).slice(0, 5);
+  const occ = await q<{ id: string; intended_local_date: string; scheduled_at: Date; state: string; reason: string | null; post_id: string | null; post_status: string | null }>(
+    `SELECT o.id, o.intended_local_date, o.scheduled_at, o.state, o.reason, o.post_id, p.status AS post_status FROM occurrences o LEFT JOIN posts p ON p.id=o.post_id WHERE o.campaign_id=$1 ORDER BY o.scheduled_at DESC LIMIT 40`, [id]);
+  const authorized = c.authorized_policy_version === c.policy_version;
+  return (
+    <>
+      <PageHeader title={c.name} subtitle={c.goal || "Organic recurring campaign"} action={<Badge tone={c.status === "ACTIVE" ? "ok" : c.status === "NEEDS_REAUTHORIZATION" ? "bad" : "warn"}>{c.status.replace("_", " ").toLowerCase()}</Badge>} />
+      <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+        <div className="space-y-4">
+          <Card>
+            <CardTitle title="Authorized policy" subtitle={`Version ${c.policy_version}${authorized ? ` · authorized ${fmtDate(c.authorized_at, ws.timezone)}` : " · not authorized"}`} />
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <div><dt className="text-muted">Account</dt><dd className="font-semibold">{conn.display_name} {conn.provider === "mock" && <Badge tone="warn">MOCK</Badge>} <span className="text-xs text-muted">({conn.status.toLowerCase()})</span></dd></div>
+              <div><dt className="text-muted">Schedule</dt><dd className="font-semibold">{c.weekdays.length === 7 ? "Every day" : c.weekdays.map((d) => DAYS[d]).join(", ")} at {c.local_time} {c.timezone}</dd></div>
+              <div><dt className="text-muted">Dates</dt><dd className="font-semibold">{c.starts_on} → {c.ends_on ?? "ongoing"}</dd></div>
+              <div><dt className="text-muted">Approval</dt><dd className="font-semibold">{c.approval_mode === "AUTO" ? "Automatic within this policy" : "Owner approves each post"}</dd></div>
+              <div><dt className="text-muted">Limits</dt><dd className="font-semibold">{c.max_daily_posts} post/day for this campaign; account cap {ws.daily_post_cap}/day</dd></div>
+              <div><dt className="text-muted">Content</dt><dd className="font-semibold">{c.content_types.includes("image") ? "Text + branded graphic" : "Text only"}</dd></div>
+              <div className="sm:col-span-2"><dt className="text-muted">Products and links</dt>
+                <dd><ul className="mt-1 space-y-1">{prods.map((p) => <li key={p.name}>{p.name}: {p.purchase_url ? <><span className="break-all font-mono text-xs">{p.purchase_url}</span> {p.url_confirmed_at ? <Badge tone="ok">confirmed</Badge> : <Badge tone="bad">unconfirmed</Badge>}</> : <span className="text-muted">no link</span>}</li>)}</ul></dd></div>
+            </dl>
+          </Card>
+          <Card>
+            <CardTitle title="Next slots" subtitle="Exact instants. Shown in UTC so you can verify the timezone conversion." />
+            <ul className="divide-y divide-line text-sm">
+              {upcoming.map((o) => <li key={o.localDate} className="flex flex-wrap justify-between gap-2 py-2"><span><b>{o.localDate}</b> {o.slot} {c.timezone}</span><span className="font-mono text-xs text-muted">{o.at.toISOString().replace(".000", "")}</span></li>)}
+            </ul>
+          </Card>
+          <Card>
+            <CardTitle title="Occurrence history" />
+            {occ.length ? (
+              <ul className="divide-y divide-line text-sm">
+                {occ.map((o) => (
+                  <li key={o.id} className="flex flex-wrap items-center gap-2 py-2">
+                    <span className="w-28 font-semibold">{o.intended_local_date}</span>
+                    <Badge>{o.state.toLowerCase().replace("_", " ")}</Badge>
+                    {o.post_id && o.post_status && <Link href={`/posts/${o.post_id}`}><StatusBadge status={o.post_status} /></Link>}
+                    {o.reason && <span className="w-full text-xs text-muted">{o.reason}</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm text-muted">No occurrences yet. They appear once the campaign is authorized and the worker is running.</p>}
+          </Card>
+        </div>
+        <CampaignControls id={c.id} status={c.status} authorized={authorized} approvalMode={c.approval_mode} accountName={conn.display_name ?? "LinkedIn member"} isMock={conn.provider === "mock"} liveAllowed={conn.provider === "mock" || env().ALLOW_LIVE_PUBLISH} />
+      </div>
+    </>
+  );
+}

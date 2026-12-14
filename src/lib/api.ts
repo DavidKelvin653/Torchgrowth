@@ -1,0 +1,82 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { ZodError, type ZodType } from "zod";
+import { cookies } from "next/headers";
+import { randomUUID } from "node:crypto";
+import { AppError } from "./errors";
+import { SESSION_COOKIE, sessionFromToken, type SessionUser } from "./auth";
+import { env } from "./env";
+import { log } from "./log";
+import { safeEqual } from "./crypto";
+
+type Ctx<P> = { req: NextRequest; user: SessionUser; params: P; requestId: string };
+
+export function json(data: unknown, status = 200, requestId?: string) {
+  return NextResponse.json(data, { status, headers: requestId ? { "x-request-id": requestId } : undefined });
+}
+
+function errorResponse(e: unknown, requestId: string) {
+  if (e instanceof AppError) return json({ error: { code: e.code, message: e.message, requestId } }, e.status, requestId);
+  if (e instanceof ZodError)
+    return json(
+      { error: { code: "VALIDATION_ERROR", message: e.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "), requestId } },
+      422,
+      requestId,
+    );
+  log("error", "unhandled api error", { requestId, err: (e as Error)?.message });
+  return json({ error: { code: "INTERNAL_ERROR", message: "Unexpected error. Check server logs with the request ID.", requestId } }, 500, requestId);
+}
+
+/** CSRF: state-changing requests must carry the session's CSRF token and a same-origin Origin header. */
+function checkCsrf(req: NextRequest, user: SessionUser) {
+  const origin = req.headers.get("origin");
+  const allowed = new URL(env().APP_BASE_URL).origin;
+  const selfOrigin = req.nextUrl.origin;
+  if (origin && origin !== allowed && origin !== selfOrigin) throw new AppError("CSRF_REJECTED", "Cross-site request rejected", 403);
+  const token = req.headers.get("x-csrf-token") ?? "";
+  if (!token || !safeEqual(token, user.csrfToken)) throw new AppError("CSRF_REJECTED", "Missing or invalid CSRF token", 403);
+}
+
+export async function currentUser(): Promise<SessionUser | null> {
+  const jar = await cookies();
+  return sessionFromToken(jar.get(SESSION_COOKIE)?.value);
+}
+
+/** Wraps an authenticated route handler with auth, CSRF, error mapping and request IDs. */
+export function authed<P = Record<string, string>>(fn: (ctx: Ctx<P>) => Promise<Response | unknown>) {
+  return async (req: NextRequest, routeCtx: { params: Promise<P> }) => {
+    const requestId = randomUUID();
+    try {
+      const user = await currentUser();
+      if (!user) throw new AppError("UNAUTHENTICATED", "Sign in required", 401);
+      if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) checkCsrf(req, user);
+      const params = (await routeCtx.params) ?? ({} as P);
+      const out = await fn({ req, user, params, requestId });
+      if (out instanceof Response) {
+        out.headers.set("x-request-id", requestId);
+        return out;
+      }
+      return json(out ?? { ok: true }, 200, requestId);
+    } catch (e) {
+      return errorResponse(e, requestId);
+    }
+  };
+}
+
+export async function body<T>(req: NextRequest, schema: ZodType<T>): Promise<T> {
+  const len = Number(req.headers.get("content-length") ?? 0);
+  if (len > 256 * 1024) throw new AppError("PAYLOAD_TOO_LARGE", "Request body too large", 413);
+  let raw: unknown;
+  try {
+    raw = await req.json();
+  } catch {
+    throw new AppError("BAD_JSON", "Request body must be JSON", 400);
+  }
+  return schema.parse(raw);
+}
+
+import { requireWorkspace } from "./workspace";
+
+/** Resolves the active workspace from the x-workspace-id header, verifying membership server-side. */
+export async function wsOf(req: NextRequest, user: SessionUser) {
+  return requireWorkspace(user.id, req.headers.get("x-workspace-id"));
+}

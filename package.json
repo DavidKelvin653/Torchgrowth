@@ -1,0 +1,64 @@
+{
+  "name": "torch-growth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "worker": "tsx src/worker/main.ts",
+    "db:migrate": "tsx src/scripts/migrate.ts",
+    "owner:create": "tsx src/scripts/create-owner.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test --trace off",
+    "screenshots": "tsx tests/e2e/capture-screenshots.ts"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "2.2.2",
+    "@radix-ui/react-slot": "1.5.3",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "graphile-worker": "0.18.1",
+    "jose": "^6.3.1",
+    "lucide-react": "1.91.0",
+    "luxon": "3.7.2",
+    "next": "16.5.1",
+    "opentype.js": "2.0.2",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sharp": "0.35.6",
+    "tailwind-merge": "3.7.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.66.0",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/luxon": "3.7.6",
+    "@types/node": "^22.20.8",
+    "@types/pg": "8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.17.0",
+    "tailwindcss": "4.3.5",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "sharp",
+      "@node-rs/argon2"
+    ]
+  }
+}

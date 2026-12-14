@@ -1,0 +1,30 @@
+import { env, mockProviderAllowed } from "@/lib/env";
+import { AppError } from "@/lib/errors";
+import { LinkedInRestAdapter } from "./linkedin/adapter";
+import { MockProvider } from "./mock";
+import type { PublishingProvider } from "./types";
+
+let override: Partial<Record<string, PublishingProvider>> = {};
+let mockSingleton: MockProvider | null = null;
+
+/** Test hook: inject providers (e.g. a LinkedIn adapter pointed at a simulated API). */
+export function setProviderOverride(name: string, p: PublishingProvider | undefined) {
+  override = { ...override, [name]: p };
+}
+
+export function getProvider(name: string): PublishingProvider {
+  const o = override[name];
+  if (o) return o;
+  if (name === "mock") {
+    if (!mockProviderAllowed()) throw new AppError("MOCK_DISABLED", "Mock provider is disabled in this environment", 403);
+    mockSingleton ??= new MockProvider();
+    return mockSingleton;
+  }
+  if (name === "linkedin") {
+    const e = env();
+    if (!e.LINKEDIN_API_VERSION) throw new AppError("LINKEDIN_NOT_CONFIGURED", "LINKEDIN_API_VERSION is not configured", 503);
+    const baseUrl = e.NODE_ENV !== "production" ? process.env.LINKEDIN_API_BASE_OVERRIDE || undefined : undefined;
+    return new LinkedInRestAdapter({ apiVersion: e.LINKEDIN_API_VERSION, baseUrl });
+  }
+  throw new AppError("UNKNOWN_PROVIDER", `Unknown provider ${name}`, 500);
+}

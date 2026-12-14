@@ -1,0 +1,38 @@
+import { q, q1, type Queryable, pool } from "./db";
+import { notFound } from "./errors";
+
+export type Workspace = {
+  id: string;
+  name: string;
+  timezone: string;
+  brand_settings: Record<string, unknown>;
+  daily_post_cap: number;
+  status: string;
+};
+
+/** Returns the workspace only if the user is a member. Throws 404 otherwise (no existence leak). */
+export async function requireWorkspace(userId: string, workspaceId: string | null | undefined, c: Queryable = pool()): Promise<Workspace> {
+  if (!workspaceId || !/^[0-9a-f-]{36}$/i.test(workspaceId)) throw notFound("Workspace");
+  const ws = await q1<Workspace>(
+    `SELECT w.id, w.name, w.timezone, w.brand_settings, w.daily_post_cap, w.status
+       FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
+      WHERE w.id = $1 AND m.user_id = $2 AND w.status = 'ACTIVE'`,
+    [workspaceId, userId],
+    c,
+  );
+  if (!ws) throw notFound("Workspace");
+  return ws;
+}
+
+export async function listWorkspaces(userId: string): Promise<Workspace[]> {
+  return q<Workspace>(
+    `SELECT w.id, w.name, w.timezone, w.brand_settings, w.daily_post_cap, w.status
+       FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
+      WHERE m.user_id = $1 AND w.status = 'ACTIVE' ORDER BY w.created_at`,
+    [userId],
+  );
+}
+
+export function isUuid(v: unknown): v is string {
+  return typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+}

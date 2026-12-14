@@ -1,0 +1,67 @@
+"use client";
+import { createContext, useCallback, useContext, useState } from "react";
+import { useRouter } from "next/navigation";
+
+type Ctx = { csrf: string; workspaceId: string | null; tz: string };
+const AppCtx = createContext<Ctx>({ csrf: "", workspaceId: null, tz: "Africa/Lagos" });
+
+export function AppProvider({ value, children }: { value: Ctx; children: React.ReactNode }) {
+  return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
+}
+export const useApp = () => useContext(AppCtx);
+
+export class ApiError extends Error {
+  constructor(public code: string, message: string, public requestId?: string) {
+    super(message);
+  }
+}
+
+/** fetch wrapper: CSRF token + workspace header, JSON errors with stable codes. */
+export function useApi() {
+  const { csrf, workspaceId } = useApp();
+  return useCallback(
+    async <T = unknown,>(path: string, init: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> => {
+      const headers: Record<string, string> = { "x-csrf-token": csrf };
+      if (workspaceId) headers["x-workspace-id"] = workspaceId;
+      if (init.body !== undefined) headers["content-type"] = "application/json";
+      const res = await fetch(path, { method: init.method ?? (init.body || init.form ? "POST" : "GET"), headers, body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined), credentials: "same-origin" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new ApiError(data?.error?.code ?? "HTTP_" + res.status, data?.error?.message ?? `Request failed (${res.status})`, data?.error?.requestId);
+      return data as T;
+    },
+    [csrf, workspaceId],
+  );
+}
+
+/** Runs an action with busy/error state and refreshes server data on success. */
+export function useAction() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = useCallback(
+    async <T,>(fn: () => Promise<T>, opts: { refresh?: boolean } = {}): Promise<T | undefined> => {
+      setBusy(true);
+      setError(null);
+      try {
+        const out = await fn();
+        if (opts.refresh !== false) router.refresh();
+        return out;
+      } catch (e) {
+        setError(e instanceof ApiError ? `${e.message}${e.requestId ? ` (ref ${e.requestId.slice(0, 8)})` : ""}` : (e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [router],
+  );
+  return { busy, error, setError, run };
+}
+
+export function ErrorText({ error }: { error: string | null }) {
+  if (!error) return null;
+  return (
+    <p role="alert" className="mt-2 rounded-[10px] border border-bad/40 bg-bad/10 px-3 py-2 text-sm text-bad">
+      {error}
+    </p>
+  );
+}

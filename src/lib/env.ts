@@ -1,0 +1,77 @@
+import { z } from "zod";
+
+const bool = z
+  .enum(["true", "false", "1", "0", ""])
+  .optional()
+  .transform((v) => v === "true" || v === "1");
+
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  APP_BASE_URL: z.string().url().default("http://localhost:3000"),
+  DATABASE_URL: z.string().min(1),
+  SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
+  // Key ring: TOKEN_ENCRYPTION_KEY is the active key (base64, 32 bytes) at TOKEN_KEY_VERSION.
+  // Older keys may be supplied as TOKEN_ENCRYPTION_KEY_V<n> for decryption during rotation.
+  TOKEN_ENCRYPTION_KEY: z.string().min(1),
+  TOKEN_KEY_VERSION: z.coerce.number().int().positive().default(1),
+  LINKEDIN_CLIENT_ID: z.string().default(""),
+  LINKEDIN_CLIENT_SECRET: z.string().default(""),
+  LINKEDIN_REDIRECT_URI: z.string().default(""),
+  LINKEDIN_API_MODE: z.enum(["rest"]).default("rest"),
+  LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/, "LINKEDIN_API_VERSION must be YYYYMM").optional().or(z.literal("")),
+  LINKEDIN_SCOPES: z.string().default("openid profile w_member_social"),
+  ASSET_ROOT: z.string().default("./data/assets"),
+  APP_DEFAULT_TIMEZONE: z.string().default("Africa/Lagos"),
+  AI_PROVIDER: z.enum(["none", "openai-compatible"]).default("none"),
+  AI_BASE_URL: z.string().default(""),
+  AI_MODEL: z.string().default(""),
+  AI_API_KEY: z.string().default(""),
+  AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().max(4000).default(700),
+  ALLOW_LIVE_PUBLISH: bool,
+  ALLOW_MOCK_PROVIDER: bool,
+  MAX_IMAGE_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
+  MAX_VIDEO_BYTES: z.coerce.number().int().positive().default(100 * 1024 * 1024),
+  SCHEDULE_GRACE_MINUTES: z.coerce.number().int().positive().default(60),
+  WORKER_CONCURRENCY: z.coerce.number().int().positive().max(8).default(2),
+});
+
+export type Env = z.infer<typeof schema>;
+
+let cached: Env | null = null;
+
+/** Validates configuration. In production, insecure configurations are rejected. */
+export function env(): Env {
+  if (cached) return cached;
+  const parsed = schema.safeParse(process.env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    throw new Error(`Invalid configuration: ${issues}`);
+  }
+  const e = parsed.data;
+  if (e.NODE_ENV === "production") {
+    const problems: string[] = [];
+    if (!e.APP_BASE_URL.startsWith("https://")) problems.push("APP_BASE_URL must use https in production");
+    if (e.ALLOW_MOCK_PROVIDER) problems.push("ALLOW_MOCK_PROVIDER must be false in production");
+    if (e.SESSION_SECRET.includes("generate") || e.SESSION_SECRET.length < 48)
+      problems.push("SESSION_SECRET must be a random value of at least 48 characters in production");
+    if (e.LINKEDIN_REDIRECT_URI && !e.LINKEDIN_REDIRECT_URI.startsWith("https://"))
+      problems.push("LINKEDIN_REDIRECT_URI must use https in production");
+    if (problems.length) throw new Error(`Refusing insecure production configuration: ${problems.join("; ")}`);
+  }
+  cached = e;
+  return e;
+}
+
+export function resetEnvCache() {
+  cached = null;
+}
+
+export function linkedinConfigured(): boolean {
+  const e = env();
+  return Boolean(e.LINKEDIN_CLIENT_ID && e.LINKEDIN_CLIENT_SECRET && e.LINKEDIN_REDIRECT_URI && e.LINKEDIN_API_VERSION);
+}
+
+export function mockProviderAllowed(): boolean {
+  const e = env();
+  return e.NODE_ENV !== "production" && e.ALLOW_MOCK_PROVIDER;
+}
