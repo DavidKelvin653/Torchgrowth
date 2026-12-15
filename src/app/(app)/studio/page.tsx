@@ -14,7 +14,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   const products = await q<{ id: string; name: string; purchase_url: string | null; url_confirmed_at: Date | null; cover_asset_id: string | null }>(
     `SELECT id, name, purchase_url, url_confirmed_at, cover_asset_id FROM products WHERE workspace_id=$1 AND status='ACTIVE' ORDER BY name`, [ws.id]);
   const assets = await q<{ id: string; kind: string; original_name: string | null; width: number | null; height: number | null; template_id: string | null }>(
-    `SELECT id, kind, original_name, width, height, template_id FROM assets WHERE workspace_id=$1 AND deleted_at IS NULL AND validation_status='VALID' AND rights_confirmed ORDER BY created_at DESC LIMIT 60`, [ws.id]);
+    `SELECT id, kind, original_name, width, height, template_id FROM assets WHERE workspace_id=$1 AND deleted_at IS NULL AND validation_status='VALID' AND rights_confirmed AND COALESCE(template_id,'') <> 'carousel-slide' ORDER BY created_at DESC LIMIT 80`, [ws.id]);
   let init: StudioInit | null = null;
   if (sp.post && /^[0-9a-f-]{36}$/.test(sp.post)) {
     const r = await q1<{ id: string; status: string; connection_id: string; product_id: string | null; caption: string; hashtags: string[]; media_asset_id: string | null; destination_url: string | null; generator: { angle?: string; templateId?: string } }>(
@@ -28,7 +28,8 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       <Studio
         connections={connections.map((c) => ({ id: c.id, name: c.displayName ?? "LinkedIn member", status: c.status, isMock: c.isMock, avatarUrl: c.avatarUrl }))}
         products={products.map((p) => ({ id: p.id, name: p.name, url: p.purchase_url, urlConfirmed: Boolean(p.url_confirmed_at), hasCover: Boolean(p.cover_asset_id) }))}
-        assets={assets}
+        assets={assets.filter((a) => a.kind !== "audio")}
+        audio={assets.filter((a) => a.kind === "audio").map((a) => ({ id: a.id, name: a.original_name ?? "audio" }))}
         ai={aiDescription()}
         init={init ?? (sp.product ? { productId: sp.product } as StudioInit : null)}
       />

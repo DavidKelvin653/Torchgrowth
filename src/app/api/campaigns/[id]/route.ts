@@ -25,10 +25,10 @@ export const PATCH = authed<{ id: string }>(async ({ req, user, params }) => {
       `UPDATE campaigns SET name=COALESCE($3,name), goal=COALESCE($4,goal), connection_id=COALESCE($5,connection_id), product_ids=COALESCE($6,product_ids),
          weekdays=COALESCE($7,weekdays), local_time=COALESCE($8,local_time), timezone=COALESCE($9,timezone), starts_on=COALESCE($10,starts_on),
          ends_on=CASE WHEN $11::boolean THEN $12::date ELSE ends_on END, approval_mode=COALESCE($13,approval_mode), content_types=COALESCE($14,content_types),
-         angle_rotation=COALESCE($15,angle_rotation), max_daily_posts=COALESCE($16,max_daily_posts), updated_at=now()
+         angle_rotation=COALESCE($15,angle_rotation), max_daily_posts=COALESCE($16,max_daily_posts), optimization_mode=COALESCE($17,optimization_mode), updated_at=now()
        WHERE id=$1 AND workspace_id=$2`,
       [cur.id, ws.id, b.name ?? null, b.goal ?? null, b.connectionId ?? null, b.productIds ?? null, b.weekdays ?? null, b.localTime ?? null, b.timezone ?? null,
-        b.startsOn ?? null, b.endsOn !== undefined, b.endsOn ?? null, b.approvalMode ?? null, b.contentTypes ?? null, b.angleRotation ?? null, b.maxDailyPosts ?? null],
+        b.startsOn ?? null, b.endsOn !== undefined, b.endsOn ?? null, b.approvalMode ?? null, b.contentTypes ?? null, b.angleRotation ?? null, b.maxDailyPosts ?? null, b.optimizationMode ?? null],
       c,
     );
     const policyFields = ["connectionId", "productIds", "weekdays", "localTime", "timezone", "startsOn", "endsOn", "approvalMode", "contentTypes", "maxDailyPosts"];

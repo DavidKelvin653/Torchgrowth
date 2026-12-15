@@ -59,8 +59,8 @@ export function UploadForm() {
   const [file, setFile] = useState<File | null>(null);
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!file) return; const fd = new FormData(); fd.set("file", file); fd.set("rightsConfirmed", String(rights)); run(async () => { await api("/api/assets", { form: fd }); setFile(null); (e.target as HTMLFormElement).reset(); }); }}>
-      <input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime" className="input" aria-label="Choose file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-5 accent-[#FF6A27]" checked={rights} onChange={(e) => setRights(e.target.checked)} /> I own or am licensed to publish this media.</label>
+      <input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,audio/mpeg,audio/wav,audio/mp4,.m4a" className="input" aria-label="Choose file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-5 accent-[#FF6A27]" checked={rights} onChange={(e) => setRights(e.target.checked)} /> I own or am licensed to publish this media (required for music).</label>
       <Button variant="primary" disabled={busy || !file}>{busy ? "Uploading…" : "Upload"}</Button>
       <ErrorText error={error} />
     </form>
@@ -76,7 +76,9 @@ export function AssetCard({ a }: { a: A }) {
   return (
     <div className="card overflow-hidden">
       <div className="grid aspect-square place-items-center bg-black/40">
-        {ok && a.kind.includes("video") ? <video src={`/api/assets/${a.id}/file`} className="h-full w-full object-contain" controls preload="metadata" /> :
+        {ok && a.kind === "audio" ? <audio src={`/api/assets/${a.id}/file`} controls className="w-[92%]" preload="none" /> :
+          ok && a.kind === "rendered_document" ? <a href={`/api/assets/${a.id}/file`} target="_blank" rel="noopener" className="p-3 text-center text-sm text-ember underline">📄 Open carousel PDF</a> :
+          ok && a.kind.includes("video") ? <video src={`/api/assets/${a.id}/file`} className="h-full w-full object-contain" controls preload="metadata" /> :
           a.kind.includes("video") ? <span className="p-2 text-center text-xs text-muted">Video {a.validation_status.toLowerCase()}</span> :
             <img src={`/api/assets/${a.id}/file`} alt={a.original_name ?? "media"} className="h-full w-full object-contain" loading="lazy" />}
       </div>

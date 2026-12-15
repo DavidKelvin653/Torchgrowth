@@ -5,7 +5,8 @@ import { q, q1 } from "@/lib/db";
 import { env } from "@/lib/env";
 import { composePlain } from "@/providers/linkedin/text";
 import { Badge, Button, Card, CardTitle, PageHeader, StatusBadge, fmtDate } from "@/components/ui";
-import { PostActions, ReconcilePanel, VerifyButton } from "./actions";
+import { MetricsForm, PostActions, ReconcilePanel, VerifyButton } from "./actions";
+import { carouselSlideIds } from "@/domain/assets";
 
 export const metadata = { title: "Post" };
 
@@ -29,6 +30,9 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   const pub = await q1<{ provider_post_id: string; permalink: string | null; accepted_at: Date; evidence_level: string; is_mock: boolean; owner_verified_at: Date | null; author_urn: string }>(`SELECT * FROM publications WHERE post_id=$1`, [id]);
   const attempts = await q<{ attempt_no: number; state: string; http_status: number | null; error_code: string | null; redacted_error: string | null; provider_correlation: string | null; started_at: Date; completed_at: Date | null }>(`SELECT * FROM publish_attempts WHERE post_id=$1 ORDER BY attempt_no`, [id]);
   const transitions = await q<{ from_state: string | null; to_state: string; reason: string | null; actor: string; at: Date }>(`SELECT * FROM post_transitions WHERE post_id=$1 ORDER BY at DESC LIMIT 40`, [id]);
+  const metrics = pub ? await q<{ source: string; bucket: string | null; captured_at: Date; impressions: number | null; reactions: number | null; comments: number | null; reshares: number | null; members_reached: number | null; clicks: number | null }>(
+    `SELECT source, bucket, captured_at, impressions, reactions, comments, reshares, members_reached, clicks FROM post_metrics WHERE post_id=$1 ORDER BY captured_at DESC`, [id]) : [];
+  const slides = media?.kind === "rendered_document" && rev.media_asset_id ? await carouselSlideIds(ws.id, rev.media_asset_id) : [];
   const campaign = post.campaign_id ? await q1<{ name: string }>(`SELECT name FROM campaigns WHERE id=$1`, [post.campaign_id]) : null;
   const approved = post.approved_revision_id === post.latest_revision_id;
   const isMock = conn.provider === "mock";
@@ -57,6 +61,23 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
               {pub.is_mock && <p className="mt-2 text-sm text-warn">MOCK receipt: nothing was sent to LinkedIn.</p>}
             </Card>
           )}
+          {pub && !pub.is_mock && (
+            <Card>
+              <CardTitle title="Performance" subtitle="Real figures only: LinkedIn API snapshots, or numbers you copy from LinkedIn's post analytics." />
+              {metrics.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[520px] text-left text-sm">
+                    <thead className="text-xs text-muted"><tr><th className="py-1.5">When</th><th>Source</th><th>Impressions</th><th>Reactions</th><th>Comments</th><th>Reshares</th></tr></thead>
+                    <tbody className="divide-y divide-line">{metrics.map((m, i) => (
+                      <tr key={i}><td className="py-1.5">{fmtDate(m.captured_at, ws.timezone)}</td><td>{m.source === "provider_api" ? `LinkedIn API (${m.bucket})` : "owner-entered"}</td>
+                        <td>{m.impressions ?? "—"}</td><td>{m.reactions ?? "—"}</td><td>{m.comments ?? "—"}</td><td>{m.reshares ?? "—"}</td></tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              ) : <p className="text-sm text-muted">No metrics yet.</p>}
+              <div className="mt-4 border-t border-line pt-4"><MetricsForm postId={id} /></div>
+            </Card>
+          )}
           <Card>
             <CardTitle title={`Content: revision ${rev.revision_no}`} subtitle={`${rev.source === "ai" ? "AI-assisted" : rev.source === "template" ? "Template-generated" : "Written manually"} · ${approved ? `approved by ${rev.approved_by?.startsWith("policy:") ? "campaign policy" : "you"} ${fmtDate(rev.approved_at, ws.timezone)}` : "not approved"}`}
               action={["DRAFT", "AWAITING_APPROVAL", "APPROVED", "SCHEDULED", "FAILED", "BLOCKED", "MISSED", "REAUTH_REQUIRED"].includes(post.status) ? <Button asChild size="sm"><Link href={`/studio?post=${id}`}>Edit</Link></Button> : undefined} />
@@ -66,7 +87,13 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
                 <p className="text-sm font-semibold">{conn.display_name}</p>
               </div>
               <p className="whitespace-pre-wrap break-words px-3 pb-3 text-[14px] leading-relaxed">{composePlain(rev.caption, rev.hashtags, rev.destination_url)}</p>
-              {rev.media_asset_id && (media?.kind.includes("video") ? <video src={`/api/assets/${rev.media_asset_id}/file`} controls className="w-full bg-black" /> : <img src={`/api/assets/${rev.media_asset_id}/file`} alt="Attached media" className="w-full" />)}
+              {rev.media_asset_id && (media?.kind.includes("video") ? <video src={`/api/assets/${rev.media_asset_id}/file`} controls className="w-full bg-black" />
+                : media?.kind === "rendered_document" ? (
+                  <div>
+                    <div className="flex snap-x gap-2 overflow-x-auto p-2" aria-label="Carousel slides">{slides.map((s, i) => <img key={s} src={`/api/assets/${s}/file`} alt={`Slide ${i + 1}`} className="w-[78%] shrink-0 snap-start rounded-[8px]" />)}</div>
+                    <a href={`/api/assets/${rev.media_asset_id}/file`} target="_blank" rel="noopener" className="block px-3 pb-3 text-sm text-ember underline">Open PDF ({slides.length} pages)</a>
+                  </div>)
+                : <img src={`/api/assets/${rev.media_asset_id}/file`} alt="Attached media" className="w-full" />)}
             </article>
             {media && <p className="mt-2 text-xs text-muted">Media: {media.mime}, {media.width}×{media.height}, {Math.round(Number(media.byte_size) / 1024)} KB</p>}
           </Card>

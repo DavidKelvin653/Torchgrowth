@@ -17,13 +17,18 @@ export type TemplateVideoInput = {
   cta?: string;
   footerUrl?: string;
   coverPath?: string | null;
+  /** Subtle zoom-in per scene (default true). */
+  motion?: boolean;
+  /** Owner-supplied, rights-confirmed audio file. Faded in/out and loudness-normalized. */
+  audioPath?: string | null;
 };
 
 export type SceneTiming = { count: number; sceneSec: number; fadeSec: number; totalSec: number; transitions: number[] };
 
 /** 3–5 scenes; scene length chosen so the whole video lands in 15–30 s. */
 export function sceneTiming(count: number, fadeSec = 0.6): SceneTiming {
-  const sceneSec = Math.max(4, Math.min(6, (15 + (count - 1) * fadeSec) / count));
+  // Target 15.1 s so per-scene frame rounding can never land below the 15 s minimum.
+  const sceneSec = Math.max(4, Math.min(6, (15.1 + (count - 1) * fadeSec) / count));
   const totalSec = count * sceneSec - (count - 1) * fadeSec;
   const transitions = Array.from({ length: count - 1 }, (_, i) => (i + 1) * (sceneSec - fadeSec));
   return { count, sceneSec: Math.round(sceneSec * 100) / 100, fadeSec, totalSec: Math.round(totalSec * 100) / 100, transitions };
@@ -59,8 +64,15 @@ export async function renderTemplateVideo(input: TemplateVideoInput, workDir: st
     files.push(f);
   }
   const args = ["-nostdin", "-y", "-v", "error", "-threads", "2"];
-  for (const f of files) args.push("-loop", "1", "-framerate", "30", "-t", String(t.sceneSec), "-i", f);
-  const prep = files.map((_, k) => `[${k}:v]settb=AVTB,fps=30,format=yuv420p,setsar=1[s${k}]`);
+  const motion = input.motion !== false;
+  const frames = Math.round(t.sceneSec * 30);
+  for (const f of files) {
+    if (motion) args.push("-framerate", "30", "-i", f); // single frame; zoompan generates the scene's frames
+    else args.push("-loop", "1", "-framerate", "30", "-t", String(t.sceneSec), "-i", f);
+  }
+  // Gentle centred zoom (max 4%); upscaled first to avoid sub-pixel jitter.
+  const zoom = `scale=2160:2160,zoompan=z='min(1+0.04*on/${frames},1.04)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=1080x1080:fps=30,`;
+  const prep = files.map((_, k) => `[${k}:v]${motion ? zoom : ""}settb=AVTB,fps=30,format=yuv420p,setsar=1[s${k}]`);
   const chain: string[] = [];
   let prev = "s0";
   t.transitions.forEach((offset, k) => {
@@ -68,8 +80,16 @@ export async function renderTemplateVideo(input: TemplateVideoInput, workDir: st
     chain.push(`[${prev}][s${k + 1}]xfade=transition=fade:duration=${t.fadeSec}:offset=${offset.toFixed(2)}[${label}]`);
     prev = label;
   });
-  args.push("-filter_complex", [...prep, ...chain].join(";"), "-map", "[vout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-    "-pix_fmt", "yuv420p", "-r", "30", "-movflags", "+faststart", "-an", "-t", String(t.totalSec), outFile);
+  const audioIdx = files.length;
+  const audio: string[] = [];
+  if (input.audioPath) {
+    args.push("-i", input.audioPath);
+    audio.push(`[${audioIdx}:a]atrim=0:${t.totalSec},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.5,afade=t=out:st=${Math.max(0, t.totalSec - 1.2).toFixed(2)}:d=1.2,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]`);
+  }
+  args.push("-filter_complex", [...prep, ...chain, ...audio].join(";"), "-map", "[vout]");
+  if (input.audioPath) args.push("-map", "[aout]", "-c:a", "aac", "-b:a", "128k");
+  else args.push("-an");
+  args.push("-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30", "-movflags", "+faststart", "-t", String(t.totalSec), outFile);
   await run("ffmpeg", args, { timeout: 5 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 });
   return t;
 }

@@ -18,7 +18,7 @@ const ANGLES = [
 ] as const;
 const TEMPLATES = [["book-spotlight", "Book spotlight (needs cover)"], ["educational-tip", "Educational tip"], ["product-offer", "Product offer"]] as const;
 
-export function Studio({ connections, products, assets, ai, init }: { connections: Conn[]; products: Product[]; assets: Asset[]; ai: { configured: boolean; label: string }; init: StudioInit | null }) {
+export function Studio({ connections, products, assets, audio, ai, init }: { connections: Conn[]; products: Product[]; assets: Asset[]; audio: { id: string; name: string }[]; ai: { configured: boolean; label: string }; init: StudioInit | null }) {
   const api = useApi();
   const router = useRouter();
   const { run, busy, error } = useAction();
@@ -66,8 +66,17 @@ export function Studio({ connections, products, assets, ai, init }: { connection
   }, { refresh: false });
 
   const [videoNote, setVideoNote] = useState<string | null>(null);
+  const [motion, setMotion] = useState(true);
+  const [audioId, setAudioId] = useState("");
+  const [slides, setSlides] = useState<string[]>([]);
+  const makeCarousel = () => run(async () => {
+    const points = g.benefits.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 8);
+    const r = await api<{ documentAssetId: string; slideAssetIds: string[]; pages: number }>("/api/content/carousel", { body: { productId: productId || null, title: g.headline, subtitle: g.subheadline || undefined, points, cta: g.cta || undefined } });
+    setMediaAssetId(r.documentAssetId); setMediaKind("rendered_document"); setSlides(r.slideAssetIds);
+    setVideoNote(`Carousel ready: ${r.pages}-page PDF document post. Swipe through the preview.`);
+  }, { refresh: false });
   const makeVideo = () => run(async () => {
-    const r = await api<{ assetId: string }>("/api/content/render-video", { body: { productId: productId || null, headline: g.headline, subheadline: g.subheadline || undefined, benefits: g.benefits.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 3), cta: g.cta || undefined } });
+    const r = await api<{ assetId: string }>("/api/content/render-video", { body: { productId: productId || null, headline: g.headline, subheadline: g.subheadline || undefined, benefits: g.benefits.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 3), cta: g.cta || undefined, motion, audioAssetId: audioId || null } });
     setVideoNote("Rendering on the server worker (usually under a minute)…");
     for (let i = 0; i < 120; i++) {
       await new Promise((res) => setTimeout(res, 2000));
@@ -161,7 +170,7 @@ export function Studio({ connections, products, assets, ai, init }: { connection
               <select id="media" className="input" value={mediaAssetId ?? ""} onChange={(e) => { const a = assets.find((x) => x.id === e.target.value); setMediaAssetId(e.target.value || null); setMediaKind(a?.kind ?? (e.target.value ? "rendered_image" : null)); }}>
                 <option value="">None (text post)</option>
                 {mediaAssetId && !assets.some((a) => a.id === mediaAssetId) && <option value={mediaAssetId}>{mediaKind?.includes("video") ? "Newly rendered video" : "Newly rendered graphic"}</option>}
-                {assets.map((a) => <option key={a.id} value={a.id}>{a.kind.includes("video") ? "🎬 " : ""}{a.template_id === "template-video" ? "Template video" : a.template_id ? `Graphic: ${a.template_id}` : a.original_name ?? a.kind} {a.width ? `(${a.width}×${a.height})` : ""}</option>)}
+                {assets.map((a) => <option key={a.id} value={a.id}>{a.kind.includes("video") ? "🎬 " : a.kind === "rendered_document" ? "📄 " : ""}{a.template_id === "carousel" ? `Carousel: ${a.original_name}` : a.template_id === "template-video" ? "Template video" : a.template_id ? `Graphic: ${a.template_id}` : a.original_name ?? a.kind} {a.width ? `(${a.width}×${a.height})` : ""}</option>)}
               </select>
             </div>
             <div className="text-xs text-muted sm:pt-7">Upload images/videos in <Link href="/library" className="text-ember underline">Products &amp; Media</Link>. You must confirm you hold the rights first.</div>
@@ -176,7 +185,16 @@ export function Studio({ connections, products, assets, ai, init }: { connection
               {<div className="sm:col-span-2"><label className="label" htmlFor="ben">Benefits / video highlights (one per line, max 3; used by the product-offer graphic and template video)</label><textarea id="ben" className="input !min-h-[90px]" value={g.benefits} onChange={(e) => setG({ ...g, benefits: e.target.value })} /></div>}
               <div><label className="label" htmlFor="cta">Button text</label><input id="cta" className="input" value={g.cta} maxLength={40} onChange={(e) => setG({ ...g, cta: e.target.value })} /></div>
               <div className="flex flex-wrap items-end gap-2"><Button onClick={render} disabled={busy || !g.headline.trim()}>Render graphic</Button>
-                <Button onClick={makeVideo} disabled={busy || !g.headline.trim()} title="CPU-rendered slideshow: opening, up to 3 highlights from Benefits, and a call to action">Make 15–30s video</Button></div>
+                <Button onClick={makeVideo} disabled={busy || !g.headline.trim()} title="CPU-rendered slideshow: opening, up to 3 highlights from Benefits, and a call to action">Make 15–30s video</Button>
+                <Button onClick={makeCarousel} disabled={busy || !g.headline.trim() || !g.benefits.trim()} title="LinkedIn PDF document post: cover, one slide per Benefits line (max 8), call to action">Make carousel (PDF)</Button></div>
+              <div className="flex flex-wrap items-center gap-4 text-sm sm:col-span-2">
+                <label className="flex items-center gap-2"><input type="checkbox" className="size-5 accent-[#FF6A27]" checked={motion} onChange={(e) => setMotion(e.target.checked)} /> Subtle zoom in videos</label>
+                <label className="flex items-center gap-2">Video music
+                  <select className="input !min-h-10 !w-auto !py-1.5 text-sm" value={audioId} onChange={(e) => setAudioId(e.target.value)} aria-label="Video music">
+                    <option value="">None</option>{audio.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select></label>
+                {audio.length === 0 && <span className="text-xs text-muted">Upload music you own or license in Products &amp; Media to add a track.</span>}
+              </div>
               {videoNote && <p role="status" className="text-sm text-muted sm:col-span-2">{videoNote}</p>}
             </div>
           </details>
@@ -193,7 +211,12 @@ export function Studio({ connections, products, assets, ai, init }: { connection
               <div className="leading-tight"><p className="text-sm font-semibold">{conn?.name ?? "—"}{conn?.isMock ? " (MOCK)" : ""}</p><p className="text-xs text-muted">Now · Public</p></div>
             </div>
             <p className="whitespace-pre-wrap break-words px-3 pb-3 text-[14px] leading-relaxed">{check?.preview ?? (caption || <span className="text-muted">Your caption will appear here.</span>)}</p>
-            {mediaAssetId && (mediaKind?.includes("video")
+            {mediaAssetId && mediaKind === "rendered_document" ? (
+              <div className="flex snap-x gap-2 overflow-x-auto p-2" aria-label="Carousel slides">
+                {slides.length ? slides.map((s, i) => <img key={s} src={`/api/assets/${s}/file`} alt={`Slide ${i + 1}`} className="w-[80%] shrink-0 snap-start rounded-[8px]" />)
+                  : <a href={`/api/assets/${mediaAssetId}/file`} target="_blank" rel="noopener" className="p-3 text-sm text-ember underline">Open carousel PDF</a>}
+              </div>
+            ) : mediaAssetId && (mediaKind?.includes("video")
               ? <video src={`/api/assets/${mediaAssetId}/file`} controls className="w-full bg-black" />
               : <img src={`/api/assets/${mediaAssetId}/file`} alt="Attached graphic preview" className="w-full" />)}
           </article>

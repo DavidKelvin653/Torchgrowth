@@ -14,7 +14,7 @@ export class MockProvider implements PublishingProvider {
   public calls: { publish: PublishInput[]; uploads: number } = { publish: [], uploads: 0 };
   constructor(public behavior: MockBehavior = {}) {}
   getCapabilities(): ProviderCapabilities {
-    return { provider: "mock", text: true, image: true, video: true, maxCommentaryChars: 3000, readback: false, isMock: true, notes: ["MOCK: nothing is published."] };
+    return { provider: "mock", text: true, image: true, video: true, maxCommentaryChars: 3000, readback: false, documents: true, analytics: false, isMock: true, notes: ["MOCK: nothing is published."] };
   }
   async uploadMedia() {
     this.calls.uploads++;

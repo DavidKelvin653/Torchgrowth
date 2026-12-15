@@ -105,3 +105,23 @@ export function ReconcilePanel({ postId, accountName }: { postId: string; accoun
     </Card>
   );
 }
+
+
+export function MetricsForm({ postId }: { postId: string }) {
+  const api = useApi();
+  const { run, busy, error } = useAction();
+  const [f, setF] = useState({ impressions: "", reactions: "", comments: "", reshares: "" });
+  const v = (x: string) => (x.trim() === "" ? null : Math.max(0, Math.floor(Number(x))));
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); run(async () => { await api(`/api/posts/${postId}/metrics`, { body: { impressions: v(f.impressions), reactions: v(f.reactions), comments: v(f.comments), reshares: v(f.reshares) } }); setF({ impressions: "", reactions: "", comments: "", reshares: "" }); }); }}>
+      <p className="mb-2 text-sm font-semibold">Add figures from LinkedIn (open the post on LinkedIn, then Analytics)</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {(["impressions", "reactions", "comments", "reshares"] as const).map((k) => (
+          <div key={k}><label className="label capitalize" htmlFor={`m-${k}`}>{k}</label><input id={`m-${k}`} className="input" inputMode="numeric" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value.replace(/[^0-9]/g, "") })} /></div>
+        ))}
+      </div>
+      <Button size="sm" className="mt-2" disabled={busy || Object.values(f).every((x) => !x)}>Save figures</Button>
+      <ErrorText error={error} />
+    </form>
+  );
+}

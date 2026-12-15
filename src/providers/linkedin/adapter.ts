@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { ProviderError, type MediaReceipt, type MediaStatus, type MediaStatusInput, type ProviderCapabilities, type PublicationReceipt, type PublishInput, type PublishingProvider, type UploadMediaInput } from "../types";
+import { ProviderError, type ConnectionAuth, type ConnectionCheck, type PostMetrics, type MediaReceipt, type MediaStatus, type MediaStatusInput, type ProviderCapabilities, type PublicationReceipt, type PublishInput, type PublishingProvider, type UploadMediaInput } from "../types";
 import { LINKEDIN_COMMENTARY_LIMIT } from "./text";
 
 export type LinkedInAdapterOptions = {
@@ -19,9 +19,11 @@ const NOT_SENT_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ECONN
  */
 export class LinkedInRestAdapter implements PublishingProvider {
   private base: string;
+  private userinfoBase: string;
   private fetch: typeof fetch;
   constructor(private opts: LinkedInAdapterOptions) {
     this.base = (opts.baseUrl ?? "https://api.linkedin.com").replace(/\/$/, "");
+    this.userinfoBase = this.base;
     this.fetch = opts.fetchImpl ?? fetch;
   }
 
@@ -33,6 +35,8 @@ export class LinkedInRestAdapter implements PublishingProvider {
       video: true,
       maxCommentaryChars: LINKEDIN_COMMENTARY_LIMIT,
       readback: false,
+      documents: true,
+      analytics: true, // only used when the connection was granted r_member_postAnalytics
       isMock: false,
       notes: [
         "Personal-profile posting requires the w_member_social scope.",
@@ -85,12 +89,14 @@ export class LinkedInRestAdapter implements PublishingProvider {
   }
 
   async uploadMedia(input: UploadMediaInput): Promise<MediaReceipt> {
-    return input.kind === "image" ? this.uploadImage(input) : this.uploadVideo(input);
+    if (input.kind === "video") return this.uploadVideo(input);
+    return this.uploadSingle(input, input.kind === "document" ? "documents" : "images");
   }
 
-  private async uploadImage(input: UploadMediaInput): Promise<MediaReceipt> {
+  /** Images and documents share the single-PUT initializeUpload flow. */
+  private async uploadSingle(input: UploadMediaInput, collection: "images" | "documents"): Promise<MediaReceipt> {
     const res = await this.call(
-      `${this.base}/rest/images?action=initializeUpload`,
+      `${this.base}/rest/${collection}?action=initializeUpload`,
       {
         method: "POST",
         headers: this.headers(input.auth.accessToken, { "Content-Type": "application/json" }),
@@ -98,10 +104,10 @@ export class LinkedInRestAdapter implements PublishingProvider {
       },
       "safe",
     );
-    const j = (await res.json()) as { value?: { uploadUrl?: string; image?: string } };
+    const j = (await res.json()) as { value?: { uploadUrl?: string; image?: string; document?: string } };
     const uploadUrl = j.value?.uploadUrl;
-    const image = j.value?.image;
-    if (!uploadUrl || !image) throw new ProviderError("server", "LinkedIn image initializeUpload response missing uploadUrl/image");
+    const image = collection === "images" ? j.value?.image : j.value?.document;
+    if (!uploadUrl || !image) throw new ProviderError("server", `LinkedIn ${collection} initializeUpload response missing uploadUrl/URN`);
     assertLinkedInUploadUrl(uploadUrl, this.base);
     const data = await fs.promises.readFile(input.filePath);
     await this.call(uploadUrl, { method: "PUT", headers: { Authorization: `Bearer ${input.auth.accessToken}`, "Content-Type": input.mime }, body: data }, "safe");
@@ -155,12 +161,44 @@ export class LinkedInRestAdapter implements PublishingProvider {
   }
 
   async getMediaStatus(input: MediaStatusInput): Promise<MediaStatus> {
-    const path = input.kind === "image" ? "images" : "videos";
+    const path = input.kind === "image" ? "images" : input.kind === "document" ? "documents" : "videos";
     const res = await this.call(`${this.base}/rest/${path}/${encodeURIComponent(input.mediaUrn)}`, { method: "GET", headers: this.headers(input.auth.accessToken) }, "safe");
     const j = (await res.json()) as { status?: string; processingFailureReason?: string };
     if (j.status === "AVAILABLE") return { state: "AVAILABLE" };
     if (j.status === "PROCESSING_FAILED") return { state: "FAILED", detail: j.processingFailureReason ?? "Processing failed" };
     return { state: "PROCESSING", detail: j.status };
+  }
+
+  /** GET /v2/userinfo with the member token: 200 = token valid; 401 = revoked/expired. */
+  async checkConnection(auth: ConnectionAuth): Promise<ConnectionCheck> {
+    try {
+      const res = await this.call(`${this.userinfoBase}/v2/userinfo`, { method: "GET", headers: { Authorization: `Bearer ${auth.accessToken}` } }, "safe");
+      const j = (await res.json()) as { sub?: string };
+      const expected = auth.authorUrn.replace("urn:li:person:", "");
+      if (j.sub && j.sub !== expected) return { ok: false, subject: j.sub, detail: "Token now belongs to a different LinkedIn member" };
+      return { ok: true, subject: j.sub, detail: "Token accepted by LinkedIn" };
+    } catch (e) {
+      if (e instanceof ProviderError && e.kind === "auth") return { ok: false, detail: "LinkedIn rejected the token (revoked or expired)" };
+      throw e;
+    }
+  }
+
+  /**
+   * Member post analytics (memberCreatorPostAnalytics, requires r_member_postAnalytics).
+   * Endpoint shape is UNVERIFIED against live LinkedIn (see docs/linkedin-integration.md); missing
+   * metrics stay null.
+   */
+  async fetchPostMetrics(auth: ConnectionAuth, providerPostId: string): Promise<PostMetrics> {
+    const kind = providerPostId.startsWith("urn:li:ugcPost:") ? "ugcPost" : "share";
+    const entity = `(${kind}:${encodeURIComponent(providerPostId)})`;
+    const types = { impressions: "IMPRESSION", membersReached: "MEMBERS_REACHED", reactions: "REACTION", comments: "COMMENT", reshares: "RESHARE" } as const;
+    const out: PostMetrics = { impressions: null, membersReached: null, reactions: null, comments: null, reshares: null, clicks: null };
+    for (const [key, qt] of Object.entries(types) as [keyof typeof types, string][]) {
+      const res = await this.call(`${this.base}/rest/memberCreatorPostAnalytics?q=entity&entity=${entity}&queryType=${qt}&aggregation=TOTAL`, { method: "GET", headers: this.headers(auth.accessToken) }, "safe");
+      const j = (await res.json()) as { elements?: { count?: number }[] };
+      if (Array.isArray(j.elements) && j.elements.length) out[key] = j.elements.reduce((s, e) => s + (Number.isFinite(e.count) ? Number(e.count) : 0), 0);
+    }
+    return out;
   }
 
   async publish(input: PublishInput): Promise<PublicationReceipt> {

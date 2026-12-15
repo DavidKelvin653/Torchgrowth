@@ -17,6 +17,9 @@
 | Commentary | "Little text format": reserved chars `\ | { } @ [ ] ( ) < > # * _ ~` backslash-escaped; hashtags as `{hashtag|\#|Tag}`; ≤3000 chars | `providers/linkedin/text.ts` |
 | Image | `POST /rest/images?action=initializeUpload` `{initializeUploadRequest:{owner}}` → `value.uploadUrl`, `value.image`; `PUT` bytes; poll `GET /rest/images/{urn}` until `status=AVAILABLE`; post `content.media.id = image URN` | `uploadImage` |
 | Video | `POST /rest/videos?action=initializeUpload` `{owner,fileSizeBytes,uploadCaptions:false,uploadThumbnail:false}` → `uploadInstructions[]`, `video`, `uploadToken`; `PUT` each byte range, collect `ETag`s; `POST /rest/videos?action=finalizeUpload` `{video,uploadToken,uploadedPartIds}`; poll until `AVAILABLE` | `uploadVideo` |
+| Document (carousel) | `POST /rest/documents?action=initializeUpload` → `value.uploadUrl`, `value.document`; `PUT` PDF; poll `GET /rest/documents/{urn}`; post `content.media = { id, title }` (title required) | `uploadSingle("documents")` |
+| Analytics | `GET /rest/memberCreatorPostAnalytics?q=entity&entity=(share:{urn})&queryType={IMPRESSION|MEMBERS_REACHED|REACTION|COMMENT|RESHARE}&aggregation=TOTAL`, sum of `elements[].count`; needs `r_member_postAnalytics` | `fetchPostMetrics` |
+| Health check | `GET https://api.linkedin.com/v2/userinfo` with the member token; 401 → reconnect required | `checkConnection` |
 | Permalink | Derived as `https://www.linkedin.com/feed/update/{urn}/`, labelled as derived; owner verifies | `derivePermalink` |
 | Upload host guard | Upload URLs from responses must be `*.linkedin.com` / `*.licdn.com` over https (SSRF/token-leak guard) | `assertLinkedInUploadUrl` |
 
@@ -40,8 +43,10 @@
 | Text post | yes | yes | **NOT RUN** |
 | Single image post | yes | yes | **NOT RUN** |
 | Video post (multi-part) | yes | yes | **NOT RUN**: also depends on the app being granted video API access |
+| PDF carousel (document) post | yes | yes | **NOT RUN** |
 | Read-back verification | no (needs `r_member_social`, restricted) | — | — |
-| Analytics | no (needs restricted scopes) | — | — |
+| Post analytics | yes, only when `r_member_postAnalytics` is granted | yes | **NOT RUN** |
+| Token health check | yes | yes | **NOT RUN** |
 | Organization page posting | no (out of P1) | — | — |
 
 ## Verification checklist (first live session, with owner approval)

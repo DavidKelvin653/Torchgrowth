@@ -62,6 +62,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                       <div className="col-span-2 sm:col-span-4"><dt className="text-muted">Granted scopes</dt><dd className="font-mono text-xs">{c.scopes.join(" ") || "—"}</dd></div>
                     </dl>
                     {c.statusReason && <p className="mt-2 text-sm text-warn">{c.statusReason}</p>}
+                    {c.lastCheckDetail && <p className="mt-1 text-xs text-muted">Last health check: {c.lastCheckOk === false ? "✕" : c.lastCheckOk ? "✓" : "•"} {c.lastCheckDetail}</p>}
                     {c.pendingDisplayName && <p className="mt-2 text-sm text-bad">Last reconnect returned: {c.pendingDisplayName} (ref {c.pendingAccountRef}). Not bound.</p>}
                     <ConnectionActions id={c.id} status={c.status} name={c.displayName ?? "this profile"} workspace={ws.name} isMock={c.isMock} />
                   </li>

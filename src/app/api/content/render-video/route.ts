@@ -11,6 +11,7 @@ export const POST = authed(async ({ req, user }) => {
   const b = await body(req, z.object({
     productId: z.string().uuid().nullable().default(null), headline: z.string().trim().min(1).max(160), subheadline: z.string().max(300).optional(),
     benefits: z.array(z.string().max(120)).max(3).optional(), cta: z.string().max(40).optional(),
+    motion: z.boolean().default(true), audioAssetId: z.string().uuid().nullable().default(null),
   }));
   if (b.productId && !(await q1(`SELECT 1 FROM products WHERE workspace_id=$1 AND id=$2 AND status='ACTIVE'`, [ws.id, b.productId]))) throw notFound("Product");
   const a = await requestTemplateVideo(ws.id, user.id, b);

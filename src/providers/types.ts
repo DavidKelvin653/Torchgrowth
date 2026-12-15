@@ -5,6 +5,10 @@ export type ProviderCapabilities = {
   video: boolean;
   maxCommentaryChars: number;
   readback: boolean;
+  /** PDF document ("carousel") posts. */
+  documents: boolean;
+  /** Post performance metrics retrieval (requires the platform's analytics permission). */
+  analytics: boolean;
   isMock: boolean;
   notes: string[];
 };
@@ -13,13 +17,14 @@ export type ConnectionAuth = { accessToken: string; authorUrn: string; connectio
 
 export type UploadMediaInput = {
   auth: ConnectionAuth;
-  kind: "image" | "video";
+  kind: MediaKind;
   filePath: string;
   byteSize: number;
   mime: string;
 };
 export type MediaReceipt = { mediaUrn: string };
-export type MediaStatusInput = { auth: ConnectionAuth; kind: "image" | "video"; mediaUrn: string };
+export type MediaKind = "image" | "video" | "document";
+export type MediaStatusInput = { auth: ConnectionAuth; kind: MediaKind; mediaUrn: string };
 export type MediaStatus = { state: "PROCESSING" | "AVAILABLE" | "FAILED"; detail?: string };
 
 export type PublishInput = {
@@ -27,7 +32,7 @@ export type PublishInput = {
   revisionId: string;
   attemptId: string;
   commentary: string; // final text, not yet provider-escaped
-  media?: { kind: "image" | "video"; mediaUrn: string; altText?: string; title?: string };
+  media?: { kind: MediaKind; mediaUrn: string; altText?: string; title?: string };
 };
 export type PublicationReceipt = { providerPostId: string; httpStatus: number; correlationId?: string; permalink?: string };
 
@@ -49,8 +54,15 @@ export class ProviderError extends Error {
   }
 }
 
+/** Real metrics as reported by the platform. Fields the platform does not report are null, never guessed. */
+export type PostMetrics = { impressions: number | null; membersReached: number | null; reactions: number | null; comments: number | null; reshares: number | null; clicks: number | null };
+export type ConnectionCheck = { ok: boolean; subject?: string; detail: string };
+
 export interface PublishingProvider {
   getCapabilities(): ProviderCapabilities;
+  /** Lightweight authenticated identity call; detects revoked/expired tokens before a scheduled send. */
+  checkConnection?(auth: ConnectionAuth): Promise<ConnectionCheck>;
+  fetchPostMetrics?(auth: ConnectionAuth, providerPostId: string): Promise<PostMetrics>;
   uploadMedia(input: UploadMediaInput): Promise<MediaReceipt>;
   getMediaStatus(input: MediaStatusInput): Promise<MediaStatus>;
   publish(input: PublishInput): Promise<PublicationReceipt>;

@@ -26,7 +26,18 @@ async function main() {
     );
   };
   await beat({ state: "starting" });
-  const timer = setInterval(() => beat({ state: "running" }).catch((err) => log("error", "heartbeat failed", { err: err.message })), HEARTBEAT_MS);
+  // Self-healing: if the database is unreachable for ~2.5 minutes, exit non-zero so the supervisor
+  // (Docker restart policy / systemd) restarts the worker with fresh connections. Pending jobs are durable.
+  let consecutiveFailures = 0;
+  const timer = setInterval(() => {
+    beat({ state: "running" })
+      .then(() => { consecutiveFailures = 0; })
+      .catch((err) => {
+        consecutiveFailures++;
+        log("error", "heartbeat failed", { err: err.message, consecutiveFailures });
+        if (consecutiveFailures >= 5) { log("error", "database unreachable; exiting for supervisor restart"); process.exit(75); }
+      });
+  }, HEARTBEAT_MS);
 
   const runner = await run({
     pgPool: pool(),

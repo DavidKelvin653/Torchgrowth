@@ -8,6 +8,7 @@ import { sha256Hex } from "@/lib/crypto";
 import { log } from "@/lib/log";
 import { ANGLES, type Angle } from "@/content/types";
 import { generateDraft } from "./content";
+import { chooseAngle } from "./optimizer";
 import { approvePost, createPost, schedulePost, transition } from "./posts";
 import { enqueue } from "./queue";
 
@@ -26,6 +27,7 @@ export type CampaignRow = {
   approval_mode: "MANUAL" | "AUTO";
   content_types: string[];
   angle_rotation: string[];
+  optimization_mode: "learn" | "rotate";
   rotation_index: number;
   max_daily_posts: number;
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "STOPPED" | "NEEDS_REAUTHORIZATION";
@@ -187,9 +189,16 @@ export async function prepareNextOccurrence(now = new Date()): Promise<"prepared
   const idx = camp.rotation_index;
   const productId = camp.product_ids[idx % camp.product_ids.length]!;
   const angles = (camp.angle_rotation.filter((a) => (ANGLES as readonly string[]).includes(a)) as Angle[]).length ? (camp.angle_rotation as Angle[]) : [...ANGLES];
-  const angle = angles[idx % angles.length]!;
+  let angle = angles[idx % angles.length]!;
+  let selection: Record<string, unknown> = { chosenBy: "rotation" };
   try {
+    if (camp.optimization_mode === "learn") {
+      const pick = await chooseAngle(camp.workspace_id, angles);
+      angle = pick.angle;
+      selection = { chosenBy: "thompson", sample: Math.round(pick.sample * 1000) / 1000, armObservations: pick.n };
+    }
     const draft = await generateDraft(camp.workspace_id, productId, { angle, variant: Math.floor(idx / angles.length), withGraphic: camp.content_types.includes("image"), avoidSimilar: true });
+    draft.generator = { ...draft.generator, selection };
     await tx(async (c) => {
       const o = await q1<{ state: string }>(`SELECT state FROM occurrences WHERE id=$1 FOR UPDATE`, [occ.id], c);
       if (o?.state !== "PREPARING") return;

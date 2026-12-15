@@ -8,7 +8,7 @@ import { sha256Hex } from "@/lib/crypto";
 import { audit } from "@/lib/audit";
 import { sniff } from "@/media/sniff";
 import { assetPath, newStorageKey, sanitizeFilename, tmpDir, writeAsset } from "@/media/storage";
-import { decodeCheck, needsNormalize, normalizeVideo, probeVideo, videoProblems } from "@/media/video";
+import { decodeCheck, needsNormalize, normalizeVideo, probeAudio, probeVideo, videoProblems } from "@/media/video";
 import { enqueue } from "./queue";
 
 export type AssetRow = {
@@ -37,6 +37,7 @@ export async function ingestUpload(workspaceId: string, userId: string, file: { 
   const e = env();
   const s = sniff(file.data);
   if (!s) throw new AppError("UNSUPPORTED_MEDIA", "Unsupported file type. Upload PNG, JPEG, WebP or MP4/MOV.", 415);
+  if (s.kind === "audio" && file.data.length > 20 * 1024 * 1024) throw new AppError("FILE_TOO_LARGE", "Audio files must be under 20 MB", 413);
   if (s.kind === "image" && file.data.length > e.MAX_IMAGE_BYTES) throw new AppError("FILE_TOO_LARGE", `Images must be under ${Math.round(e.MAX_IMAGE_BYTES / 1048576)} MB`, 413);
   if (s.kind === "video" && file.data.length > e.MAX_VIDEO_BYTES) throw new AppError("FILE_TOO_LARGE", `Videos must be under ${Math.round(e.MAX_VIDEO_BYTES / 1048576)} MB`, 413);
   const name = sanitizeFilename(file.name);
@@ -62,6 +63,28 @@ export async function ingestUpload(workspaceId: string, userId: string, file: { 
       [workspaceId, key, name, sha256Hex(out.data), ext === "png" ? "image/png" : "image/jpeg", out.info.width, out.info.height, out.data.length, rightsConfirmed],
     );
     await audit({ workspaceId, actor: `user:${userId}`, action: "asset.upload", entityType: "asset", entityId: row!.id, metadata: { kind: "image", bytes: out.data.length } });
+    return row!;
+  }
+
+  if (s.kind === "audio") {
+    if (!rightsConfirmed) throw new AppError("ASSET_RIGHTS_UNCONFIRMED", "Confirm you own or license this audio before uploading it", 422);
+    const key = newStorageKey(s.ext);
+    await writeAsset(key, file.data);
+    let duration: number;
+    try {
+      const p = await probeAudio(assetPath(key));
+      if (p.durationMs < 1000 || p.durationMs > 10 * 60 * 1000) throw new Error("Audio must be between 1 second and 10 minutes");
+      duration = p.durationMs;
+    } catch (err) {
+      await fs.promises.rm(assetPath(key), { force: true });
+      throw new AppError("MALFORMED_AUDIO", (err as Error).message.includes("between") ? (err as Error).message : "The audio file could not be read", 422);
+    }
+    const row = await q1<AssetRow>(
+      `INSERT INTO assets(workspace_id, kind, storage_key, original_name, sha256, mime, duration_ms, byte_size, validation_status, rights_confirmed)
+       VALUES ($1,'audio',$2,$3,$4,$5,$6,$7,'VALID',true) RETURNING *`,
+      [workspaceId, key, name, sha256Hex(file.data), s.mime, duration, file.data.length],
+    );
+    await audit({ workspaceId, actor: `user:${userId}`, action: "asset.upload", entityType: "asset", entityId: row!.id, metadata: { kind: "audio" } });
     return row!;
   }
 
@@ -160,7 +183,12 @@ import { renderTemplateVideo, VIDEO_TEMPLATE_VERSION, type TemplateVideoInput } 
 import { TextOverflowError } from "@/media/graphics";
 
 /** Creates a PROCESSING placeholder asset and enqueues the render; the UI polls the asset status. */
-export async function requestTemplateVideo(workspaceId: string, userId: string, spec: Omit<TemplateVideoInput, "brandName" | "accentColor" | "coverPath" | "footerUrl"> & { productId: string | null }) {
+export async function requestTemplateVideo(workspaceId: string, userId: string, spec: Omit<TemplateVideoInput, "brandName" | "accentColor" | "coverPath" | "footerUrl" | "audioPath"> & { productId: string | null; audioAssetId?: string | null }) {
+  if (spec.audioAssetId) {
+    const au = await q1<AssetRow>(`SELECT * FROM assets WHERE workspace_id=$1 AND id=$2 AND kind='audio' AND deleted_at IS NULL`, [workspaceId, spec.audioAssetId]);
+    if (!au) throw notFound("Audio track");
+    if (!au.rights_confirmed) throw new AppError("ASSET_RIGHTS_UNCONFIRMED", "Confirm the rights to this audio first", 422);
+  }
   const key = newStorageKey("mp4");
   const a = (await q1<AssetRow>(
     `INSERT INTO assets(workspace_id, kind, storage_key, original_name, sha256, mime, byte_size, validation_status, rights_confirmed, template_id, template_version)
@@ -172,7 +200,7 @@ export async function requestTemplateVideo(workspaceId: string, userId: string, 
   return a;
 }
 
-export async function processTemplateVideo(payload: { assetId: string; productId: string | null; headline: string; subheadline?: string; benefits?: string[]; cta?: string }) {
+export async function processTemplateVideo(payload: { assetId: string; productId: string | null; headline: string; subheadline?: string; benefits?: string[]; cta?: string; motion?: boolean; audioAssetId?: string | null }) {
   const a = await q1<AssetRow>(`SELECT * FROM assets WHERE id=$1 AND kind='rendered_video'`, [payload.assetId]);
   if (!a || a.validation_status !== "PROCESSING") return;
   const { loadBrand, loadProductFacts } = await import("./content");
@@ -183,7 +211,12 @@ export async function processTemplateVideo(payload: { assetId: string; productId
     const out = path.join(dir, "out.mp4");
     await renderTemplateVideo({
       brandName: brand.brandName, accentColor: brand.accentColor, headline: payload.headline, subheadline: payload.subheadline,
-      benefits: payload.benefits, cta: payload.cta, coverPath: product?.coverPath ?? null,
+      benefits: payload.benefits, cta: payload.cta, coverPath: product?.coverPath ?? null, motion: payload.motion,
+      audioPath: payload.audioAssetId ? await (async () => {
+        const au = await q1<AssetRow>(`SELECT * FROM assets WHERE workspace_id=$1 AND id=$2 AND kind='audio' AND deleted_at IS NULL AND rights_confirmed`, [a.workspace_id, payload.audioAssetId]);
+        if (!au) throw new Error("Audio track no longer available");
+        return assetPath(au.storage_key);
+      })() : null,
       footerUrl: product?.urlConfirmed ? product.purchaseUrl ?? undefined : undefined,
     }, dir, out);
     await decodeCheck(out);
@@ -199,4 +232,43 @@ export async function processTemplateVideo(payload: { assetId: string; productId
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true });
   }
+}
+
+
+// ---- Carousel (LinkedIn PDF document post) ------------------------------------------------
+import { CAROUSEL_VERSION, renderCarousel, type CarouselInput } from "@/media/carousel";
+
+/** Renders slides + PDF synchronously (a few seconds of CPU). Slide PNGs are kept as previews linked to the PDF. */
+export async function createCarousel(workspaceId: string, userId: string, input: CarouselInput) {
+  let out: Awaited<ReturnType<typeof renderCarousel>>;
+  try {
+    out = await renderCarousel(input);
+  } catch (e) {
+    if (e instanceof TextOverflowError) throw new AppError("TEXT_OVERFLOW", e.message, 422);
+    throw new AppError("CAROUSEL_INVALID", (e as Error).message, 422);
+  }
+  const key = newStorageKey("pdf");
+  await writeAsset(key, out.pdf);
+  const doc = (await q1<AssetRow>(
+    `INSERT INTO assets(workspace_id, kind, storage_key, original_name, sha256, mime, width, height, byte_size, validation_status, rights_confirmed, template_id, template_version)
+     VALUES ($1,'rendered_document',$2,$3,$4,'application/pdf',1080,1080,$5,'VALID',true,'carousel',$6) RETURNING *`,
+    [workspaceId, key, `${input.title.slice(0, 60)} (${out.pages} slides).pdf`, sha256Hex(out.pdf), out.pdf.length, CAROUSEL_VERSION],
+  ))!;
+  const slideIds: string[] = [];
+  for (const [k, png] of out.slides.entries()) {
+    const sk = newStorageKey("png");
+    await writeAsset(sk, png);
+    const r = await q1<{ id: string }>(
+      `INSERT INTO assets(workspace_id, kind, storage_key, original_name, sha256, mime, width, height, byte_size, validation_status, rights_confirmed, template_id, template_version, source_asset_id)
+       VALUES ($1,'rendered_image',$2,$3,$4,'image/png',1080,1080,$5,'VALID',true,'carousel-slide',$6,$7) RETURNING id`,
+      [workspaceId, sk, `slide-${String(k + 1).padStart(2, "0")}.png`, sha256Hex(png), png.length, CAROUSEL_VERSION, doc.id],
+    );
+    slideIds.push(r!.id);
+  }
+  await audit({ workspaceId, actor: `user:${userId}`, action: "asset.carousel", entityType: "asset", entityId: doc.id, metadata: { pages: out.pages } });
+  return { documentAssetId: doc.id, slideAssetIds: slideIds, pages: out.pages };
+}
+
+export async function carouselSlideIds(workspaceId: string, documentAssetId: string) {
+  return (await q<{ id: string }>(`SELECT id FROM assets WHERE workspace_id=$1 AND source_asset_id=$2 AND template_id='carousel-slide' AND deleted_at IS NULL ORDER BY original_name`, [workspaceId, documentAssetId])).map((r) => r.id);
 }

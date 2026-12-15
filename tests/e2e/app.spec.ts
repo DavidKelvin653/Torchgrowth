@@ -177,6 +177,73 @@ test("T01: workspaces are isolated", async ({ page }) => {
   expect((await page.request.get(`/api/assets/${asset!.id}/file`)).status()).toBe(404);
 });
 
+test("phase 2: carousel post, budget planner, owner metrics → analytics, optimizer view", async ({ page }) => {
+  await login(page);
+  // Carousel (PDF document post) from the Studio.
+  await page.goto("/studio");
+  await page.locator("summary", { hasText: "Design a template graphic" }).click();
+  await page.getByLabel("Headline").fill("Three money habits that compound");
+  await page.getByLabel(/Benefits \/ video highlights/).fill("Track cash weekly\nPrice for profit");
+  await page.getByLabel("Button text").fill("Get the book");
+  await page.getByRole("button", { name: "Make carousel (PDF)" }).click();
+  await expect(page.getByText(/Carousel ready: 4-page PDF/)).toBeVisible();
+  await expect(page.getByRole("img", { name: "Slide 4" })).toBeVisible();
+  await page.getByLabel("Caption").fill("Three money habits that compound. Swipe through.");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await page.waitForURL(/\/posts\//);
+  await expect(page.getByText("Open PDF (4 pages)")).toBeVisible();
+  const postId = page.url().split("/posts/")[1]!;
+
+  // Budget planner: owner inputs only; projections + affordability; real results override benchmarks.
+  await page.goto("/budget");
+  await expect(page.getByText("Torch Growth never holds, charges or spends advertising money")).toBeVisible();
+  await page.getByLabel("Plan name").fill("Masterclass launch");
+  await page.getByLabel("Total budget").fill("30000");
+  await page.getByLabel("Start").fill("2027-01-01");
+  await page.getByLabel("End").fill("2027-01-30");
+  await page.getByLabel("Cost/click").fill("100");
+  await page.getByLabel("Conv. rate %").fill("2");
+  await page.getByLabel("Product price").fill("15000");
+  await page.getByLabel("Gross margin %").fill("60");
+  await page.getByRole("button", { name: "Create plan" }).click();
+  await expect(page.getByText("Masterclass launch")).toBeVisible();
+  await expect(page.getByText("NGN 180", { exact: true })).toBeVisible();
+  await expect(page.getByText(/headroom per sale/)).toBeVisible();
+  await page.getByLabel("Period start").fill("2027-01-01");
+  await page.getByLabel("Period end").fill("2027-01-03");
+  await page.getByLabel("Spend (NGN)").fill("3000");
+  await page.getByLabel("Clicks").fill("20");
+  await page.getByRole("button", { name: "Add results" }).click();
+  await expect(page.getByText("NGN 150")).toBeVisible();
+  await expect(page.getByText("(your results)").first()).toBeVisible();
+
+  // Analytics is honest when empty.
+  await page.goto("/analytics");
+  await expect(page.getByText("No performance data yet")).toBeVisible();
+
+  // TEST-ONLY: mark this post as a real (non-mock) publication in the isolated e2e DB so the owner-metrics form can be exercised.
+  const [p] = await sql<{ workspace_id: string; connection_id: string; latest_revision_id: string }>(`SELECT workspace_id, connection_id, latest_revision_id FROM posts WHERE id=$1`, [postId]);
+  await sql(`UPDATE social_connections SET provider='linkedin' WHERE id=$1`, [p!.connection_id]);
+  await sql(`INSERT INTO publications(workspace_id, post_id, connection_id, revision_id, provider, author_urn, provider_post_id, accepted_at, evidence_level, is_mock)
+             SELECT $1,$2,$3,$4,'linkedin',author_urn,'urn:li:share:9001', now() - interval '2 days','OWNER_VERIFIED', false FROM social_connections WHERE id=$3`, [p!.workspace_id, postId, p!.connection_id, p!.latest_revision_id]);
+  await page.goto(`/posts/${postId}`);
+  await page.getByLabel("impressions").fill("2000");
+  await page.getByLabel("reactions").fill("60");
+  await page.getByLabel("comments").fill("12");
+  await page.getByRole("button", { name: "Save figures" }).click();
+  await expect(page.getByRole("cell", { name: "owner-entered" })).toBeVisible();
+  await page.goto("/analytics");
+  await expect(page.getByText("3.6%").first()).toBeVisible();
+  await expect(page.getByText("owner-entered").first()).toBeVisible();
+  await sql(`UPDATE social_connections SET provider='mock' WHERE id=$1`, [p!.connection_id]);
+
+  // Optimizer view on the campaign page.
+  const [camp] = await sql<{ id: string }>(`SELECT id FROM campaigns LIMIT 1`);
+  await page.goto(`/campaigns/${camp!.id}`);
+  await expect(page.getByText("Learning mode: each slot's angle is chosen by Thompson sampling")).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Chance best" })).toBeVisible();
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
@@ -184,7 +251,7 @@ test("T26: worker offline is shown", async ({ page }) => {
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/connections", "/studio", "/library", "/calendar", "/campaigns", "/history", "/settings"];
+const PAGES = ["/", "/connections", "/studio", "/library", "/calendar", "/campaigns", "/history", "/analytics", "/budget", "/roadmap", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

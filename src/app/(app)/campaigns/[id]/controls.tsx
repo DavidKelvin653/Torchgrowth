@@ -29,3 +29,20 @@ export function CampaignControls(p: { id: string; status: string; authorized: bo
     </Card>
   );
 }
+
+
+export function OptimizationMode({ id, mode }: { id: string; mode: "learn" | "rotate" }) {
+  const api = useApi();
+  const { run, busy, error } = useAction();
+  return (
+    <div>
+      <label className="sr-only" htmlFor="optmode">Optimization mode</label>
+      <select id="optmode" className="input !min-h-10 !py-1.5 text-sm" value={mode} disabled={busy}
+        onChange={(e) => run(() => api(`/api/campaigns/${id}`, { method: "PATCH", body: { optimizationMode: e.target.value } }))}>
+        <option value="learn">Learn (recommended)</option>
+        <option value="rotate">Fixed rotation</option>
+      </select>
+      <ErrorText error={error} />
+    </div>
+  );
+}

@@ -8,14 +8,16 @@ export const metadata = { title: "Roadmap" };
 const PHASES = [
   { name: "P1: Organic LinkedIn publishing", status: "now" as const, items: [
     ["Connect & confirm LinkedIn profile", true], ["Content Studio, templates & graphics", true], ["15–30s template videos", true],
-    ["Scheduling, campaigns & always-on worker", true], ["Publication evidence & history", true], ["First live LinkedIn posts (needs your app credentials)", false],
+    ["Scheduling, campaigns & always-on worker", true], ["Publication evidence & history", true], ["LinkedIn PDF carousels", true],
+    ["Analytics (owner-entered + LinkedIn API where permitted)", true], ["Learning campaign optimizer", true], ["Ad budget planner (you pay platforms directly)", true],
+    ["First live LinkedIn posts (needs your app credentials)", false],
     ["Always-on server + Android install", false], ["7-day live trial run", false],
   ] },
   { name: "P2: Broader Metricool alternative", status: "next" as const, items: [
-    ["More platforms (Facebook, Instagram, X, YouTube, TikTok…)", false], ["Authorized analytics (where platforms allow)", false], ["Team approval workflow", false], ["Competitor insights", false],
+    ["More platforms (Facebook, Instagram, X, YouTube, TikTok…): registry and limits ready, adapters need each platform's app approval", false], ["Team approval workflow", false], ["Competitor insights", false],
   ] },
   { name: "P3: Full Torch Growth", status: "later" as const, items: [
-    ["Ads Manager: you pay ad platforms directly; nothing launches without your approval", false], ["Campaign optimization", false], ["Advanced video commercials", false], ["CRM, inbox & email", false],
+    ["Ads Manager (launching ads): you pay ad platforms directly; nothing launches without your approval", false], ["Campaign optimization", false], ["Advanced video commercials", false], ["CRM, inbox & email", false],
   ] },
 ];
 const TONE = { now: { tone: "ember" as const, label: "In progress" }, next: { tone: "info" as const, label: "Next" }, later: { tone: "muted" as const, label: "Later" } };

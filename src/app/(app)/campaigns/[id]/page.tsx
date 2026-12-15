@@ -5,7 +5,9 @@ import { q, q1 } from "@/lib/db";
 import { env } from "@/lib/env";
 import { computeOccurrences, type CampaignRow } from "@/domain/campaigns";
 import { Badge, Card, CardTitle, PageHeader, StatusBadge, fmtDate } from "@/components/ui";
-import { CampaignControls } from "./controls";
+import { CampaignControls, OptimizationMode } from "./controls";
+import { optimizerStats } from "@/domain/optimizer";
+import { ANGLES } from "@/content/types";
 
 export const metadata = { title: "Campaign" };
 const DAYS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -22,6 +24,8 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const occ = await q<{ id: string; intended_local_date: string; scheduled_at: Date; state: string; reason: string | null; post_id: string | null; post_status: string | null }>(
     `SELECT o.id, o.intended_local_date, o.scheduled_at, o.state, o.reason, o.post_id, p.status AS post_status FROM occurrences o LEFT JOIN posts p ON p.id=o.post_id WHERE o.campaign_id=$1 ORDER BY o.scheduled_at DESC LIMIT 40`, [id]);
   const authorized = c.authorized_policy_version === c.policy_version;
+  const allowedAngles = c.angle_rotation.filter((a) => (ANGLES as readonly string[]).includes(a));
+  const opt = await optimizerStats(ws.id, allowedAngles.length ? allowedAngles : [...ANGLES]);
   return (
     <>
       <PageHeader title={c.name} subtitle={c.goal || "Organic recurring campaign"} action={<Badge tone={c.status === "ACTIVE" ? "ok" : c.status === "NEEDS_REAUTHORIZATION" ? "bad" : "warn"}>{c.status.replace("_", " ").toLowerCase()}</Badge>} />
@@ -39,6 +43,22 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
               <div className="sm:col-span-2"><dt className="text-muted">Products and links</dt>
                 <dd><ul className="mt-1 space-y-1">{prods.map((p) => <li key={p.name}>{p.name}: {p.purchase_url ? <><span className="break-all font-mono text-xs">{p.purchase_url}</span> {p.url_confirmed_at ? <Badge tone="ok">confirmed</Badge> : <Badge tone="bad">unconfirmed</Badge>}</> : <span className="text-muted">no link</span>}</li>)}</ul></dd></div>
             </dl>
+          </Card>
+          <Card>
+            <CardTitle title="Optimization" subtitle={c.optimization_mode === "learn" ? "Learning mode: each slot's angle is chosen by Thompson sampling, which favours angles that perform better while still testing others." : "Rotation mode: angles are used in a fixed order."}
+              action={<OptimizationMode id={c.id} mode={c.optimization_mode} />} />
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-left text-sm">
+                <thead className="text-xs text-muted"><tr><th className="py-1.5">Angle</th><th>Observations</th><th>Signal</th><th>Expected score</th><th>Chance best</th></tr></thead>
+                <tbody className="divide-y divide-line">{opt.arms.map((a) => (
+                  <tr key={a.angle}><td className="py-1.5">{a.angle}</td><td>{a.n}</td>
+                    <td className="text-xs text-muted">{a.n === 0 ? "no data yet (exploring)" : [a.metricsPosts ? `${a.metricsPosts} with engagement metrics` : "", a.feedbackPosts ? `${a.feedbackPosts} from your approvals` : ""].filter(Boolean).join(", ")}</td>
+                    <td>{(a.mean * 100).toFixed(0)}%</td>
+                    <td><div className="flex items-center gap-2"><div className="progress w-20"><span style={{ width: `${a.probBest * 100}%` }} /></div><span className="text-xs">{Math.round(a.probBest * 100)}%</span></div></td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <p className="mt-2 text-xs text-muted">Signals: engagement rate relative to your median (needs 3+ posts with metrics), otherwise your approvals (approved as generated, approved after edits, rejected). Posting days and times never change automatically, because that would need your re-authorization.</p>
           </Card>
           <Card>
             <CardTitle title="Next slots" subtitle="Exact instants. Shown in UTC so you can verify the timezone conversion." />

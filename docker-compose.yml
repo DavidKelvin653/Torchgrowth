@@ -33,6 +33,7 @@ services:
     depends_on: { db: { condition: service_healthy } }
     volumes: [assets:/data/assets]
     stop_grace_period: 60s   # lets an in-flight send finish; interrupted sends are reconciled, never resent blindly
+    healthcheck: { test: ["CMD", "node", "--import", "tsx", "src/scripts/worker-health.ts"], interval: 60s, timeout: 20s, retries: 3 }
 
 volumes:
   pgdata:

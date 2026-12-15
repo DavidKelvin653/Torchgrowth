@@ -3,7 +3,7 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-15T11:38:07.800Z",
+    "timestamp": "2026-12-15T13:48:30.135Z",
     "component": {
       "type": "application",
       "name": "torch-growth",
@@ -185,6 +185,32 @@
       "name": "@next/swc-linux-x64-musl",
       "version": "16.5.1",
       "purl": "pkg:npm/%40next/swc-linux-x64-musl@16.5.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@noble/ciphers",
+      "version": "2.5.0",
+      "purl": "pkg:npm/%40noble/ciphers@2.5.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@noble/hashes",
+      "version": "2.5.0",
+      "purl": "pkg:npm/%40noble/hashes@2.5.0",
       "licenses": [
         {
           "license": {
@@ -468,6 +494,19 @@
     },
     {
       "type": "library",
+      "name": "brotli",
+      "version": "2.2.0",
+      "purl": "pkg:npm/brotli@2.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "callsites",
       "version": "3.1.0",
       "purl": "pkg:npm/callsites@3.1.0",
@@ -637,6 +676,19 @@
     },
     {
       "type": "library",
+      "name": "dfa",
+      "version": "2.0.0",
+      "purl": "pkg:npm/dfa@2.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "emoji-regex",
       "version": "8.0.0",
       "purl": "pkg:npm/emoji-regex@8.0.0",
@@ -666,6 +718,32 @@
       "name": "escalade",
       "version": "3.2.0",
       "purl": "pkg:npm/escalade@3.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fflate",
+      "version": "0.8.4",
+      "purl": "pkg:npm/fflate@0.8.4",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fontkit",
+      "version": "3.1.1",
+      "purl": "pkg:npm/fontkit@3.1.1",
       "licenses": [
         {
           "license": {
@@ -845,6 +923,19 @@
     },
     {
       "type": "library",
+      "name": "linebreak",
+      "version": "2.2.0",
+      "purl": "pkg:npm/linebreak@2.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "lines-and-columns",
       "version": "1.2.4",
       "purl": "pkg:npm/lines-and-columns@1.2.4",
@@ -965,6 +1056,19 @@
       "name": "path-type",
       "version": "4.0.0",
       "purl": "pkg:npm/path-type@4.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pdfkit",
+      "version": "0.21.0",
+      "purl": "pkg:npm/pdfkit@0.21.0",
       "licenses": [
         {
           "license": {
@@ -1118,6 +1222,19 @@
     },
     {
       "type": "library",
+      "name": "png-js",
+      "version": "3.0.0",
+      "purl": "pkg:npm/png-js@3.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "postcss",
       "version": "8.5.23",
       "purl": "pkg:npm/postcss@8.5.23",
@@ -1225,6 +1342,19 @@
       "name": "resolve-from",
       "version": "4.0.0",
       "purl": "pkg:npm/resolve-from@4.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "restructure",
+      "version": "3.0.2",
+      "purl": "pkg:npm/restructure@3.0.2",
       "licenses": [
         {
           "license": {
@@ -1407,6 +1537,32 @@
       "name": "undici-types",
       "version": "8.9.0",
       "purl": "pkg:npm/undici-types@8.9.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "unicode-properties",
+      "version": "2.0.2",
+      "purl": "pkg:npm/unicode-properties@2.0.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "unicode-trie",
+      "version": "3.0.0",
+      "purl": "pkg:npm/unicode-trie@3.0.0",
       "licenses": [
         {
           "license": {

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Activity, AlertTriangle, CalendarClock, CheckCircle2, CircleSlash, FileText, Link2, PenSquare, Send } from "lucide-react";
 import { formatUptime, requireWs, workerStatus } from "@/lib/page";
 import { TorchArt } from "@/components/torch";
+import { failedJobs } from "@/domain/ops";
 import { Megaphone } from "lucide-react";
 import { operationalStats } from "@/lib/queries";
 import { q } from "@/lib/db";
@@ -35,6 +36,7 @@ export default async function Dashboard() {
       `SELECT id, severity, message, created_at, read_at, entity_type, entity_id FROM notifications WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 12`, [ws.id]),
     q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`),
   ]);
+  const jobErrors = await failedJobs(5);
   // Real campaign progress: slots due in the last 7 days vs. slots actually accepted by the provider.
   const camps = await q<{ id: string; name: string; status: string; local_time: string; timezone: string; due: number; done: number; next_at: Date | null }>(
     `SELECT c.id, c.name, c.status, c.local_time, c.timezone,
@@ -81,6 +83,12 @@ export default async function Dashboard() {
         </div>
       </div>
 
+      {jobErrors.length > 0 && (
+        <Card className="mb-4 border-bad/50">
+          <CardTitle icon={<AlertTriangle size={20} className="text-bad" />} title={`${jobErrors.length} background job(s) failed`} subtitle="These did not complete after their allowed attempts. Scheduled posts are not affected unless listed on the post." />
+          <ul className="space-y-1 text-sm">{jobErrors.map((j) => <li key={j.id}><b>{j.task_identifier}</b> · {fmtDate(j.run_at, ws.timezone)} · <span className="text-muted">{j.last_error}</span></li>)}</ul>
+        </Card>
+      )}
       {(s.needsReconciliation > 0 || s.accountsNeedingAttention > 0 || s.awaitingApproval > 0) && (
         <div className="mt-4 grid gap-3 md:grid-cols-3">
           {s.needsReconciliation > 0 && <Link href="/history?tab=problems" className="card flex items-center gap-3 border-bad/50 p-4 text-sm"><AlertTriangle className="text-bad" /> {s.needsReconciliation} post(s) with unknown delivery. Check LinkedIn.</Link>}

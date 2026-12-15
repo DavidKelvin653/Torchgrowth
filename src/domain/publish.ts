@@ -7,7 +7,7 @@ import { log } from "@/lib/log";
 import { assetPath } from "@/media/storage";
 import { getProvider } from "@/providers/registry";
 import { composeCommentary } from "@/providers/linkedin/text";
-import { ProviderError, type ConnectionAuth, type PublishingProvider } from "@/providers/types";
+import { ProviderError, type ConnectionAuth, type MediaKind, type PublishingProvider } from "@/providers/types";
 import { authForDispatch, markReauth } from "./connections";
 import { transition, type PostRow, type RevisionRow } from "./posts";
 import type { PostState } from "./states";
@@ -192,15 +192,15 @@ export async function publishPost(payload: { postId: string; revisionId: string 
   const provider = providerFor(providerName);
 
   // ---- Phase 3: media (safe, retryable; no post is created until media is AVAILABLE) ----------
-  let media: { kind: "image" | "video"; mediaUrn: string; altText?: string } | undefined;
+  let media: { kind: MediaKind; mediaUrn: string; altText?: string; title?: string } | undefined;
   if (rev.media_asset_id) {
     const asset = (await q1<{ id: string; kind: string; storage_key: string; mime: string; byte_size: string }>(
       `SELECT id, kind, storage_key, mime, byte_size FROM assets WHERE id=$1 AND workspace_id=$2`,
       [rev.media_asset_id, post.workspace_id],
     ))!;
-    const kind: "image" | "video" = asset.kind.includes("video") ? "video" : "image";
+    const kind: MediaKind = asset.kind.includes("video") ? "video" : asset.kind === "rendered_document" ? "document" : "image";
     const caps = provider.getCapabilities();
-    if ((kind === "video" && !caps.video) || (kind === "image" && !caps.image)) {
+    if ((kind === "video" && !caps.video) || (kind === "image" && !caps.image) || (kind === "document" && !caps.documents)) {
       const reason = `Provider does not support ${kind} posts for this app; text-only was NOT substituted`;
       await tx((c) => setState(c, post, "BLOCKED", reason));
       return { outcome: "state", state: "BLOCKED", reason };
@@ -248,7 +248,10 @@ export async function publishPost(payload: { postId: string; revisionId: string 
         });
         return { outcome: "state", state: "RETRY_WAIT", reason: "media processing" };
       }
-      media = { kind, mediaUrn: pm.provider_media_urn, altText: (rev.generator as { altText?: string }).altText };
+      const gen = rev.generator as { altText?: string; documentTitle?: string };
+      media = { kind, mediaUrn: pm.provider_media_urn, altText: kind === "document" ? undefined : gen.altText,
+        // LinkedIn document posts need a title; use the approved one, else the caption's first line.
+        title: kind === "document" ? (gen.documentTitle || rev.caption.split("\n")[0]!).slice(0, 100) : undefined };
       await tx(async (c) => {
         const p = await q1<PostRow>(`SELECT * FROM posts WHERE id=$1 FOR UPDATE`, [post.id], c);
         if (p && ["RENDERING", "RETRY_WAIT", "QUEUED"].includes(p.status)) await transition(c, post.id, "MEDIA_READY", ACTOR);

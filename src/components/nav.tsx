@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, CalendarDays, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -14,6 +14,8 @@ export const NAV = [
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/campaigns", label: "Campaigns", icon: Megaphone },
   { href: "/history", label: "Publication History", short: "History", icon: ScrollText },
+  { href: "/analytics", label: "Analytics", icon: BarChart3 },
+  { href: "/budget", label: "Ad Budget Planner", short: "Budget", icon: Calculator },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

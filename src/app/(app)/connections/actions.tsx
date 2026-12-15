@@ -38,6 +38,7 @@ export function ConnectionActions({ id, status, name, workspace, isMock }: { id:
         </div>
       )}
       <div className="flex flex-wrap gap-2">
+        {!isMock && status === "ACTIVE" && <TestConnection id={id} />}
         {!isMock && status !== "DISCONNECTED" && (
           <Button size="sm" disabled={busy} onClick={() => run(async () => { const r = await api<{ url: string }>("/api/connections/linkedin/start", { body: { reconnectConnectionId: id } }); window.location.href = r.url; }, { refresh: false })}>Reconnect</Button>
         )}
@@ -49,5 +50,19 @@ export function ConnectionActions({ id, status, name, workspace, isMock }: { id:
       </div>
       <ErrorText error={error} />
     </div>
+  );
+}
+
+
+function TestConnection({ id }: { id: string }) {
+  const api = useApi();
+  const { run, busy, error } = useAction();
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <span className="inline-flex flex-col">
+      <Button size="sm" disabled={busy} onClick={() => run(async () => { const r = await api<{ ok: boolean | null; detail: string }>(`/api/connections/${id}/check`, { method: "POST" }); setMsg(`${r.ok ? "✓" : "✕"} ${r.detail}`); })}>Test connection</Button>
+      {msg && <span role="status" className="mt-1 text-xs text-muted">{msg}</span>}
+      <ErrorText error={error} />
+    </span>
   );
 }

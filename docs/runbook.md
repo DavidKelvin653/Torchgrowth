@@ -1,5 +1,15 @@
 # Operations runbook
 
+## Scheduled worker jobs
+| Job | When | What |
+|---|---|---|
+| `planner_tick` | every minute | materialize campaign slots, prepare content ~36h ahead, mark missed slots |
+| `maintenance` | every minute | move interrupted sends to "Check LinkedIn" (never resent) |
+| `collect_metrics` | hourly | LinkedIn post analytics snapshots (only for accounts granted `r_member_postAnalytics`) |
+| `daily_ops` | 05:23 UTC | token health checks, expiry warnings (7 days / 1 day), cleanup of expired sessions, rate-limit windows, OAuth states and temp renders |
+
+Failed background jobs appear on the dashboard with their error. The worker exits after ~2.5 minutes without database access so Docker restarts it; queued jobs survive restarts.
+
 ## Daily
 Dashboard → Bot status shows the worker heartbeat (every 30 s; offline after 2 min), queue lag, next run and problems. `GET /api/health/ready` is for external uptime monitors.
 

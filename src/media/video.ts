@@ -74,3 +74,13 @@ export async function decodeCheck(file: string) {
 export async function posterFrame(file: string, output: string) {
   await run("ffmpeg", ["-nostdin", "-y", "-v", "error", "-ss", "1", "-i", file, "-frames:v", "1", "-vf", "scale=640:-2", output], { timeout: 60000 });
 }
+
+/** Audio probe for owner-supplied licensed music: must contain an audio stream and no video stream. */
+export async function probeAudio(file: string): Promise<{ durationMs: number; codec: string }> {
+  const { stdout } = await run("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 });
+  const j = JSON.parse(stdout) as { format?: { duration?: string }; streams?: { codec_type: string; codec_name: string; disposition?: { attached_pic?: number } }[] };
+  const a = j.streams?.find((s) => s.codec_type === "audio");
+  if (!a) throw new Error("No audio stream found");
+  if (j.streams?.some((s) => s.codec_type === "video" && !s.disposition?.attached_pic)) throw new Error("File contains video; upload it as a video instead");
+  return { durationMs: Math.round(Number(j.format?.duration ?? 0) * 1000), codec: a.codec_name };
+}

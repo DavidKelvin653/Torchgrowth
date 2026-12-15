@@ -1,12 +1,12 @@
 # Build status
 
-Last updated: 15 Dec 2026 (session 2). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
+Last updated: 15 Dec 2026 (session 3: functional phase 2). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
 Implemented: see "Implemented" below
-Verification (session 2, current code): lint PASS · typecheck PASS · unit+integration 112/112 PASS (14 files) · next build PASS · Playwright E2E 9/9 PASS · pnpm audit --prod: no known vulnerabilities
-Live provider evidence: NOT RUN. No LinkedIn credentials; no real post has been made
+Verification (session 3, current code): lint PASS · typecheck PASS · unit+integration 131/131 PASS (16 files) · next build PASS · Playwright E2E 10/10 PASS · pnpm audit --prod: no known vulnerabilities · live worker ran daily_ops + collect_metrics successfully
+Live provider evidence: NOT RUN. Still no LinkedIn credentials in this environment; no real post has been made. Live publishing remains UNVERIFIED
 UI evidence: actual local screenshots with MOCK data in docs/screenshots/ (mock-*.png), 390px and 1440px
 Dependencies reused: see THIRD_PARTY.md (Next.js 16.5.1, Graphile Worker 0.18.1, Sharp 0.35.6, FFmpeg, Zod 4, Luxon, jose, Argon2, opentype.js + Inter OFL, Tailwind 4, Playwright, Vitest)
 Known limitations: see below
@@ -31,6 +31,21 @@ Git: branch `main` pushed to https://github.com/DavidKelvin653/Torchgrowth (remo
 | Worker SIGTERM (`node --import tsx src/worker/main.ts`) | Logs "worker shutting down", exits 0 |
 | `scripts/backup.sh` → `scripts/restore.sh` into isolated DB (T22) | 2 posts / 1 campaign / 7 occurrences / 3 assets restored; asset files 3/3; publishing forced STOPPED; non-empty target refused; wrong passphrase rejected |
 | `docker compose up` | **NOT RUN**: no Docker daemon in the build environment |
+
+## Session 3 (15 Dec 2026): functional phase 2
+
+| Priority asked | Delivered | Status |
+|---|---|---|
+| Complete + verify live LinkedIn publishing | "Test connection" (live token check via `/v2/userinfo`), daily automatic health check, endpoint checklist | **BLOCKED**: no LinkedIn app credentials. Nothing live can be verified until the owner supplies them (see blockers) |
+| Intelligent content + campaign optimization | Thompson-sampling bandit over content angles (`src/domain/optimizer.ts`), used by the campaign planner in "learn" mode; rewards from real engagement (relative to workspace median) or owner approval/edit/reject feedback; per-campaign UI with observations, signal source, chance-best; selection reason stored on each generated revision | DONE (tested) |
+| Video/image generation | LinkedIn **PDF carousels** (pdfkit, MIT, maintained) from the deterministic graphics engine with slide previews; template videos now have subtle zoom motion and optional **owner-licensed music** (loudness-normalised, faded); audio uploads validated by magic bytes + ffprobe | DONE (tested with real FFmpeg/PDF output) |
+| Real performance analytics | `post_metrics` table; hourly worker job collects LinkedIn member post analytics at 1h/24h/72h/7d **when the connection has `r_member_postAnalytics`**; owner-entered figures (labelled) otherwise; Analytics page by angle/format/hour with sample sizes; mock posts excluded | DONE locally; LinkedIn analytics endpoint tested only against a SIMULATED API |
+| 24/7 autonomous operation | Daily `daily_ops` job (connection health probes, deduplicated token-expiry warnings at 7d/1d, cleanup of sessions/rate limits/OAuth states/temp renders); worker exits after ~2.5 min of DB loss so the supervisor restarts it; Docker worker healthcheck; failed background jobs surfaced on the dashboard | DONE (tested; worker run verified) |
+| Additional platforms | Platform registry with per-platform text/hashtag/media rules and the real access each needs (`src/providers/platforms.ts`); provider contract extended (documents, health check, metrics) | Prepared. **No new platform adapter**: each requires that platform's app approval/credentials |
+| Ad budget intelligence (owner pays platforms directly) | Ad Budget Planner: daily budget, projections, cost per sale, break-even, max affordable CPC, pacing vs. recorded real spend; no built-in benchmarks; never touches ad money | DONE (tested) |
+
+Bugs found by tests this session and fixed: pdfkit crashed every page importing media code under the Next.js bundler (externalized + lazy-loaded); template videos with motion could end 33 ms under the 15 s minimum (timing target raised to 15.1 s).
+Note: the final E2E run (10/10) happened before the 15.1 s timing constant change, which only affects video rendering and was re-verified by the integration suite (131/131).
 
 ## Session 2 (15 Dec 2026)
 - Remote inspected: `DavidKelvin653/torchgrowth` had no branches, tags or commits, so nothing to preserve. Push attempted without force and refused with 403 (no write access for Claude). See "External blockers".
@@ -78,10 +93,19 @@ T01 ✓ · T02 ✓ · T03 ✓ · T04 ✓ · T05 ✓ · T06 ✓ · T07 ✓ (real 
 ## Live acceptance gates (owner)
 L01–L10: **NOT RUN**. All require the LinkedIn app, owner approval and (L06/L08) an always-on host. The seven-day soak (L08) cannot begin until a real recurring schedule is active.
 
+## Blockers (owner actions), in priority order
+1. **LinkedIn developer app + credentials** (`docs/linkedin-setup.md`), then approval for one public test post. Blocks live publishing, live media, live analytics and the 7-day trial run.
+2. **LinkedIn analytics access**: automatic metrics need the app to be granted `r_member_postAnalytics` (LinkedIn "Member Post Analytics"). Add it to `LINKEDIN_SCOPES` once granted. Until then, owner-entered figures drive analytics and optimization.
+3. **Always-on HTTPS server + domain** (owner-paid, owner-chosen) for 24/7 operation and the Android install.
+4. **Git tag `v0.1.0-mvp`** must be created on GitHub by the owner (this session's GitHub access refuses tag pushes).
+5. Additional platforms each need the owner to create/approve that platform's developer app (listed in the platform registry).
+
 ## Known limitations
 - LinkedIn request/response shapes are unverified against live LinkedIn (docs host unreachable from build env). See `docs/linkedin-integration.md`.
 - No read-back verification (restricted scope); evidence stops at provider acceptance until the owner verifies.
 - Docker image/Compose untested (no Docker daemon in build environment).
 - No email notifications (in-app only).
+- LinkedIn document (carousel) and analytics endpoints are implemented from documentation knowledge and tested only against a simulated API.
+- The optimizer chooses content angles only; posting days/times are never changed automatically (they are part of the authorized policy). It needs real signals; with little data it mostly explores.
 - Campaign posts can't be individually rescheduled (cancel and create a one-off post instead).
 - CSP allows inline scripts.

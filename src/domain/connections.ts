@@ -23,6 +23,8 @@ export type ConnectionRow = {
   confirmed_at: Date | null;
   last_checked_at: Date | null;
   status_reason: string | null;
+  last_check_ok: boolean | null;
+  last_check_detail: string | null;
   created_at: Date;
 };
 
@@ -45,6 +47,8 @@ export function publicConnection(c: ConnectionRow) {
     confirmedAt: c.confirmed_at,
     lastCheckedAt: c.last_checked_at,
     pendingDisplayName: c.pending_display_name,
+    lastCheckOk: c.last_check_ok,
+    lastCheckDetail: c.last_check_detail,
     pendingAccountRef: c.pending_external_account_id ? maskRef(c.pending_external_account_id) : null,
     isMock: c.provider === "mock",
   };
