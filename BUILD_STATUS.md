@@ -12,7 +12,7 @@ Dependencies reused: see THIRD_PARTY.md (Next.js 16.5.1, Graphile Worker 0.18.1,
 Known limitations: see below
 External blockers: LinkedIn developer app + credentials; owner-authorized always-on host/DNS; approval for first public test post; verified product facts/links/covers
 Next highest-priority task: first live text post (L01–L02) once credentials exist, then image, then video
-Git: remote https://github.com/DavidKelvin653/torchgrowth.git (empty when inspected). Push REFUSED (HTTP 403): Claude GitHub App not installed / GitHub not connected for this repo. Local commits + tag preserved; a verified git bundle was produced as a fallback
+Git: branch `main` pushed to https://github.com/DavidKelvin653/Torchgrowth (remote was empty; normal push, no force). Tag `v0.1.0-mvp` (→ 5944864) exists locally but the tag push was refused with HTTP 403 by the session's GitHub access; create it on GitHub (see final report)
 ```
 
 ## Commands run and results
