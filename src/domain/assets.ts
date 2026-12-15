@@ -154,3 +154,49 @@ export async function deleteAsset(workspaceId: string, assetId: string, userId: 
   if (!published) await fs.promises.rm(assetPath(a.storage_key), { force: true });
   await audit({ workspaceId, actor: `user:${userId}`, action: "asset.delete", entityType: "asset", entityId: a.id });
 }
+
+// ---- Template video (worker job) -----------------------------------------------------------
+import { renderTemplateVideo, VIDEO_TEMPLATE_VERSION, type TemplateVideoInput } from "@/media/template-video";
+import { TextOverflowError } from "@/media/graphics";
+
+/** Creates a PROCESSING placeholder asset and enqueues the render; the UI polls the asset status. */
+export async function requestTemplateVideo(workspaceId: string, userId: string, spec: Omit<TemplateVideoInput, "brandName" | "accentColor" | "coverPath" | "footerUrl"> & { productId: string | null }) {
+  const key = newStorageKey("mp4");
+  const a = (await q1<AssetRow>(
+    `INSERT INTO assets(workspace_id, kind, storage_key, original_name, sha256, mime, byte_size, validation_status, rights_confirmed, template_id, template_version)
+     VALUES ($1,'rendered_video',$2,'template-video.mp4','pending','video/mp4',0,'PROCESSING',true,'template-video',$3) RETURNING *`,
+    [workspaceId, key, VIDEO_TEMPLATE_VERSION],
+  ))!;
+  await enqueue(pool(), "render_video", { assetId: a.id, ...spec }, { jobKey: `render_video:${a.id}`, maxAttempts: 1 });
+  await audit({ workspaceId, actor: `user:${userId}`, action: "asset.render_video", entityType: "asset", entityId: a.id });
+  return a;
+}
+
+export async function processTemplateVideo(payload: { assetId: string; productId: string | null; headline: string; subheadline?: string; benefits?: string[]; cta?: string }) {
+  const a = await q1<AssetRow>(`SELECT * FROM assets WHERE id=$1 AND kind='rendered_video'`, [payload.assetId]);
+  if (!a || a.validation_status !== "PROCESSING") return;
+  const { loadBrand, loadProductFacts } = await import("./content");
+  const dir = await tmpDir();
+  try {
+    const brand = await loadBrand(a.workspace_id);
+    const product = payload.productId ? await loadProductFacts(a.workspace_id, payload.productId) : null;
+    const out = path.join(dir, "out.mp4");
+    await renderTemplateVideo({
+      brandName: brand.brandName, accentColor: brand.accentColor, headline: payload.headline, subheadline: payload.subheadline,
+      benefits: payload.benefits, cta: payload.cta, coverPath: product?.coverPath ?? null,
+      footerUrl: product?.urlConfirmed ? product.purchaseUrl ?? undefined : undefined,
+    }, dir, out);
+    await decodeCheck(out);
+    const p = await probeVideo(out);
+    if (needsNormalize(p) || videoProblems(p).length) throw new Error("Rendered video did not meet the target profile");
+    const data = await fs.promises.readFile(out);
+    await writeAsset(a.storage_key, data);
+    await q(`UPDATE assets SET validation_status='VALID', validation_error=NULL, sha256=$2, byte_size=$3, width=$4, height=$5, duration_ms=$6 WHERE id=$1`,
+      [a.id, sha256Hex(data), data.length, p.width, p.height, p.durationMs]);
+  } catch (e) {
+    const msg = e instanceof TextOverflowError ? e.message : `Video render failed: ${(e as Error).message}`;
+    await q(`UPDATE assets SET validation_status='INVALID', validation_error=$2 WHERE id=$1`, [a.id, msg.slice(0, 300)]);
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+}

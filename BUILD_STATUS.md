@@ -1,18 +1,18 @@
 # Build status
 
-Last updated: 14 Dec 2026 (first development session). Everything below was actually run in the build environment unless marked otherwise.
+Last updated: 15 Dec 2026 (session 2). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
 Implemented: see "Implemented" below
-Verification: lint PASS · typecheck PASS · unit+integration 103/103 PASS (12 files) · next build PASS · Playwright E2E 9/9 PASS
+Verification (session 2, current code): lint PASS · typecheck PASS · unit+integration 112/112 PASS (14 files) · next build PASS · Playwright E2E 9/9 PASS · pnpm audit --prod: no known vulnerabilities
 Live provider evidence: NOT RUN. No LinkedIn credentials; no real post has been made
 UI evidence: actual local screenshots with MOCK data in docs/screenshots/ (mock-*.png), 390px and 1440px
 Dependencies reused: see THIRD_PARTY.md (Next.js 16.5.1, Graphile Worker 0.18.1, Sharp 0.35.6, FFmpeg, Zod 4, Luxon, jose, Argon2, opentype.js + Inter OFL, Tailwind 4, Playwright, Vitest)
 Known limitations: see below
 External blockers: LinkedIn developer app + credentials; owner-authorized always-on host/DNS; approval for first public test post; verified product facts/links/covers
 Next highest-priority task: first live text post (L01–L02) once credentials exist, then image, then video
-Git: local repository /home/user/torch-growth, branch main. Not pushed: no owner-authorized remote has been provided
+Git: remote https://github.com/DavidKelvin653/torchgrowth.git (empty when inspected). Push REFUSED (HTTP 403): Claude GitHub App not installed / GitHub not connected for this repo. Local commits + tag preserved; a verified git bundle was produced as a fallback
 ```
 
 ## Commands run and results
@@ -32,7 +32,16 @@ Git: local repository /home/user/torch-growth, branch main. Not pushed: no owner
 | `scripts/backup.sh` → `scripts/restore.sh` into isolated DB (T22) | 2 posts / 1 campaign / 7 occurrences / 3 assets restored; asset files 3/3; publishing forced STOPPED; non-empty target refused; wrong passphrase rejected |
 | `docker compose up` | **NOT RUN**: no Docker daemon in the build environment |
 
-## Bugs found and fixed by the tests this session
+## Session 2 (15 Dec 2026)
+- Remote inspected: `DavidKelvin653/torchgrowth` had no branches, tags or commits, so nothing to preserve. Push attempted without force and refused with 403 (no write access for Claude). See "External blockers".
+- Secret scan of every commit (regex scan of full `git log -p` + Yelp `detect-secrets` on each commit tree): no real credentials. Eight flagged values are intentional throwaway test fixtures (`torch_dev_only`, `test-client-secret`, `e2e-owner-password-123`, test session secrets). No personal email in history. `.env`, `data/`, backups and scratch files are untracked.
+- Added: **workspace deletion UI + API** (type-name confirmation; revokes tokens, deletes data and media files; refuses during an in-flight send; audit kept without workspace link). Spec §10.
+- Added: **per-user rate limits** on generation, rendering, uploads, publish-now and OAuth start (Postgres-backed).
+- Added: **template video renderer** (P1 item previously deferred): 3–5 scenes from approved copy, 15–30 s, 1080×1080 H.264, no audio, CPU-only FFmpeg on the worker; Studio "Make 15–30s video" with polling and real preview; publishes through the existing video path. Tests check duration, codec, no audio, non-blank frames at opening/transitions/midpoint/end, distinct scenes, overflow rejection.
+- Added: `pnpm sbom` → `docs/sbom.cdx.json` (CycloneDX 1.5, 114 production components).
+- Polish noted: single-line highlight scenes leave the lower half empty; vertical balancing is a design follow-up.
+
+## Bugs found and fixed by the tests in session 1
 - Zod 4 `.partial()` kept `.default()` values, so `PATCH /api/products/:id {confirmUrl:true}` **wiped approved facts**, and campaign PATCH could reset the approval mode. Fixed with default-free base schemas; regression test added.
 - Media file endpoint returned 404 when the workspace cookie was unset; it now authorizes by membership of the asset's own workspace (cross-workspace access still 404, E2E-tested).
 - Refused connections behind multi-address connects could be misclassified as "ambiguous"; classification hardened.
@@ -57,9 +66,9 @@ Git: local repository /home/user/torch-growth, branch main. Not pushed: no owner
 | F11 media | DONE | 3 Sharp templates (vector text, overflow detection, no cover distortion), video probe/decode-check/normalize to H.264/AAC |
 | F12 deployment | PARTIAL | Docker/Compose/Caddy docs written but untested; production mode verified on host; not deployed; devices-off NOT VERIFIED |
 | F13 cost controls | DONE | Templates by default; AI only if owner-configured; usage ledger; no paid fallback |
-| F14 security | DONE | See tests T01, T02, T14, T19, T21; CSP present but still allows `'unsafe-inline'` scripts (Next.js without nonces) |
+| F14 security | DONE | See tests T01, T02, T14, T19, T21; workspace deletion UI; API rate limits; CSP present but still allows `'unsafe-inline'` scripts (Next.js without nonces) |
 | F15 analytics | NOT IMPLEMENTED | Operational counts only, labelled; LinkedIn analytics need restricted scopes |
-| Template video renderer | DEFERRED to P1.1 | As permitted by the spec; uploaded-video posting is implemented |
+| Template video renderer | DONE (session 2) | FFmpeg CPU slideshow 15–30 s; uploaded-video posting also implemented; live LinkedIn video NOT VERIFIED |
 
 ## Automated test coverage of spec IDs
 T01 ✓ · T02 ✓ · T03 ✓ · T04 ✓ · T05 ✓ · T06 ✓ · T07 ✓ (real Graphile runner) · T08 ✓ · T09 ✓ · T10 ✓ · T11 ✓ (Lagos + New York DST gap/overlap) · T12 ✓ · T13 ✓ · T14 ✓ · T15 ✓ · T16 ✓ · T17 ✓ · T18 ✓ (mock + simulated API) · T19 ✓ · T20 ✓ · T21 ✓ · T22 ✓ (scripted, run manually; not in CI) · T23 ✓ · T24 ✓ · T25 ✓ · T26 ✓
@@ -70,7 +79,7 @@ L01–L10: **NOT RUN**. All require the LinkedIn app, owner approval and (L06/L0
 ## Known limitations
 - LinkedIn request/response shapes are unverified against live LinkedIn (docs host unreachable from build env). See `docs/linkedin-integration.md`.
 - No read-back verification (restricted scope); evidence stops at provider acceptance until the owner verifies.
-- Docker image/Compose untested; no SBOM generated yet.
-- No UI for permanent workspace deletion (SQL documented in `docs/privacy.md`); no email notifications (in-app only).
+- Docker image/Compose untested (no Docker daemon in build environment).
+- No email notifications (in-app only).
 - Campaign posts can't be individually rescheduled (cancel and create a one-off post instead).
-- CSP allows inline scripts; API rate limiting exists only for login.
+- CSP allows inline scripts.

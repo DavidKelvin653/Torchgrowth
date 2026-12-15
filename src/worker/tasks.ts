@@ -1,13 +1,14 @@
 import type { TaskList } from "graphile-worker";
 import { z } from "zod";
 import { publishPost } from "@/domain/publish";
-import { processVideo } from "@/domain/assets";
+import { processTemplateVideo, processVideo } from "@/domain/assets";
 import { runPlannerTick } from "@/domain/campaigns";
 import { reconcileStaleSending } from "@/domain/publish";
 import { log } from "@/lib/log";
 
 const PublishPayload = z.object({ postId: z.string().uuid(), revisionId: z.string().uuid() });
 const VideoPayload = z.object({ assetId: z.string().uuid() });
+const RenderVideoPayload = z.object({ assetId: z.string().uuid(), productId: z.string().uuid().nullable(), headline: z.string().max(160), subheadline: z.string().max(300).optional(), benefits: z.array(z.string().max(120)).max(3).optional(), cta: z.string().max(40).optional() });
 
 export const taskList: TaskList = {
   publish_post: async (payload, helpers) => {
@@ -17,6 +18,9 @@ export const taskList: TaskList = {
   },
   process_video: async (payload) => {
     await processVideo(VideoPayload.parse(payload).assetId);
+  },
+  render_video: async (payload) => {
+    await processTemplateVideo(RenderVideoPayload.parse(payload));
   },
   planner_tick: async (_payload, helpers) => {
     const r = await runPlannerTick();

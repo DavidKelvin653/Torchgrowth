@@ -5,6 +5,7 @@ import { q, tx } from "@/lib/db";
 import { requireWorkspace } from "@/lib/workspace";
 import { audit } from "@/lib/audit";
 import { bumpPolicy } from "@/domain/campaigns";
+import { deleteWorkspace } from "@/domain/workspaces";
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const Patch = z.object({
@@ -43,4 +44,9 @@ export const PATCH = authed<{ id: string }>(async ({ req, user, params }) => {
     await audit({ workspaceId: ws.id, actor: `user:${user.id}`, action: "workspace.update", entityType: "workspace", entityId: ws.id, metadata: { fields: Object.keys(b) } }, c);
   });
   return { ok: true };
+});
+
+export const DELETE = authed<{ id: string }>(async ({ req, user, params }) => {
+  const b = await body(req, z.object({ confirmName: z.string().max(200) }));
+  return { deleted: await deleteWorkspace(user.id, params.id, b.confirmName) };
 });

@@ -9,7 +9,7 @@
 **Deletion:**
 - Disconnect an account: tokens are deleted immediately and revocation is attempted at LinkedIn. Also remove the app under LinkedIn Settings → Data privacy → Permitted services.
 - Delete media: the file is removed unless it is part of a published post's record.
-- Archive a workspace via `PATCH /api/workspaces/:id {"status":"ARCHIVED"}`. Full workspace deletion: `DELETE FROM workspaces WHERE id=…` cascades to all its data (run from `psql`; UI action planned).
+- Delete a whole workspace: **Settings → Danger zone**, type the workspace name. This revokes its LinkedIn tokens (best effort), and deletes its accounts, products, media files, posts, campaigns, receipts and notifications. The audit entry recording the deletion is kept without the workspace link.
 - **Deleting anything in Torch Growth never deletes a post on LinkedIn.** Delete those on LinkedIn itself.
 
 **Backups** contain the same data, encrypted with your passphrase. Apply the same retention to them.

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { authed, body, wsOf } from "@/lib/api";
+import { authed, body, limit, wsOf } from "@/lib/api";
 import { q1, tx } from "@/lib/db";
 import { notFound, AppError } from "@/lib/errors";
 import { approvePost, schedulePost } from "@/domain/posts";
@@ -8,6 +8,7 @@ import { assertLiveAllowed } from "@/domain/guards";
 // Explicit, confirmed publish. The request is executed by the worker (durable job), never from the browser.
 export const POST = authed<{ id: string }>(async ({ req, user, params }) => {
   const ws = await wsOf(req, user);
+  await limit(user, "publish", 20, 3600);
   const b = await body(req, z.object({ confirm: z.literal(true), expectedRevisionId: z.string().uuid() }));
   return tx(async (c) => {
     const p = await q1<{ status: string; connection_id: string; latest_revision_id: string; approved_revision_id: string | null; campaign_id: string | null }>(

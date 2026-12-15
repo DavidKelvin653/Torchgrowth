@@ -80,3 +80,11 @@ import { requireWorkspace } from "./workspace";
 export async function wsOf(req: NextRequest, user: SessionUser) {
   return requireWorkspace(user.id, req.headers.get("x-workspace-id"));
 }
+
+import { rateLimit } from "./auth";
+
+/** Per-user fixed-window limit for expensive or outward-facing actions. */
+export async function limit(user: SessionUser, action: string, max: number, windowSec: number) {
+  if (!(await rateLimit(`u:${user.id}:${action}`, max, windowSec)))
+    throw new AppError("RATE_LIMITED", `Too many ${action} requests. Please wait a few minutes.`, 429);
+}

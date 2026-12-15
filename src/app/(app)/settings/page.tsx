@@ -3,7 +3,7 @@ import { q } from "@/lib/db";
 import { env, linkedinConfigured, mockProviderAllowed } from "@/lib/env";
 import { aiDescription } from "@/content/ai";
 import { Badge, Card, CardTitle, PageHeader, fmtDate } from "@/components/ui";
-import { NewWorkspace, WorkspaceSettings } from "./settings";
+import { DeleteWorkspace, NewWorkspace, WorkspaceSettings } from "./settings";
 
 export const metadata = { title: "Settings" };
 
@@ -23,6 +23,7 @@ export default async function SettingsPage() {
             <WorkspaceSettings ws={{ id: ws.id, name: ws.name, timezone: ws.timezone, dailyPostCap: ws.daily_post_cap, brandName: String(b.brandName ?? ""), audience: String(b.audience ?? ""), tone: String(b.tone ?? ""), defaultCta: String(b.defaultCta ?? ""), defaultHashtags: ((b.defaultHashtags as string[]) ?? []).join(" "), forbiddenClaims: ((b.forbiddenClaims as string[]) ?? []).join("\n"), approvedTips: ((b.approvedTips as string[]) ?? []).join("\n"), accentColor: String(b.accentColor ?? "#FF6A27") }} />
           ) : <Card><p>Create your first workspace to begin.</p></Card>}
           <NewWorkspace defaultTz={e.APP_DEFAULT_TIMEZONE} />
+          {ws && <DeleteWorkspace id={ws.id} name={ws.name} />}
           <Card>
             <CardTitle title="Audit log" subtitle="Recent security-relevant actions (redacted)." />
             <ul className="divide-y divide-line text-sm">{auditRows.map((a, i) => <li key={i} className="flex flex-wrap justify-between gap-2 py-1.5"><span className="font-mono text-xs">{a.action}</span><span className="text-xs text-muted">{a.actor.startsWith("user:") ? "you" : a.actor} · {fmtDate(a.created_at, ws?.timezone ?? "UTC")}</span></li>)}</ul>
@@ -55,7 +56,8 @@ export default async function SettingsPage() {
             <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
               <li>Disconnecting an account deletes its stored tokens and attempts revocation at LinkedIn.</li>
               <li>Deleting records here never deletes posts already on LinkedIn. Delete those on LinkedIn.</li>
-              <li>See docs/privacy.md for retention, export, deletion and backup details.</li>
+              <li>Delete a whole workspace and its data from the Danger zone on this page.</li>
+              <li>See docs/privacy.md for retention, backups and deletion details.</li>
             </ul>
           </Card>
         </div>

@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { authed, body, wsOf } from "@/lib/api";
+import { authed, body, limit, wsOf } from "@/lib/api";
 import { loadBrand, loadProductFacts, renderTemplate } from "@/domain/content";
 import { TEMPLATES } from "@/media/graphics";
 
 export const POST = authed(async ({ req, user }) => {
   const ws = await wsOf(req, user);
+  await limit(user, "graphic render", 60, 600);
   const b = await body(req, z.object({
     templateId: z.enum(TEMPLATES), productId: z.string().uuid().optional().nullable(), headline: z.string().trim().min(1).max(160),
     subheadline: z.string().max(300).optional(), benefits: z.array(z.string().max(120)).max(3).optional(), cta: z.string().max(40).optional(),

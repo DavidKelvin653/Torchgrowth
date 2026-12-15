@@ -1,7 +1,7 @@
 # Third-party components
 
 Recorded 14 Dec 2026. Versions are pinned in `package.json` / `pnpm-lock.yaml`. `pnpm audit --prod`: no known vulnerabilities at time of recording.
-Production dependency licences (`pnpm licenses list --prod`): MIT 86, Apache-2.0 11, ISC 9, LGPL-3.0-or-later 2, BSD-3-Clause 1, 0BSD 1, Python-2.0 1, CC-BY-4.0 1.
+SBOM: `pnpm sbom` writes `docs/sbom.cdx.json` (CycloneDX 1.5). Production dependency licences (`pnpm licenses list --prod`): MIT 86, Apache-2.0 11, ISC 9, LGPL-3.0-or-later 2, BSD-3-Clause 1, 0BSD 1, Python-2.0 1, CC-BY-4.0 1.
 
 | Component | Version | Licence | Purpose | Integration | Notes / obligations |
 |---|---|---|---|---|---|
@@ -33,5 +33,5 @@ Production dependency licences (`pnpm licenses list --prod`): MIT 86, Apache-2.0
 | inovector/mixpost | Not used. |
 | taskforcesh/bullmq | Not needed: Graphile Worker avoids a Redis service. |
 | nextauthjs/next-auth | Not adopted: single-owner credentials login is simpler as server sessions (hashed session IDs in Postgres, Argon2id, HttpOnly/SameSite cookies, CSRF tokens). |
-| remotion-dev/remotion | Not used (conditional commercial licence). Template video rendering is deferred to P1.1; FFmpeg is the planned renderer. |
+| remotion-dev/remotion | Not used (conditional commercial licence). Template videos are rendered with Sharp scenes + FFmpeg `xfade` instead. |
 | BerriAI/litellm, langchain-ai/langgraphjs | Not needed: a direct OpenAI-compatible adapter suffices; no orchestration framework in P1. |

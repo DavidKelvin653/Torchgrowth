@@ -65,6 +65,23 @@ export function Studio({ connections, products, assets, ai, init }: { connection
     setMediaAssetId(r.assetId); setMediaKind("rendered_image"); setNotes(r.warnings);
   }, { refresh: false });
 
+  const [videoNote, setVideoNote] = useState<string | null>(null);
+  const makeVideo = () => run(async () => {
+    const r = await api<{ assetId: string }>("/api/content/render-video", { body: { productId: productId || null, headline: g.headline, subheadline: g.subheadline || undefined, benefits: g.benefits.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 3), cta: g.cta || undefined } });
+    setVideoNote("Rendering on the server worker (usually under a minute)…");
+    for (let i = 0; i < 120; i++) {
+      await new Promise((res) => setTimeout(res, 2000));
+      const a = await api<{ asset: { validation_status: string; validation_error: string | null; duration_ms: number | null } }>(`/api/assets/${r.assetId}`);
+      if (a.asset.validation_status === "VALID") {
+        setMediaAssetId(r.assetId); setMediaKind("rendered_video");
+        setVideoNote(`Template video ready (${Math.round((a.asset.duration_ms ?? 0) / 1000)} s, no audio). Review it in the preview.`);
+        return;
+      }
+      if (a.asset.validation_status === "INVALID") { setVideoNote(null); throw new Error(a.asset.validation_error ?? "Video render failed"); }
+    }
+    setVideoNote("Still rendering. Check Products & Media shortly.");
+  }, { refresh: false });
+
   const save = () => run(async () => {
     const payload = { connectionId, productId: productId || null, caption, hashtags: tags, mediaAssetId, includeProductUrl: includeUrl, source, angle: productId ? angle : undefined, templateId: mediaKind === "rendered_image" ? g.templateId : undefined, altText: g.headline ? `${g.headline}. ${g.subheadline}`.trim() : undefined };
     if (init?.postId) {
@@ -143,8 +160,8 @@ export function Studio({ connections, products, assets, ai, init }: { connection
               <label className="label" htmlFor="media">Attached media</label>
               <select id="media" className="input" value={mediaAssetId ?? ""} onChange={(e) => { const a = assets.find((x) => x.id === e.target.value); setMediaAssetId(e.target.value || null); setMediaKind(a?.kind ?? (e.target.value ? "rendered_image" : null)); }}>
                 <option value="">None (text post)</option>
-                {mediaAssetId && !assets.some((a) => a.id === mediaAssetId) && <option value={mediaAssetId}>Newly rendered graphic</option>}
-                {assets.map((a) => <option key={a.id} value={a.id}>{a.kind === "video" ? "🎬 " : ""}{a.template_id ? `Graphic: ${a.template_id}` : a.original_name ?? a.kind} {a.width ? `(${a.width}×${a.height})` : ""}</option>)}
+                {mediaAssetId && !assets.some((a) => a.id === mediaAssetId) && <option value={mediaAssetId}>{mediaKind?.includes("video") ? "Newly rendered video" : "Newly rendered graphic"}</option>}
+                {assets.map((a) => <option key={a.id} value={a.id}>{a.kind.includes("video") ? "🎬 " : ""}{a.template_id === "template-video" ? "Template video" : a.template_id ? `Graphic: ${a.template_id}` : a.original_name ?? a.kind} {a.width ? `(${a.width}×${a.height})` : ""}</option>)}
               </select>
             </div>
             <div className="text-xs text-muted sm:pt-7">Upload images/videos in <Link href="/library" className="text-ember underline">Products &amp; Media</Link>. You must confirm you hold the rights first.</div>
@@ -156,9 +173,11 @@ export function Studio({ connections, products, assets, ai, init }: { connection
               <div><label className="label" htmlFor="size">Size</label><select id="size" className="input" value={g.size} onChange={(e) => setG({ ...g, size: e.target.value })}><option value="square">Square 1080×1080</option><option value="landscape">Landscape 1200×627</option></select></div>
               <div className="sm:col-span-2"><label className="label" htmlFor="hl">Headline</label><input id="hl" className="input" value={g.headline} maxLength={160} onChange={(e) => setG({ ...g, headline: e.target.value })} /></div>
               <div className="sm:col-span-2"><label className="label" htmlFor="sub">Supporting text</label><input id="sub" className="input" value={g.subheadline} maxLength={300} onChange={(e) => setG({ ...g, subheadline: e.target.value })} /></div>
-              {g.templateId === "product-offer" && <div className="sm:col-span-2"><label className="label" htmlFor="ben">Benefits (one per line, max 3)</label><textarea id="ben" className="input !min-h-[90px]" value={g.benefits} onChange={(e) => setG({ ...g, benefits: e.target.value })} /></div>}
+              {<div className="sm:col-span-2"><label className="label" htmlFor="ben">Benefits / video highlights (one per line, max 3; used by the product-offer graphic and template video)</label><textarea id="ben" className="input !min-h-[90px]" value={g.benefits} onChange={(e) => setG({ ...g, benefits: e.target.value })} /></div>}
               <div><label className="label" htmlFor="cta">Button text</label><input id="cta" className="input" value={g.cta} maxLength={40} onChange={(e) => setG({ ...g, cta: e.target.value })} /></div>
-              <div className="flex items-end"><Button onClick={render} disabled={busy || !g.headline.trim()}>Render graphic</Button></div>
+              <div className="flex flex-wrap items-end gap-2"><Button onClick={render} disabled={busy || !g.headline.trim()}>Render graphic</Button>
+                <Button onClick={makeVideo} disabled={busy || !g.headline.trim()} title="CPU-rendered slideshow: opening, up to 3 highlights from Benefits, and a call to action">Make 15–30s video</Button></div>
+              {videoNote && <p role="status" className="text-sm text-muted sm:col-span-2">{videoNote}</p>}
             </div>
           </details>
           {notes.map((n) => <p key={n} className="mt-2 text-sm text-muted">{n}</p>)}
@@ -174,7 +193,7 @@ export function Studio({ connections, products, assets, ai, init }: { connection
               <div className="leading-tight"><p className="text-sm font-semibold">{conn?.name ?? "—"}{conn?.isMock ? " (MOCK)" : ""}</p><p className="text-xs text-muted">Now · Public</p></div>
             </div>
             <p className="whitespace-pre-wrap break-words px-3 pb-3 text-[14px] leading-relaxed">{check?.preview ?? (caption || <span className="text-muted">Your caption will appear here.</span>)}</p>
-            {mediaAssetId && (mediaKind === "video"
+            {mediaAssetId && (mediaKind?.includes("video")
               ? <video src={`/api/assets/${mediaAssetId}/file`} controls className="w-full bg-black" />
               : <img src={`/api/assets/${mediaAssetId}/file`} alt="Attached graphic preview" className="w-full" />)}
           </article>

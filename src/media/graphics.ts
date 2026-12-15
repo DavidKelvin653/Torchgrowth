@@ -23,6 +23,8 @@ export type GraphicInput = {
   footerUrl?: string;
   coverPath?: string | null;
   size?: "square" | "landscape";
+  /** Chip text for the educational-tip layout (default: practical tip). */
+  label?: string;
 };
 
 export class TextOverflowError extends Error {
@@ -165,9 +167,10 @@ async function renderAt(input: GraphicInput, s: number): Promise<{ png: Buffer; 
   let y = top;
   if (input.templateId === "educational-tip") {
     const chipSize = Math.round(W * 0.022 * s);
-    const chipW = F.bold.getAdvanceWidth("PRACTICAL TIP", chipSize) + 36;
+    const chip = drawable(F.bold, (input.label ?? "PRACTICAL TIP").toUpperCase()).slice(0, 28) || "PRACTICAL TIP";
+    const chipW = F.bold.getAdvanceWidth(chip, chipSize) + 36;
     svg.push(`<rect x="${pad}" y="${y}" width="${chipW}" height="${chipSize * 2.1}" rx="${chipSize}" fill="${accent}" fill-opacity="0.16" stroke="${accent}" stroke-opacity="0.6"/>`);
-    svg.push(textPaths(F.bold, ["PRACTICAL TIP"], pad + 18, y + chipSize * 1.45, chipSize, 1, accent));
+    svg.push(textPaths(F.bold, [chip], pad + 18, y + chipSize * 1.45, chipSize, 1, accent));
     y += chipSize * 2.1 + Math.round(H * 0.05 * s);
   }
 

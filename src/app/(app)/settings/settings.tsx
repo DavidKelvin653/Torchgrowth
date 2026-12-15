@@ -53,3 +53,25 @@ export function NewWorkspace({ defaultTz }: { defaultTz: string }) {
     </Card>
   );
 }
+
+export function DeleteWorkspace({ id, name }: { id: string; name: string }) {
+  const api = useApi();
+  const { run, busy, error } = useAction();
+  const [typed, setTyped] = useState("");
+  const [done, setDone] = useState<string | null>(null);
+  return (
+    <Card className="border-bad/50">
+      <CardTitle title="Danger zone: delete this workspace" subtitle="Permanently deletes its connected accounts (tokens revoked at LinkedIn where possible), products, media files, posts, campaigns, receipts and notifications." />
+      <p className="mb-3 rounded-[10px] border border-warn/40 bg-warn/10 p-3 text-sm">Posts already published on LinkedIn are <b>not</b> deleted. Remove those on LinkedIn itself. Take a backup first if you may need the history.</p>
+      <label className="label" htmlFor="delname">Type <b className="text-fg">{name}</b> to confirm</label>
+      <input id="delname" className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+      <Button variant="danger" className="mt-3" disabled={busy || typed.trim() !== name} onClick={() => run(async () => {
+        const r = await api<{ deleted: { posts: number; files: number; connections: number; revokedTokens: number } }>(`/api/workspaces/${id}`, { method: "DELETE", body: { confirmName: typed } });
+        setDone(`Deleted: ${r.deleted.posts} posts, ${r.deleted.files} media files, ${r.deleted.connections} connections (${r.deleted.revokedTokens} tokens revoked at LinkedIn).`);
+        setTyped("");
+      })}>Delete workspace permanently</Button>
+      {done && <p role="status" className="mt-2 text-sm text-ok">{done}</p>}
+      <ErrorText error={error} />
+    </Card>
+  );
+}

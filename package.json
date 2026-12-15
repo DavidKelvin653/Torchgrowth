@@ -18,7 +18,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test --trace off",
-    "screenshots": "tsx tests/e2e/capture-screenshots.ts"
+    "screenshots": "tsx tests/e2e/capture-screenshots.ts",
+    "sbom": "node scripts/sbom.mjs"
   },
   "dependencies": {
     "@node-rs/argon2": "2.2.2",

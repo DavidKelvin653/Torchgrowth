@@ -1,4 +1,4 @@
-import { authed, wsOf } from "@/lib/api";
+import { authed, limit, wsOf } from "@/lib/api";
 import { q } from "@/lib/db";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
@@ -11,6 +11,7 @@ export const GET = authed(async ({ req, user }) => {
 
 export const POST = authed(async ({ req, user }) => {
   const ws = await wsOf(req, user);
+  await limit(user, "upload", 60, 3600);
   const len = Number(req.headers.get("content-length") ?? 0);
   if (len > env().MAX_VIDEO_BYTES + 1024 * 1024) throw new AppError("FILE_TOO_LARGE", "Upload too large", 413);
   const form = await req.formData();
