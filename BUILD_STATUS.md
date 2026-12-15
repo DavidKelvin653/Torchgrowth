@@ -39,7 +39,9 @@ Git: branch `main` pushed to https://github.com/DavidKelvin653/Torchgrowth (remo
 - Added: **per-user rate limits** on generation, rendering, uploads, publish-now and OAuth start (Postgres-backed).
 - Added: **template video renderer** (P1 item previously deferred): 3–5 scenes from approved copy, 15–30 s, 1080×1080 H.264, no audio, CPU-only FFmpeg on the worker; Studio "Make 15–30s video" with polling and real preview; publishes through the existing video path. Tests check duration, codec, no audio, non-blank frames at opening/transitions/midpoint/end, distinct scenes, overflow rejection.
 - Added: `pnpm sbom` → `docs/sbom.cdx.json` (CycloneDX 1.5, 114 production components).
-- Polish noted: single-line highlight scenes leave the lower half empty; vertical balancing is a design follow-up.
+- UI polish pass (closer to the reference designs, real data only): hand-built SVG torch artwork with flame flicker (disabled under reduced-motion); dashboard hero banner with real worker uptime; gradient/glow card depth and icon tiles; "Active campaigns" panel with progress from real occurrence receipts; sidebar "Ready to publish?" card with a real setup checklist (replaces the reference's marketing claims); profile menu (email, settings, sign out); "Ads Manager · Later" nav item leading to an honest roadmap page (no ad controls). Template-video text scenes are now vertically centred.
+- Bugs caught by screenshot review and fixed: sidebar card clipped at 900px height; torch SVG invisible on phones (duplicate gradient ids resolving to a hidden copy).
+- Verification after polish: lint PASS · typecheck PASS · 112/112 unit+integration PASS · build PASS · E2E 9/9 PASS. (A mid-run PostgreSQL stop in the container caused a transient ECONNREFUSED; re-run after restarting the DB passed.)
 
 ## Bugs found and fixed by the tests in session 1
 - Zod 4 `.partial()` kept `.default()` values, so `PATCH /api/products/:id {confirmUrl:true}` **wiped approved facts**, and campaign PATCH could reset the approval mode. Fixed with default-free base schemas; regression test added.

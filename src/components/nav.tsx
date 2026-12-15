@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
-import { BookOpen, CalendarDays, Home, Link2, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, CalendarDays, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -16,6 +16,9 @@ export const NAV = [
   { href: "/history", label: "Publication History", short: "History", icon: ScrollText },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
+
+/** Roadmap entry: clearly labelled, leads to an honest status page (no non-functional ad controls). */
+export const ROADMAP = { href: "/roadmap", label: "Ads Manager", short: "Roadmap", icon: MapIcon };
 
 const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
@@ -31,7 +34,47 @@ export function SideNav() {
           <span className="lg:inline md:hidden">{n.label}</span>
         </Link>
       ))}
+      <div className="my-2 border-t border-line" />
+      <Link href={ROADMAP.href} aria-current={isActive(path, ROADMAP.href) ? "page" : undefined}
+        className={cn("flex min-h-11 items-center gap-3 rounded-[10px] px-3 text-[15px] font-medium text-muted/80 hover:bg-elevated hover:text-fg", isActive(path, ROADMAP.href) && "bg-elevated text-fg")}>
+        <ROADMAP.icon size={19} aria-hidden />
+        <span className="lg:inline md:hidden">{ROADMAP.label}</span>
+        <span className="ml-auto hidden rounded-full border border-line px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted lg:inline">Later</span>
+      </Link>
     </nav>
+  );
+}
+
+/** Avatar menu: real account email, settings and sign-out. */
+export function ProfileMenu({ email }: { email: string }) {
+  const api = useApi();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  }, []);
+  const initial = email.slice(0, 1).toUpperCase();
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Account menu"
+        className="grid size-11 place-items-center rounded-full border border-ember/40 bg-gradient-to-br from-ember/30 to-ember/5 text-sm font-bold text-fg hover:border-ember">
+        {initial}
+      </button>
+      {open && (
+        <div role="menu" className="card absolute right-0 top-12 z-50 w-64 p-2">
+          <p className="truncate px-3 py-2 text-xs text-muted" title={email}>Signed in as<br /><span className="text-sm text-fg">{email}</span></p>
+          <Link role="menuitem" href="/settings" onClick={() => setOpen(false)} className="flex min-h-11 items-center gap-2 rounded-[10px] px-3 text-sm hover:bg-elevated"><Settings size={16} aria-hidden /> Settings</Link>
+          <button role="menuitem" className="flex min-h-11 w-full items-center gap-2 rounded-[10px] px-3 text-left text-sm text-ember hover:bg-elevated"
+            onClick={async () => { await api("/api/auth/logout", { method: "POST" }); window.location.href = "/login"; }}>
+            <LogOut size={16} aria-hidden /> Sign out
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -61,7 +104,7 @@ export function BottomNav() {
             <div className="mb-2 flex items-center justify-between"><span className="font-bold">Menu</span>
               <button onClick={() => setOpen(false)} className="grid size-11 place-items-center rounded-full text-muted" aria-label="Close menu"><X size={20} /></button></div>
             <div className="grid grid-cols-2 gap-2">
-              {NAV.map((n) => (
+              {[...NAV, ROADMAP].map((n) => (
                 <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className={cn("flex min-h-12 items-center gap-2 rounded-[10px] border border-line px-3 text-sm", isActive(path, n.href) && "border-ember text-ember")}>
                   <n.icon size={18} aria-hidden /> {n.short ?? n.label}
                 </Link>

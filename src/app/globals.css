@@ -29,3 +29,30 @@ body { background: var(--color-bg); color: var(--color-fg); font-family: var(--f
 .input:focus { border-color: var(--color-ember); outline: none; box-shadow: 0 0 0 3px rgba(255,106,39,.2); }
 .label { display: block; font-size: 13px; font-weight: 600; color: var(--color-muted); margin-bottom: 6px; }
 textarea.input { min-height: 120px; line-height: 1.5; }
+
+/* ---- Polish pass: depth, glow and torch flame (all CSS, no images) ---- */
+.card {
+  background: linear-gradient(180deg, rgba(255,255,255,.025), rgba(255,255,255,0) 40%), var(--color-surface);
+  box-shadow: 0 1px 0 rgba(255,255,255,.04) inset, 0 10px 30px -18px rgba(0,0,0,.8);
+}
+.ember-glow {
+  background: radial-gradient(120% 90% at 100% 0%, rgba(255,106,39,.22), transparent 55%),
+              linear-gradient(180deg, rgba(255,255,255,.03), rgba(255,255,255,0) 40%), var(--color-surface);
+  border-color: rgba(255,106,39,.28);
+  box-shadow: 0 0 0 1px rgba(255,106,39,.06), 0 18px 40px -22px rgba(255,106,39,.45);
+}
+.hero {
+  position: relative; overflow: hidden; border-radius: 18px; border: 1px solid rgba(255,106,39,.25);
+  background: radial-gradient(70% 140% at 90% 10%, rgba(255,106,39,.30), transparent 60%),
+              radial-gradient(40% 80% at 10% 120%, rgba(255,138,61,.12), transparent 70%),
+              linear-gradient(135deg, #15181e, #0f1216);
+}
+.hero::after { content: ""; position: absolute; inset: auto -10% -60% 40%; height: 120%;
+  background: radial-gradient(closest-side, rgba(255,106,39,.18), transparent); pointer-events: none; }
+.icon-tile { display: grid; place-items: center; border-radius: 14px; border: 1px solid rgba(255,106,39,.3);
+  background: radial-gradient(80% 80% at 50% 20%, rgba(255,106,39,.25), rgba(255,106,39,.05)); }
+.progress { height: 8px; border-radius: 999px; background: var(--color-elevated); overflow: hidden; }
+.progress > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--color-ember), var(--color-ember-2)); }
+@keyframes flicker { 0%,100% { transform: scaleY(1) skewX(0deg); } 30% { transform: scaleY(1.06) skewX(-2deg); } 60% { transform: scaleY(.96) skewX(2deg); } }
+.flame { transform-origin: 50% 100%; animation: flicker 2.4s ease-in-out infinite; }
+.flame-inner { transform-origin: 50% 100%; animation: flicker 1.7s ease-in-out infinite reverse; }

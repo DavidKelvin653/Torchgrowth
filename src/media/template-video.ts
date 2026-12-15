@@ -35,11 +35,11 @@ export function scenes(i: TemplateVideoInput): GraphicInput[] {
   const out: GraphicInput[] = [
     i.coverPath
       ? { ...base, templateId: "book-spotlight", headline: i.headline, subheadline: i.subheadline, coverPath: i.coverPath }
-      : { ...base, templateId: "educational-tip", label: "Introducing", headline: i.headline, subheadline: i.subheadline },
+      : { ...base, templateId: "educational-tip", valign: "center", label: "Introducing", headline: i.headline, subheadline: i.subheadline },
   ];
-  for (const b of (i.benefits ?? []).map((x) => x.trim()).filter(Boolean).slice(0, 3)) out.push({ ...base, templateId: "educational-tip", label: "Highlight", headline: b });
-  if (out.length < 2 && i.subheadline) out.push({ ...base, templateId: "educational-tip", label: "Highlight", headline: i.subheadline });
-  out.push({ ...base, templateId: "educational-tip", label: "Next step", headline: i.cta?.trim() || "Learn more", subheadline: i.headline });
+  for (const b of (i.benefits ?? []).map((x) => x.trim()).filter(Boolean).slice(0, 3)) out.push({ ...base, templateId: "educational-tip", valign: "center", label: "Highlight", headline: b });
+  if (out.length < 2 && i.subheadline) out.push({ ...base, templateId: "educational-tip", valign: "center", label: "Highlight", headline: i.subheadline });
+  out.push({ ...base, templateId: "educational-tip", valign: "center", label: "Next step", headline: i.cta?.trim() || "Learn more", subheadline: i.headline });
   return out;
 }
 

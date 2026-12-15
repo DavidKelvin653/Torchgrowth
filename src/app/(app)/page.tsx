@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { Activity, AlertTriangle, CalendarClock, CheckCircle2, CircleSlash, FileText, Link2, PenSquare, Send } from "lucide-react";
-import { requireWs, workerStatus } from "@/lib/page";
+import { formatUptime, requireWs, workerStatus } from "@/lib/page";
+import { TorchArt } from "@/components/torch";
+import { Megaphone } from "lucide-react";
 import { operationalStats } from "@/lib/queries";
 import { q } from "@/lib/db";
-import { Badge, Button, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
+import { Badge, Button, Card, CardTitle, Empty, fmtDate } from "@/components/ui";
 import { MarkRead, StopSwitch } from "./dashboard-actions";
 import { q1 } from "@/lib/db";
 
@@ -11,8 +13,8 @@ export const metadata = { title: "Dashboard" };
 
 function Stat({ label, value, icon, href, tone }: { label: string; value: number | string; icon: React.ReactNode; href?: string; tone?: string }) {
   const body = (
-    <div className="card flex h-full items-center gap-3 p-4 hover:border-muted">
-      <div className={`grid size-11 shrink-0 place-items-center rounded-[12px] bg-ember/12 ${tone ?? "text-ember"}`}>{icon}</div>
+    <div className="card flex h-full items-center gap-3 p-4 transition-colors hover:border-ember/40">
+      <div className={`icon-tile size-12 shrink-0 ${tone ?? "text-ember"}`}>{icon}</div>
       <div className="min-w-0">
         <p className="text-2xl font-extrabold leading-none">{value}</p>
         <p className="mt-1 text-sm text-muted">{label}</p>
@@ -33,14 +35,35 @@ export default async function Dashboard() {
       `SELECT id, severity, message, created_at, read_at, entity_type, entity_id FROM notifications WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 12`, [ws.id]),
     q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`),
   ]);
+  // Real campaign progress: slots due in the last 7 days vs. slots actually accepted by the provider.
+  const camps = await q<{ id: string; name: string; status: string; local_time: string; timezone: string; due: number; done: number; next_at: Date | null }>(
+    `SELECT c.id, c.name, c.status, c.local_time, c.timezone,
+       (SELECT count(*)::int FROM occurrences o WHERE o.campaign_id=c.id AND o.scheduled_at <= now() AND o.scheduled_at > now() - interval '7 days') AS due,
+       (SELECT count(*)::int FROM occurrences o WHERE o.campaign_id=c.id AND o.state='DONE' AND o.scheduled_at > now() - interval '7 days') AS done,
+       (SELECT min(o.scheduled_at) FROM occurrences o WHERE o.campaign_id=c.id AND o.scheduled_at > now() AND o.state NOT IN ('CANCELLED','MISSED','SKIPPED')) AS next_at
+       FROM campaigns c WHERE c.workspace_id=$1 AND c.status IN ('ACTIVE','PAUSED','NEEDS_REAUTHORIZATION') ORDER BY c.status, c.created_at DESC LIMIT 4`, [ws.id]);
   const max = Math.max(1, ...s.daily.map((d) => d.n));
   const botState = stop?.value.stopped ? { tone: "bad" as const, label: "Stopped (emergency stop on)" } : worker.state !== "online" ? { tone: "bad" as const, label: worker.state === "never" ? "Worker never started" : "Worker offline" } : s.activeCampaigns ? { tone: "ok" as const, label: "Active" } : { tone: "warn" as const, label: "Idle: no active campaign" };
   return (
     <>
-      <PageHeader title={ws.name} subtitle="Organic LinkedIn publishing. Every figure below comes from this app's own records." action={<Button asChild variant="primary"><Link href="/studio"><PenSquare size={18} /> Create post</Link></Button>} />
+      <section className="hero mb-4 flex flex-wrap items-center gap-4 p-4 sm:p-6">
+        <div className="icon-tile size-16 shrink-0 sm:size-20"><TorchArt idPrefix="hero" className="h-12 w-auto sm:h-16" /></div>
+        <div className="relative z-10 min-w-0 flex-1">
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-[32px]">{ws.name} <span className="text-ember">Growth</span></h1>
+          <p className="mt-1 text-sm text-muted sm:text-[15px]">Organic LinkedIn publishing. Every figure below comes from this app&apos;s own records.</p>
+        </div>
+        <div className="relative z-10 flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <span className="inline-flex min-h-10 items-center gap-2 rounded-full border border-line bg-bg/60 px-3 text-sm">
+            <span aria-hidden className={`size-2.5 rounded-full ${worker.state === "online" ? "bg-ok shadow-[0_0_8px_#3ddc84]" : "bg-bad"}`} />
+            <b className={worker.state === "online" ? "text-ok" : "text-bad"}>{worker.state === "online" ? "Worker running" : worker.state === "offline" ? "Worker offline" : "Worker not started"}</b>
+            {worker.state === "online" && <span className="border-l border-line pl-2 text-muted">Uptime {formatUptime(worker.startedAt)}</span>}
+          </span>
+          <Button asChild variant="primary"><Link href="/studio"><PenSquare size={18} /> Create post</Link></Button>
+        </div>
+      </section>
       <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
         <Card className="ember-glow">
-          <CardTitle icon={<Activity size={22} />} title="Bot status" subtitle="Publishing runs on the server worker, not in this browser." action={<Badge tone={botState.tone}>{botState.label}</Badge>} />
+          <CardTitle icon={<span className="icon-tile size-10"><Activity size={20} /></span>} title="Bot status" subtitle="Publishing runs on the server worker, not in this browser." action={<Badge tone={botState.tone}>{botState.label}</Badge>} />
           <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
             <div><dt className="text-muted">Worker heartbeat</dt><dd className="font-semibold">{worker.lastSeenAt ? fmtDate(worker.lastSeenAt, ws.timezone) : "None yet"}</dd></div>
             <div><dt className="text-muted">Queue lag</dt><dd className="font-semibold">{worker.state === "online" ? `${worker.queueLagSec}s` : "—"}</dd></div>
@@ -65,6 +88,30 @@ export default async function Dashboard() {
           {s.awaitingApproval > 0 && <Link href="/history?tab=drafts" className="card flex items-center gap-3 border-info/50 p-4 text-sm"><Send className="text-info" /> {s.awaitingApproval} post(s) awaiting your approval</Link>}
         </div>
       )}
+
+      <Card className="mt-4">
+        <CardTitle icon={<Megaphone size={22} />} title="Active campaigns" subtitle="Slots published in the last 7 days, from provider receipts." action={<Button asChild size="sm" variant="ghost"><Link href="/campaigns">View all →</Link></Button>} />
+        {camps.length ? (
+          <ul className="grid gap-3 md:grid-cols-2">
+            {camps.map((c) => {
+              const pct = c.due ? Math.round((c.done / c.due) * 100) : 0;
+              return (
+                <li key={c.id}>
+                  <Link href={`/campaigns/${c.id}`} className="block rounded-[12px] border border-line bg-elevated/40 p-3 hover:border-muted">
+                    <div className="flex items-center justify-between gap-2"><b className="truncate">{c.name}</b>
+                      <Badge tone={c.status === "ACTIVE" ? "ok" : c.status === "PAUSED" ? "warn" : "bad"}>{c.status === "ACTIVE" ? "Running" : c.status === "PAUSED" ? "Paused" : "Needs authorization"}</Badge></div>
+                    <div className="mt-2 flex items-center gap-3">
+                      <div className="progress flex-1" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${c.name}: ${c.done} of ${c.due} slots published in 7 days`}><span style={{ width: `${pct}%` }} /></div>
+                      <span className="w-20 text-right text-xs text-muted">{c.done}/{c.due} slots</span>
+                    </div>
+                    <p className="mt-1.5 text-xs text-muted">Daily slot {c.local_time} {c.timezone}{c.next_at ? ` · next ${fmtDate(c.next_at, ws.timezone)}` : ""}</p>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        ) : <Empty title="No campaigns yet"><Link href="/campaigns/new" className="text-ember underline">Create a recurring campaign</Link>, for example every day at 09:00.</Empty>}
+      </Card>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Bell } from "lucide-react";
-import { pageContext, workerStatus } from "@/lib/page";
+import { formatUptime, pageContext, setupChecklist, workerStatus } from "@/lib/page";
+import { TorchArt } from "@/components/torch";
 import { q1 } from "@/lib/db";
 import { AppProvider } from "@/components/client";
-import { BottomNav, SideNav, WorkspaceSwitcher } from "@/components/nav";
+import { BottomNav, ProfileMenu, SideNav, WorkspaceSwitcher } from "@/components/nav";
 import { Badge } from "@/components/ui";
 import { LogoutButton } from "./logout-button";
 
@@ -28,15 +29,32 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const worker = await workerStatus();
   const unread = ws ? await q1<{ n: number }>(`SELECT count(*)::int n FROM notifications WHERE workspace_id=$1 AND read_at IS NULL`, [ws.id]) : null;
   const stop = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);
-  const workerBadge = worker.state === "online" ? <Badge tone="ok">● Worker online</Badge> : worker.state === "offline" ? <Badge tone="bad">● Worker offline</Badge> : <Badge tone="warn">● Worker not started</Badge>;
+  const checklist = ws ? await setupChecklist(ws.id) : [];
+  const done = checklist.filter((c) => c.done).length;
+  const workerBadge = worker.state === "online" ? <Badge tone="ok">● Worker online · up {formatUptime(worker.startedAt)}</Badge> : worker.state === "offline" ? <Badge tone="bad">● Worker offline</Badge> : <Badge tone="warn">● Worker not started</Badge>;
   return (
     <AppProvider value={{ csrf: user.csrfToken, workspaceId: ws?.id ?? null, tz: ws?.timezone ?? "Africa/Lagos" }}>
       <div className="md:grid md:grid-cols-[76px_1fr] lg:grid-cols-[248px_1fr]">
-        <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r border-line bg-[#0d1014] p-3 md:flex lg:p-4">
+        <aside className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto border-r border-line bg-[#0d1014] p-3 md:flex lg:p-4">
           <div className="hidden lg:block"><Logo /></div>
           <div className="lg:hidden"><Logo compact /></div>
           <SideNav />
-          <div className="mt-auto hidden text-xs text-muted lg:block">
+          {checklist.length > 0 && (
+            <div className="relative mt-auto hidden shrink-0 overflow-hidden rounded-[16px] border border-ember/25 p-4 lg:block" style={{ background: "radial-gradient(90% 70% at 50% 0%, rgba(255,106,39,.22), transparent 70%), #13161b" }}>
+              <TorchArt idPrefix="side" className="mx-auto -mt-1 mb-2 h-16 w-auto drop-shadow-[0_8px_24px_rgba(255,106,39,.35)]" />
+              <p className="text-[15px] font-extrabold leading-tight">Ready to publish? <span className="text-ember">{done}/{checklist.length}</span></p>
+              <div className="progress mt-2" role="progressbar" aria-valuemin={0} aria-valuemax={checklist.length} aria-valuenow={done} aria-label="Setup progress"><span style={{ width: `${(done / checklist.length) * 100}%` }} /></div>
+              <ul className="mt-3 space-y-1.5 text-xs">
+                {checklist.map((c) => (
+                  <li key={c.label}><Link href={c.href} className={`flex items-start gap-2 hover:text-fg ${c.done ? "text-muted" : "text-fg"}`}>
+                    <span aria-hidden className={`mt-px grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold ${c.done ? "bg-ok text-black" : "border border-ember/60 text-ember"}`}>{c.done ? "✓" : ""}</span>
+                    <span>{c.label}<span className="sr-only">{c.done ? " (done)" : " (to do)"}</span></span>
+                  </Link></li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className={`${checklist.length ? "" : "mt-auto "}hidden text-xs text-muted lg:block`}>
             <p className="truncate" title={user.email}>Signed in as {user.email}</p>
             <LogoutButton />
           </div>
@@ -52,6 +70,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <Bell size={20} />
                 {!!unread?.n && <span className="absolute right-2 top-2 grid min-w-4 place-items-center rounded-full bg-ember px-1 text-[10px] font-bold text-black">{unread.n > 9 ? "9+" : unread.n}</span>}
               </Link>
+              <ProfileMenu email={user.email} />
             </div>
           </header>
           <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-5 sm:px-6 md:pb-10">{children}</main>

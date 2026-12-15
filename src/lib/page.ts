@@ -20,13 +20,38 @@ export async function requireWs() {
   return ctx as typeof ctx & { ws: Workspace };
 }
 
-export type WorkerStatus = { state: "online" | "offline" | "never"; lastSeenAt: Date | null; queueLagSec: number; dueJobs: number; version: string | null };
+export type WorkerStatus = { state: "online" | "offline" | "never"; lastSeenAt: Date | null; startedAt: Date | null; queueLagSec: number; dueJobs: number; version: string | null };
 
 export async function workerStatus(): Promise<WorkerStatus> {
-  const r = await q1<{ last_seen_at: Date; health: { queueLagSec?: number; dueJobs?: number; state?: string }; version: string }>(
-    `SELECT last_seen_at, health, version FROM worker_heartbeats ORDER BY last_seen_at DESC LIMIT 1`,
+  const r = await q1<{ last_seen_at: Date; started_at: Date; health: { queueLagSec?: number; dueJobs?: number; state?: string }; version: string }>(
+    `SELECT last_seen_at, started_at, health, version FROM worker_heartbeats ORDER BY last_seen_at DESC LIMIT 1`,
   );
-  if (!r) return { state: "never", lastSeenAt: null, queueLagSec: 0, dueJobs: 0, version: null };
+  if (!r) return { state: "never", lastSeenAt: null, startedAt: null, queueLagSec: 0, dueJobs: 0, version: null };
   const online = Date.now() - r.last_seen_at.getTime() < 2 * 60_000 && r.health.state !== "stopped";
-  return { state: online ? "online" : "offline", lastSeenAt: r.last_seen_at, queueLagSec: r.health.queueLagSec ?? 0, dueJobs: r.health.dueJobs ?? 0, version: r.version };
+  return { state: online ? "online" : "offline", lastSeenAt: r.last_seen_at, startedAt: r.started_at, queueLagSec: r.health.queueLagSec ?? 0, dueJobs: r.health.dueJobs ?? 0, version: r.version };
+}
+
+export function formatUptime(from: Date | null): string {
+  if (!from) return "—";
+  const m = Math.max(0, Math.floor((Date.now() - from.getTime()) / 60000));
+  const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60), mm = m % 60;
+  return d ? `${d}d ${h}h` : h ? `${h}h ${mm}m` : `${mm}m`;
+}
+
+/** Real setup progress for the sidebar checklist (no marketing claims). */
+export async function setupChecklist(workspaceId: string) {
+  const { linkedinConfigured, env } = await import("./env");
+  const r = await q1<{ conn: number; prod: number; camp: number }>(
+    `SELECT (SELECT count(*)::int FROM social_connections WHERE workspace_id=$1 AND status='ACTIVE') conn,
+            (SELECT count(*)::int FROM products WHERE workspace_id=$1 AND status='ACTIVE' AND cardinality(approved_facts) > 0) prod,
+            (SELECT count(*)::int FROM campaigns WHERE workspace_id=$1 AND status='ACTIVE') camp`, [workspaceId]);
+  const w = await workerStatus();
+  return [
+    { label: "LinkedIn app configured", done: linkedinConfigured(), href: "/connections" },
+    { label: "Account connected & confirmed", done: (r?.conn ?? 0) > 0, href: "/connections" },
+    { label: "Product with approved facts", done: (r?.prod ?? 0) > 0, href: "/library" },
+    { label: "Campaign authorized", done: (r?.camp ?? 0) > 0, href: "/campaigns" },
+    { label: "Worker online", done: w.state === "online", href: "/" },
+    { label: "Live publishing enabled", done: env().ALLOW_LIVE_PUBLISH, href: "/settings" },
+  ];
 }

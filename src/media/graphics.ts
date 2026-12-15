@@ -25,6 +25,8 @@ export type GraphicInput = {
   size?: "square" | "landscape";
   /** Chip text for the educational-tip layout (default: practical tip). */
   label?: string;
+  /** "center" vertically centres text-only layouts (used by video scenes). Ignored when a CTA or cover is drawn. */
+  valign?: "top" | "center";
 };
 
 export class TextOverflowError extends Error {
@@ -145,6 +147,7 @@ async function renderAt(input: GraphicInput, s: number): Promise<{ png: Buffer; 
   const brandSize = Math.round(W * 0.03 * s);
   svg.push(`<rect x="${pad}" y="${pad - 4}" width="8" height="${brandSize + 8}" rx="3" fill="${accent}"/>`);
   svg.push(textPaths(F.bold, [brand.slice(0, 48)], pad + 22, pad + brandSize - 2, brandSize, 1.2, "#F5F6F8"));
+  const contentStart = svg.length;
 
   const composites: NonNullable<Parameters<ReturnType<typeof sharp>["composite"]>[0]> = [];
   const textX = pad;
@@ -210,6 +213,11 @@ async function renderAt(input: GraphicInput, s: number): Promise<{ png: Buffer; 
     y = cy + ch;
   }
   if (y > bottomLimit + 1) throw new TextOverflowError("headline and supporting text together", 0);
+  if (input.valign === "center" && !cta && !input.coverPath && composites.length === 0) {
+    const free = bottomLimit - y;
+    const dy = Math.max(0, Math.round(free / 2 - H * 0.04));
+    if (dy > 0) svg.splice(contentStart, svg.length - contentStart, `<g transform="translate(0 ${dy})">${svg.slice(contentStart).join("")}</g>`);
+  }
   if (footer) {
     const fSize = Math.round(W * 0.021 * s);
     const f = fit(F.regular, footer, { maxWidth: W - pad * 2, maxLines: 1, maxSize: fSize, minSize: Math.round(W * 0.015 * s), field: "URL" });
