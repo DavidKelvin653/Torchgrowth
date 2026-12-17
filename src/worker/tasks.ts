@@ -7,6 +7,9 @@ import { reconcileStaleSending } from "@/domain/publish";
 import { log } from "@/lib/log";
 import { collectMetrics, tokenExpiryWarnings } from "@/domain/analytics";
 import { checkConnections, cleanup } from "@/domain/ops";
+import { dispatchDueBots, runBot } from "@/domain/bots/runtime";
+import { BOT_KEYS } from "@/domain/bots/types";
+import { generateDailyReports } from "@/domain/reports";
 
 const PublishPayload = z.object({ postId: z.string().uuid(), revisionId: z.string().uuid() });
 const VideoPayload = z.object({ assetId: z.string().uuid() });
@@ -38,6 +41,18 @@ export const taskList: TaskList = {
     const cleaned = await cleanup();
     log("info", "daily ops", { connectionsChecked: checks.length, failedChecks: checks.filter((c) => c.ok === false).length, warnings, cleaned });
   },
+  bot_dispatch: async () => {
+    const n = await dispatchDueBots();
+    if (n) log("info", "bots dispatched", { n });
+  },
+  bot_run: async (payload) => {
+    const p = z.object({ workspaceId: z.string().uuid(), bot: z.enum(BOT_KEYS) }).parse(payload);
+    const r = await runBot(p.workspaceId, p.bot);
+    log("info", "bot run", { bot: p.bot, status: r.status, summary: r.summary.slice(0, 200) });
+  },
+  daily_reports: async () => {
+    log("info", "daily growth reports", { workspaces: await generateDailyReports() });
+  },
   maintenance: async () => {
     const n = await reconcileStaleSending();
     if (n) log("warn", "stale sends moved to NEEDS_RECONCILIATION", { count: n });
@@ -50,4 +65,6 @@ export const crontab = [
   "* * * * * maintenance ?max=1&jobKey=maintenance&jobKeyMode=replace",
   "7 * * * * collect_metrics ?max=1&jobKey=collect_metrics&jobKeyMode=replace",
   "23 5 * * * daily_ops ?max=1&jobKey=daily_ops&jobKeyMode=replace",
+  "*/5 * * * * bot_dispatch ?max=1&jobKey=bot_dispatch&jobKeyMode=replace",
+  "41 4 * * * daily_reports ?max=1&jobKey=daily_reports&jobKeyMode=replace",
 ].join("\n");

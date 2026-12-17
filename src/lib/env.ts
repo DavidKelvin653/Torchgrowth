@@ -29,6 +29,10 @@ const schema = z.object({
   INSTAGRAM_APP_SECRET: z.string().default(""),
   INSTAGRAM_REDIRECT_URI: z.string().default(""),
   INSTAGRAM_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/, "INSTAGRAM_GRAPH_VERSION must look like v24.0").optional().or(z.literal("")),
+  // Optional: shared secret for signed conversion webhooks (e.g. from your shop). Empty = webhook disabled.
+  CONVERSION_WEBHOOK_SECRET: z.string().default(""),
+  // Optional GitHub token for the Torch GitHub bot (raises GitHub's 60 requests/hour unauthenticated limit).
+  GITHUB_TOKEN: z.string().default(""),
   ASSET_ROOT: z.string().default("./data/assets"),
   APP_DEFAULT_TIMEZONE: z.string().default("Africa/Lagos"),
   AI_PROVIDER: z.enum(["none", "openai-compatible"]).default("none"),

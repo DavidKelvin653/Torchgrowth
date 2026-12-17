@@ -26,7 +26,7 @@ const BUCKETS = [
  * analytics scope. One snapshot per due bucket (the latest due bucket only; earlier missed ones are
  * skipped rather than back-dated). Returns counts; never fabricates values.
  */
-export async function collectMetrics(deps: { now?: Date; provider?: (name: string) => PublishingProvider } = {}) {
+export async function collectMetrics(deps: { now?: Date; provider?: (name: string) => PublishingProvider; workspaceId?: string } = {}) {
   const now = deps.now ?? new Date();
   const providerFor = deps.provider ?? getProvider;
   const pubs = await q<{ post_id: string; workspace_id: string; connection_id: string; author_urn: string; provider: string; provider_post_id: string; accepted_at: Date; have: string[] }>(
@@ -36,11 +36,11 @@ export async function collectMetrics(deps: { now?: Date; provider?: (name: strin
        LEFT JOIN post_metrics m ON m.post_id = pb.post_id AND m.source = 'provider_api'
       WHERE NOT pb.is_mock AND sc.status = 'ACTIVE'
         AND EXISTS (SELECT 1 FROM jsonb_each_text($1::jsonb) s WHERE s.key = sc.provider AND s.value = ANY(sc.scopes))
-        AND pb.provider_post_id NOT LIKE 'owner-confirmed:%'
+        AND pb.provider_post_id NOT LIKE 'owner-confirmed:%' AND ($3::uuid IS NULL OR pb.workspace_id = $3)
         AND pb.accepted_at > $2::timestamptz - interval '8 days' AND pb.accepted_at < $2::timestamptz - interval '1 hour'
       GROUP BY pb.post_id, pb.workspace_id, pb.connection_id, pb.author_urn, pb.provider, pb.provider_post_id, pb.accepted_at
       ORDER BY pb.accepted_at`,
-    [JSON.stringify(ANALYTICS_SCOPES), now],
+    [JSON.stringify(ANALYTICS_SCOPES), now, deps.workspaceId ?? null],
   );
   let collected = 0;
   const blocked = new Set<string>();
