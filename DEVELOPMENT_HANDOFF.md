@@ -42,7 +42,7 @@ Read this first in a fresh session, then `CLAUDE.md` and `BUILD_STATUS.md`. Spec
 |---|---|
 | A. Facebook Pages + TikTok | **Done** (simulated APIs only). `src/providers/facebook/adapter.ts`, `src/providers/tiktok/adapter.ts`, OAuth providers in `src/providers/oauth.ts`, account choice after OAuth (`oauth_account_choices`, `completeAccountChoice`, `/connections/select`), Facebook Studio `/facebook`, TikTok Studio `/tiktok` (TikTok's required posting UX), manual publishing (`recordManualPublication`, `/api/posts/[id]/manual-published`), migration 010. Docs: `docs/facebook-tiktok-setup.md`. Agents use them through the generic draft/schedule tools; metrics flow through `collectMetrics`. |
 | B. Intelligence Gateway (built-in model catalogue, routing, comparison) | Not started |
-| C. Strict enforcement (atomic cost reservation, per-scope limits, fail-closed) | Not started; the known budget overshoot (see Known limits) is the first item |
+| C. Strict enforcement | **Done**. `src/ai/engine.ts`: per-STEP reservations from the exact messages of each model step (prompt upper bound: 2 ASCII chars/token, ≥1 token per non-ASCII char, fixed image allowance, tool definitions) + max output, tokens AND cost, under an installation-wide advisory lock, checked against every applicable scope (workspace budget + `ai_limits`: global, user, agent, mission, campaign, provider) including in-flight reservations; paid models without prices are refused (fail-closed); usage above a reservation suspends the provider (`suspended_at/_reason`), alerts and audits; no provider fallback after a completed step; stale reservations released by the `maintenance` job. Guardian: per-agent daily action limits (`agent_settings.daily_action_limit`), append-only `audit_events` (trigger). UI: AI Engine shows suspensions, extra limits, actions/day. Migration 011. |
 | D–J (multi-brand, Commercial Studio, organic growth, pre-launch, campaign intelligence, controlled autonomous publishing, release) | Not started |
 | @Mention Engine, Agent Connect (Phase K), native specialist agents + Agent Builder | Not started |
 
@@ -50,7 +50,7 @@ Fixed during Phase A: reconciliation accepted only linkedin.com links and said "
 
 ## Known limits / next ideas
 - Nothing has been run against a real AI provider or real social accounts from this environment; all agent tests use simulated models.
-- Budgets: each call is checked against used + reserved tokens before it runs; a call that uses more than its reservation (prompt estimate + max output) can overshoot the cap by that difference while calls are in flight.
+- Budgets: fixed in MVP 4 Phase C (per-step upper-bound reservations; overruns suspend the provider).
 - Team/Debate stream only Commander's final answer; specialist contributions appear when the stream ends.
 - Memory retrieval is lexical (Postgres full-text). pgvector embeddings could be added if the owner's database supports it and an embedding model is configured.
 - Images in Arena are sent to the model only when attached; models without vision fail and say so.

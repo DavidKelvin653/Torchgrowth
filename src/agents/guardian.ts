@@ -54,6 +54,12 @@ async function preconditions(ctx: ToolCtx, toolId: string): Promise<string | nul
     const ws = await q1<{ status: string }>(`SELECT status FROM workspaces WHERE id=$1`, [ctx.workspaceId]);
     if (ws?.status !== "ACTIVE") return "Workspace is not active";
   }
+  if (tool.permission !== "read") {
+    const lim = (await q1<{ daily_action_limit: number }>(`SELECT daily_action_limit FROM agent_settings WHERE workspace_id=$1 AND agent=$2`, [ctx.workspaceId, ctx.agent]))?.daily_action_limit ?? 30;
+    const acted = await q1<{ n: number }>(`SELECT count(*)::int n FROM agent_tool_calls t WHERE t.workspace_id=$1 AND t.agent=$2 AND t.status IN ('ok','needs_approval') AND t.tool = ANY($3) AND t.created_at > now() - interval '24 hours'`,
+      [ctx.workspaceId, ctx.agent, Object.values(TOOLS).filter((t) => t.permission !== "read").map((t) => t.id)]);
+    if ((acted?.n ?? 0) >= lim) return `${agent.name} reached its limit of ${lim} actions in 24 hours (change it in AI Engine settings)`;
+  }
   const recent = await q1<{ n: number }>(`SELECT count(*)::int n FROM agent_tool_calls WHERE workspace_id=$1 AND created_at > now() - interval '10 minutes'`, [ctx.workspaceId]);
   if ((recent?.n ?? 0) >= LIMITS.perWorkspacePer10Min) return "Agent tool-call rate limit reached; try again in a few minutes";
   return null;

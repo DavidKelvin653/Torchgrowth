@@ -45,7 +45,7 @@ export const BudgetPatch = z.object({
   maxOutputTokens: z.number().int().min(64).max(16000),
 }).strict();
 
-export const AgentSettingPatch = z.object({ enabled: z.boolean().optional(), tierOverride: z.enum(["light", "strong"]).nullable().optional() }).strict();
+export const AgentSettingPatch = z.object({ enabled: z.boolean().optional(), tierOverride: z.enum(["light", "strong"]).nullable().optional(), dailyActionLimit: z.number().int().min(0).max(1000).optional() }).strict();
 
 /** Public shape: never includes the key, only whether one is stored. */
 export type ProviderView = Omit<ProviderRow, "api_key_ciphertext" | "workspace_id"> & { has_key: boolean };
@@ -84,7 +84,7 @@ export async function updateProvider(workspaceId: string, userId: string, id: st
     await q(`UPDATE ai_providers SET label=COALESCE($3,label), base_url=$4, light_model=COALESCE($5,light_model), strong_model=COALESCE($6,strong_model),
         is_paid=COALESCE($7,is_paid), priority=COALESCE($8,priority), fallback_allowed=COALESCE($9,fallback_allowed), enabled=COALESCE($10,enabled),
         price_in_per_mtok=CASE WHEN $11::boolean THEN $12 ELSE price_in_per_mtok END, price_out_per_mtok=CASE WHEN $13::boolean THEN $14 ELSE price_out_per_mtok END,
-        last_check_ok=CASE WHEN $15::boolean THEN NULL ELSE last_check_ok END, updated_at=now() WHERE workspace_id=$1 AND id=$2`,
+        last_check_ok=CASE WHEN $15::boolean THEN NULL ELSE last_check_ok END, suspended_at=CASE WHEN $10 IS TRUE THEN NULL ELSE suspended_at END, suspended_reason=CASE WHEN $10 IS TRUE THEN NULL ELSE suspended_reason END, updated_at=now() WHERE workspace_id=$1 AND id=$2`,
       [workspaceId, id, b.label ?? null, baseUrl, b.lightModel ?? null, b.strongModel ?? null, b.isPaid ?? null, b.priority ?? null, b.fallbackAllowed ?? null, b.enabled ?? null,
         b.priceInPerMTok !== undefined, b.priceInPerMTok ?? null, b.priceOutPerMTok !== undefined, b.priceOutPerMTok ?? null, Boolean(b.apiKey || b.baseUrl !== undefined)], c);
     if (b.apiKey) {
@@ -120,12 +120,41 @@ export async function setBudget(workspaceId: string, userId: string, raw: unknow
 export async function setAgentSetting(workspaceId: string, userId: string, agent: string, raw: unknown) {
   const key = z.enum(AGENT_KEYS).parse(agent);
   const b = AgentSettingPatch.parse(raw);
-  await q(`INSERT INTO agent_settings(workspace_id, agent, enabled, tier_override) VALUES ($1,$2,COALESCE($3,true),$4)
-           ON CONFLICT (workspace_id, agent) DO UPDATE SET enabled=COALESCE($3, agent_settings.enabled), tier_override=CASE WHEN $5::boolean THEN $4 ELSE agent_settings.tier_override END, updated_at=now()`,
-    [workspaceId, key, b.enabled ?? null, b.tierOverride ?? null, b.tierOverride !== undefined]);
+  await q(`INSERT INTO agent_settings(workspace_id, agent, enabled, tier_override, daily_action_limit) VALUES ($1,$2,COALESCE($3,true),$4,COALESCE($6,30))
+           ON CONFLICT (workspace_id, agent) DO UPDATE SET enabled=COALESCE($3, agent_settings.enabled), tier_override=CASE WHEN $5::boolean THEN $4 ELSE agent_settings.tier_override END,
+             daily_action_limit=COALESCE($6, agent_settings.daily_action_limit), updated_at=now()`,
+    [workspaceId, key, b.enabled ?? null, b.tierOverride ?? null, b.tierOverride !== undefined, b.dailyActionLimit ?? null]);
   await audit({ workspaceId, actor: `user:${userId}`, action: "agent_setting.updated", metadata: { agent: key, ...b } });
 }
 
 export async function agentSettings(workspaceId: string) {
-  return q<{ agent: string; enabled: boolean; tier_override: string | null }>(`SELECT agent, enabled, tier_override FROM agent_settings WHERE workspace_id=$1`, [workspaceId]);
+  return q<{ agent: string; enabled: boolean; tier_override: string | null; daily_action_limit: number }>(`SELECT agent, enabled, tier_override, daily_action_limit FROM agent_settings WHERE workspace_id=$1`, [workspaceId]);
+}
+
+export const LimitInput = z.object({
+  scope: z.enum(["agent", "provider", "user", "mission", "campaign"]),
+  scopeKey: z.string().trim().min(1).max(80),
+  dailyTokens: z.number().int().min(0).nullable(), monthlyTokens: z.number().int().min(0).nullable(),
+  dailyCostUsd: z.number().min(0).nullable(), monthlyCostUsd: z.number().min(0).nullable(),
+}).strict().refine((x) => x.dailyTokens !== null || x.monthlyTokens !== null || x.dailyCostUsd !== null || x.monthlyCostUsd !== null, "Set at least one limit");
+
+export async function listLimits(workspaceId: string) {
+  return q<{ id: string; scope: string; scope_key: string; daily_tokens: string | null; monthly_tokens: string | null; daily_cost_usd: string | null; monthly_cost_usd: string | null }>(
+    `SELECT id, scope, scope_key, daily_tokens, monthly_tokens, daily_cost_usd, monthly_cost_usd FROM ai_limits WHERE workspace_id=$1 ORDER BY scope, scope_key`, [workspaceId]);
+}
+
+export async function setLimit(workspaceId: string, userId: string, raw: unknown) {
+  const b = LimitInput.parse(raw);
+  if (b.scope === "agent") z.enum(AGENT_KEYS).parse(b.scopeKey);
+  if (b.scope === "provider" && !(await q1(`SELECT 1 FROM ai_providers WHERE workspace_id=$1 AND id::text=$2`, [workspaceId, b.scopeKey]))) throw notFound("AI provider");
+  await q(`INSERT INTO ai_limits(workspace_id, scope, scope_key, daily_tokens, monthly_tokens, daily_cost_usd, monthly_cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (COALESCE(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), scope, scope_key) DO UPDATE SET daily_tokens=$4, monthly_tokens=$5, daily_cost_usd=$6, monthly_cost_usd=$7`,
+    [workspaceId, b.scope, b.scopeKey, b.dailyTokens, b.monthlyTokens, b.dailyCostUsd, b.monthlyCostUsd]);
+  await audit({ workspaceId, actor: `user:${userId}`, action: "ai_limit.set", metadata: b });
+}
+
+export async function deleteLimit(workspaceId: string, userId: string, id: string) {
+  const r = await q1(`DELETE FROM ai_limits WHERE workspace_id=$1 AND id=$2 RETURNING id`, [workspaceId, id]);
+  if (!r) throw notFound("Limit");
+  await audit({ workspaceId, actor: `user:${userId}`, action: "ai_limit.delete", entityId: id });
 }

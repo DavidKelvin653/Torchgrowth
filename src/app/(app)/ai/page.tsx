@@ -1,13 +1,13 @@
 import { Cpu, ShieldCheck, Users } from "lucide-react";
 import { requireWs } from "@/lib/page";
-import { listProviders, agentSettings } from "@/ai/config";
+import { listProviders, agentSettings, listLimits } from "@/ai/config";
 import { usageReport } from "@/ai/engine";
 import { PROVIDER_META } from "@/ai/providers";
 import { AGENTS, AGENT_KEYS } from "@/agents/registry";
 import { TOOLS } from "@/agents/tools";
 import "@/agents/tools-ops";
 import { Badge, Card, CardTitle, CapabilityBadge, Empty, PageHeader, fmtDate } from "@/components/ui";
-import { AddProvider, AgentToggle, BudgetForm, ProviderActions } from "./forms";
+import { AddLimit, AddProvider, AgentToggle, BudgetForm, DeleteLimit, ProviderActions } from "./forms";
 
 export const metadata = { title: "AI Engine" };
 
@@ -15,7 +15,7 @@ const n = (x: number) => x.toLocaleString("en-GB");
 
 export default async function AiEnginePage() {
   const { ws } = await requireWs();
-  const [providers, report, settings] = await Promise.all([listProviders(ws.id), usageReport(ws.id), agentSettings(ws.id)]);
+  const [providers, report, settings, limits] = await Promise.all([listProviders(ws.id), usageReport(ws.id), agentSettings(ws.id), listLimits(ws.id)]);
   const { totals, budget, byAgent } = report;
   const setting = (k: string) => settings.find((s) => s.agent === k);
   const pct = (a: number, b: number) => (b > 0 ? Math.min(100, Math.round((a / b) * 100)) : 100);
@@ -37,6 +37,7 @@ export default async function AiEnginePage() {
                 </div>
                 <p className="mt-1 text-sm text-muted">Light: <code>{p.light_model}</code> · Strong: <code>{p.strong_model}</code>{p.has_key ? " · key stored (encrypted)" : ""}{p.base_url ? <> · <span className="break-all">{p.base_url}</span></> : null}</p>
                 {p.is_paid && (p.price_in_per_mtok === null || p.price_out_per_mtok === null) && <p className="text-xs text-warn">Add per-million-token prices to see cost estimates.</p>}
+                {p.suspended_reason && <p role="alert" className="mt-1 rounded-[8px] border border-bad/40 bg-bad/10 p-2 text-xs"><b>Suspended by Guardian:</b> {p.suspended_reason} Turn it back on only after checking the provider.</p>}
                 {p.last_check_detail && <p className="text-xs text-muted">Last check {p.last_check_at ? fmtDate(p.last_check_at, ws.timezone) : ""}: {p.last_check_detail}</p>}
                 <ProviderActions id={p.id} enabled={p.enabled} fallbackAllowed={p.fallback_allowed} first={i === 0} isPaid={p.is_paid} />
               </li>
@@ -64,6 +65,16 @@ export default async function AiEnginePage() {
         </div>
       </div>
       <Card className="mt-4">
+        <CardTitle title="Extra limits" subtitle="Optional caps on top of the workspace budget, per agent or provider. Checked atomically before every model step, including calls already in flight." />
+        {limits.length ? <ul className="mb-3 space-y-1.5 text-sm">{limits.map((l) => (
+          <li key={l.id} className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line p-2.5"><Badge>{l.scope}</Badge>
+            <span className="min-w-0 flex-1 truncate">{l.scope === "agent" ? AGENTS[l.scope_key as keyof typeof AGENTS]?.name ?? l.scope_key : l.scope === "provider" ? providers.find((p) => p.id === l.scope_key)?.label ?? l.scope_key : l.scope_key}</span>
+            <span className="text-xs text-muted">{[l.daily_tokens && `${n(Number(l.daily_tokens))} tokens/day`, l.monthly_tokens && `${n(Number(l.monthly_tokens))} tokens/month`, l.daily_cost_usd && `$${Number(l.daily_cost_usd).toFixed(2)}/day`, l.monthly_cost_usd && `$${Number(l.monthly_cost_usd).toFixed(2)}/month`].filter(Boolean).join(" · ")}</span>
+            <DeleteLimit id={l.id} /></li>
+        ))}</ul> : <p className="mb-3 text-sm text-muted">No extra limits.</p>}
+        <AddLimit agents={AGENT_KEYS.map((k) => ({ id: k, label: AGENTS[k].name }))} providers={providers.map((p) => ({ id: p.id, label: p.label }))} />
+      </Card>
+      <Card className="mt-4">
         <CardTitle icon={<Users size={20} />} title="Torch agents" subtitle="Seven roles, one engine. Tool permissions are enforced by Torch Guardian in code." />
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {AGENT_KEYS.map((k) => { const a = AGENTS[k]; const s = setting(k); return (
@@ -71,7 +82,7 @@ export default async function AiEnginePage() {
               <div className="flex items-center justify-between gap-2"><b>{a.name}</b><Badge tone={s?.enabled === false ? "muted" : "ok"}>{s?.enabled === false ? "Off" : "On"}</Badge></div>
               <p className="mt-1 text-sm text-muted">{a.role}</p>
               <p className="mt-2 text-xs text-muted">Tools: {a.tools.map((t) => TOOLS[t]?.title ?? t).join(" · ")}</p>
-              <AgentToggle agent={k} enabled={s?.enabled !== false} tier={(s?.tier_override as "light" | "strong" | null) ?? null} defaultTier={a.tier} />
+              <AgentToggle agent={k} enabled={s?.enabled !== false} tier={(s?.tier_override as "light" | "strong" | null) ?? null} defaultTier={a.tier} actionLimit={s?.daily_action_limit ?? 30} />
             </div>
           ); })}
         </div>

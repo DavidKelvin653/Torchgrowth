@@ -95,7 +95,7 @@ export function BudgetForm({ budget }: { budget: B }) {
   );
 }
 
-export function AgentToggle({ agent, enabled, tier, defaultTier }: { agent: string; enabled: boolean; tier: "light" | "strong" | null; defaultTier: string }) {
+export function AgentToggle({ agent, enabled, tier, defaultTier, actionLimit }: { agent: string; enabled: boolean; tier: "light" | "strong" | null; defaultTier: string; actionLimit: number }) {
   const api = useApi();
   const { run, busy, error } = useAction();
   return (
@@ -104,7 +104,38 @@ export function AgentToggle({ agent, enabled, tier, defaultTier }: { agent: stri
       <label className="flex items-center gap-1.5 text-xs text-muted">Model
         <select className="input !h-8 !py-0 text-xs" value={tier ?? ""} disabled={busy} onChange={(e) => run(() => api(`/api/agents/${agent}`, { method: "PATCH", body: { tierOverride: e.target.value || null } }))}>
           <option value="">Default ({defaultTier})</option><option value="light">Light</option><option value="strong">Strong</option></select></label>
+      <label className="flex items-center gap-1.5 text-xs text-muted">Actions/day
+        <input className="input !h-8 !min-h-8 !w-16 !py-0 text-xs" type="number" min={0} max={1000} defaultValue={actionLimit} disabled={busy} aria-label="Maximum actions per 24 hours"
+          onBlur={(e) => { const v = Number(e.target.value); if (Number.isInteger(v) && v !== actionLimit) void run(() => api(`/api/agents/${agent}`, { method: "PATCH", body: { dailyActionLimit: v } })); }} /></label>
       <ErrorText error={error} />
     </div>
   );
+}
+
+export function AddLimit({ agents, providers }: { agents: { id: string; label: string }[]; providers: { id: string; label: string }[] }) {
+  const api = useApi();
+  const { run, busy, error } = useAction();
+  const [scope, setScope] = useState<"agent" | "provider">("agent");
+  const [key, setKey] = useState("");
+  const [v, setV] = useState({ dt: "", mt: "", dc: "", mc: "" });
+  const opts = scope === "agent" ? agents : providers;
+  const num = (x: string) => (x === "" ? null : Number(x));
+  return (
+    <form className="grid gap-2 sm:grid-cols-3 lg:grid-cols-7 [&>*]:min-w-0" onSubmit={(e) => { e.preventDefault(); void run(() => api("/api/ai/limits", { body: { scope, scopeKey: key, dailyTokens: num(v.dt), monthlyTokens: num(v.mt), dailyCostUsd: num(v.dc), monthlyCostUsd: num(v.mc) } })); }}>
+      <label className="label">Scope<select className="input" value={scope} onChange={(e) => { setScope(e.target.value as "agent" | "provider"); setKey(""); }}><option value="agent">Agent</option><option value="provider">Provider</option></select></label>
+      <label className="label">Which<select className="input" value={key} onChange={(e) => setKey(e.target.value)} required><option value="">Choose…</option>{opts.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
+      <label className="label">Tokens/day<input className="input" inputMode="numeric" value={v.dt} onChange={(e) => setV({ ...v, dt: e.target.value.replace(/\D/g, "") })} /></label>
+      <label className="label">Tokens/month<input className="input" inputMode="numeric" value={v.mt} onChange={(e) => setV({ ...v, mt: e.target.value.replace(/\D/g, "") })} /></label>
+      <label className="label">$/day<input className="input" inputMode="decimal" value={v.dc} onChange={(e) => setV({ ...v, dc: e.target.value.replace(/[^\d.]/g, "") })} /></label>
+      <label className="label">$/month<input className="input" inputMode="decimal" value={v.mc} onChange={(e) => setV({ ...v, mc: e.target.value.replace(/[^\d.]/g, "") })} /></label>
+      <div className="flex items-end"><Button variant="primary" className="w-full" disabled={busy || !key}>Add limit</Button></div>
+      <div className="sm:col-span-3 lg:col-span-7"><ErrorText error={error} /></div>
+    </form>
+  );
+}
+
+export function DeleteLimit({ id }: { id: string }) {
+  const api = useApi();
+  const { run, busy } = useAction();
+  return <Button size="sm" disabled={busy} onClick={() => run(() => api(`/api/ai/limits/${id}`, { method: "DELETE" }))}>Remove</Button>;
 }

@@ -29,6 +29,7 @@ export type ProviderRow = {
   light_model: string; strong_model: string; is_paid: boolean; priority: number; fallback_allowed: boolean; enabled: boolean;
   price_in_per_mtok: string | null; price_out_per_mtok: string | null;
   last_check_at: Date | null; last_check_ok: boolean | null; last_check_detail: string | null;
+  suspended_at?: Date | null; suspended_reason?: string | null;
 };
 
 export const keyAad = (id: string) => `ai_provider:${id}`;

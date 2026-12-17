@@ -208,6 +208,6 @@ describe("Memory and context", () => {
     await setBudget(ws, owner, { dailyTokenLimit: 10, monthlyTokenLimit: 100, dailyCostLimitUsd: null, monthlyCostLimitUsd: null, maxOutputTokens: 64 });
     const id = await createMission(ws, owner, { objective: "Grow Instagram Reels views this month" });
     await planMission(id);
-    expect(await q1(`SELECT status, last_error FROM missions WHERE id=$1`, [id])).toMatchObject({ status: "paused", last_error: expect.stringMatching(/budget/) });
+    expect(await q1(`SELECT status, last_error FROM missions WHERE id=$1`, [id])).toMatchObject({ status: "paused", last_error: expect.stringMatching(/AI token limit would be exceeded/) });
   });
 });

@@ -75,18 +75,18 @@ describe("shared engine", () => {
   });
   it("uses the light or strong model by tier and records usage and owner-priced cost", async () => {
     await createProvider(ws, owner, { kind: "deepseek", label: "DS", apiKey: "k", lightModel: "ds-light", strongModel: "ds-strong", isPaid: true, priceInPerMTok: 2, priceOutPerMTok: 10 });
-    behaviour = () => text("ok", 1000, 500);
+    behaviour = () => text("ok", 100, 500); // within the per-step reservation (prompt bound + 1,500 max output)
     const a = await engineGenerate({ workspaceId: ws, agent: "tracker", purpose: "t", tier: "light", system: "s", messages: [{ role: "user", content: "hi" }] });
     const b = await engineGenerate({ workspaceId: ws, agent: "commander", purpose: "t", tier: "strong", system: "s", messages: [{ role: "user", content: "hi" }] });
     expect([a.model, b.model]).toEqual(["ds-light", "ds-strong"]);
-    expect(a.usage).toEqual({ inputTokens: 1000, outputTokens: 500, costUsd: 0.007 });
+    expect(a.usage).toEqual({ inputTokens: 100, outputTokens: 500, costUsd: 0.0052 });
     const t = await usageTotals(ws);
-    expect(t).toMatchObject({ dayTokens: 3000, monthTokens: 3000 });
-    expect(t.dayCost).toBeCloseTo(0.014);
+    expect(t).toMatchObject({ dayTokens: 1200, monthTokens: 1200 });
+    expect(t.dayCost).toBeCloseTo(0.0104);
   });
   it("falls back only to providers the owner authorized; never silently to a paid one", async () => {
     await addProvider({ label: "Primary", priority: 1 });
-    await createProvider(ws, owner, { kind: "openai", label: "Paid backup", apiKey: "k", lightModel: "m", strongModel: "m", isPaid: true, priority: 2 });
+    await createProvider(ws, owner, { kind: "openai", label: "Paid backup", apiKey: "k", lightModel: "m", strongModel: "m", isPaid: true, priority: 2, priceInPerMTok: 1, priceOutPerMTok: 2 });
     behaviour = (p) => (p.label === "Primary" ? new APICallError({ message: "down", url: "http://x", requestBodyValues: {}, statusCode: 503 }) : text("from backup"));
     await expect(engineGenerate({ workspaceId: ws, purpose: "t", tier: "light", system: "s", messages: [{ role: "user", content: "hi" }] })).rejects.toMatchObject({ code: "AI_PROVIDER_FAILED" });
     expect(new Set(calls.map((c) => c.provider))).toEqual(new Set(["Primary"])); // one SDK retry, never the unauthorized paid backup
@@ -98,7 +98,7 @@ describe("shared engine", () => {
   });
   it("enforces daily token budgets before calling the model, including concurrent calls", async () => {
     await addProvider();
-    // Each call reserves ~1,010 tokens (prompt estimate + max output) and actually uses 510.
+    // Each call reserves ~1,120 tokens (prompt upper bound + max output) and actually uses 510.
     await setBudget(ws, owner, { dailyTokenLimit: 2500, monthlyTokenLimit: 100000, dailyCostLimitUsd: null, monthlyCostLimitUsd: null, maxOutputTokens: 1000 });
     behaviour = () => text("ok", 10, 500);
     const results = await Promise.allSettled(Array.from({ length: 4 }, () => engineGenerate({ workspaceId: ws, purpose: "t", tier: "light", system: "s", messages: [{ role: "user", content: "hi" }] })));

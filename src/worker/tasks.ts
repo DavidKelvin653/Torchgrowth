@@ -11,6 +11,7 @@ import { dispatchDueBots, runBot } from "@/domain/bots/runtime";
 import { BOT_KEYS } from "@/domain/bots/types";
 import { generateDailyReports } from "@/domain/reports";
 import { dispatchMissions, planMission, stepMission } from "@/agents/missions";
+import { releaseStaleReservations } from "@/ai/engine";
 import { compressConversation, compressConversations, learnForAllWorkspaces } from "@/agents/context";
 
 const PublishPayload = z.object({ postId: z.string().uuid(), revisionId: z.string().uuid() });
@@ -76,6 +77,8 @@ export const taskList: TaskList = {
     log("info", "memory maintenance", { learned: await learnForAllWorkspaces(), compressed: await compressConversations() });
   },
   maintenance: async () => {
+    const released = await releaseStaleReservations();
+    if (released) log("warn", "stale AI reservations released", { count: released });
     const n = await reconcileStaleSending();
     if (n) log("warn", "stale sends moved to NEEDS_RECONCILIATION", { count: n });
   },

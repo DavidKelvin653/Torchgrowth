@@ -318,7 +318,7 @@ test("MVP 2: tracking bots, tracked link redirect + conversion, daily report, ho
   await expect(page.getByText(/direct posts are/)).toBeVisible();
   await page.goto("/ai");
   await expect(page.getByText("No AI provider yet")).toBeVisible();
-  await expect(page.getByText("Torch Commander")).toBeVisible();
+  await expect(page.locator("b", { hasText: "Torch Commander" })).toBeVisible();
   await expect(page.getByText("Agents can never spend money.", { exact: false })).toBeVisible();
   await page.goto("/competitors");
   await expect(page.getByText("LinkedIn's API exposes no competitor data for personal profiles, and scraping is not allowed.")).toBeVisible();
