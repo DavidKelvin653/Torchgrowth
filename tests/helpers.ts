@@ -29,7 +29,7 @@ export async function seedWorkspace(ownerId: string, name = "Money Mechanics", t
   return w!.id;
 }
 
-export async function seedConnection(workspaceId: string, opts: { provider?: "mock" | "linkedin" | "youtube" | "instagram"; status?: string; scopes?: string[]; expiresInSec?: number; sub?: string; confirmed?: boolean } = {}) {
+export async function seedConnection(workspaceId: string, opts: { provider?: "mock" | "linkedin" | "youtube" | "instagram" | "google_ads"; status?: string; scopes?: string[]; expiresInSec?: number; sub?: string; confirmed?: boolean } = {}) {
   const sub = opts.sub ?? "sub" + Math.random().toString(36).slice(2, 10);
   const c = await q1<{ id: string }>(
     `INSERT INTO social_connections(workspace_id, provider, external_account_id, author_urn, display_name, status, scopes, token_expires_at, confirmed_at)

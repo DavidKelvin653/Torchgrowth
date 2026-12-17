@@ -10,7 +10,7 @@ export type PlanInput = {
   benchmark_cpc: string | number | null; benchmark_cpm: string | number | null; benchmark_cvr: string | number | null;
   product_price: string | number | null; gross_margin_pct: string | number | null;
 };
-export type ResultRow = { spend: string | number; impressions: number | null; clicks: number | null; conversions: number | null };
+export type ResultRow = { spend: string | number; impressions: number | null; clicks: number | null; conversions: number | null; revenue?: string | number | null };
 type Src = "your results" | "your benchmark" | null;
 
 const num = (v: string | number | null | undefined) => (v === null || v === undefined || v === "" ? null : Number(v));
@@ -24,6 +24,9 @@ export function computePlan(p: PlanInput, results: ResultRow[], today: string) {
   const imp = results.reduce((s, r) => s + (r.impressions ?? 0), 0);
   const clicks = results.reduce((s, r) => s + (r.clicks ?? 0), 0);
   const conv = results.reduce((s, r) => s + (r.conversions ?? 0), 0);
+  const withRevenue = results.filter((r) => r.revenue !== null && r.revenue !== undefined);
+  const revenue = withRevenue.reduce((s, r) => s + Number(r.revenue), 0);
+  const roas = withRevenue.length && spent > 0 ? revenue / spent : null;
 
   const pick = (actual: number | null, bench: number | null): [number | null, Src] => (actual !== null ? [actual, "your results"] : bench !== null ? [bench, "your benchmark"] : [null, null]);
   const [cpc, cpcSrc] = pick(clicks > 0 ? spent / clicks : null, num(p.benchmark_cpc));
@@ -55,6 +58,7 @@ export function computePlan(p: PlanInput, results: ResultRow[], today: string) {
     if (cpa > breakEvenCpa) advice.push(`Each sale costs about ${cpa.toFixed(2)} but earns ${breakEvenCpa.toFixed(2)} gross profit. At this conversion rate the cost per click must stay below ${maxCpc!.toFixed(2)}, or the landing page must convert better, before scaling.`);
     else advice.push(`Each sale costs about ${cpa.toFixed(2)} against ${breakEvenCpa.toFixed(2)} gross profit: ${(breakEvenCpa - cpa).toFixed(2)} headroom per sale. Highest affordable cost per click: ${maxCpc!.toFixed(2)}.`);
   }
+  if (roas !== null) advice.push(roas >= 1 ? `Return on ad spend ${roas.toFixed(2)}: each 1 spent returned ${roas.toFixed(2)} in recorded revenue.` : `Return on ad spend ${roas.toFixed(2)}: recorded revenue is below spend. Review targeting and creative before adding budget.`);
   if (pacing === "overspending") advice.push(`Spend is ${Math.round((spent / expected - 1) * 100)}% ahead of plan. Lower the daily cap in the ad platform to about ${(Math.max(0, total - spent) / Math.max(1, days - elapsed)).toFixed(2)} to finish on budget.`);
   if (pacing === "underspending") advice.push(`Spend is behind plan. Remaining budget per day: ${(Math.max(0, total - spent) / Math.max(1, days - elapsed)).toFixed(2)}.`);
 
@@ -67,6 +71,6 @@ export function computePlan(p: PlanInput, results: ResultRow[], today: string) {
       conversions: cpc && cvr ? Math.floor((total / cpc) * cvr) : null,
     },
     cpa, breakEvenCpa, maxAffordableCpc: maxCpc, needs, advice,
-    actual: { impressions: imp, clicks, conversions: conv },
+    actual: { impressions: imp, clicks, conversions: conv, revenue: withRevenue.length ? revenue : null }, roas,
   };
 }

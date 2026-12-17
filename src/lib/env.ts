@@ -25,6 +25,10 @@ const schema = z.object({
   YOUTUBE_REDIRECT_URI: z.string().default(""),
   // YouTube Data API daily quota for the owner's Google Cloud project (default allocation 10,000 units).
   YOUTUBE_DAILY_QUOTA: z.coerce.number().int().positive().default(10000),
+  // Google Ads (read-only reporting). Uses the same Google OAuth client as YouTube plus your developer token.
+  GOOGLE_ADS_DEVELOPER_TOKEN: z.string().default(""),
+  GOOGLE_ADS_REDIRECT_URI: z.string().default(""),
+  GOOGLE_ADS_LOGIN_CUSTOMER_ID: z.string().regex(/^\d{10}$/).optional().or(z.literal("")),
   INSTAGRAM_APP_ID: z.string().default(""),
   INSTAGRAM_APP_SECRET: z.string().default(""),
   INSTAGRAM_REDIRECT_URI: z.string().default(""),
@@ -67,7 +71,7 @@ export function env(): Env {
     if (e.ALLOW_MOCK_PROVIDER) problems.push("ALLOW_MOCK_PROVIDER must be false in production");
     if (e.SESSION_SECRET.includes("generate") || e.SESSION_SECRET.length < 48)
       problems.push("SESSION_SECRET must be a random value of at least 48 characters in production");
-    for (const k of ["LINKEDIN_REDIRECT_URI", "YOUTUBE_REDIRECT_URI", "INSTAGRAM_REDIRECT_URI"] as const)
+    for (const k of ["LINKEDIN_REDIRECT_URI", "YOUTUBE_REDIRECT_URI", "INSTAGRAM_REDIRECT_URI", "GOOGLE_ADS_REDIRECT_URI"] as const)
       if (e[k] && !e[k].startsWith("https://")) problems.push(`${k} must use https in production`);
     if (problems.length) throw new Error(`Refusing insecure production configuration: ${problems.join("; ")}`);
   }

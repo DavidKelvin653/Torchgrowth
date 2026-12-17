@@ -9,6 +9,7 @@ import { computePlan, type PlanInput } from "../budget";
 import { conversionStats } from "../conversions";
 import { failedJobs } from "../ops";
 import { loadBrand } from "../content";
+import { syncGoogleAds } from "../ads-sync";
 import { ready } from "./util";
 import type { BotDefinition, Finding } from "./types";
 
@@ -45,6 +46,7 @@ export const advertisingBot: BotDefinition = {
   },
   async run(ctx) {
     const today = DateTime.fromJSDate(ctx.now, { zone: ctx.tz }).toISODate()!;
+    const synced = await syncGoogleAds(ctx.workspaceId, ctx.tz).catch((e: Error) => ({ plans: 0, rows: 0, skipped: e.message }));
     const plans = await q<PlanInput & { id: string; name: string; currency: string }>(`SELECT * FROM ad_budget_plans WHERE workspace_id=$1 AND ends_on >= $2::date - 7`, [ctx.workspaceId, today]);
     const findings: Finding[] = [];
     for (const p of plans) {
@@ -56,7 +58,7 @@ export const advertisingBot: BotDefinition = {
       if (roas !== null && roas < 1) findings.push({ kind: "low_roas", severity: "danger", title: `${p.name}: ROAS ${roas.toFixed(2)}, returning less than it costs`, detail: `${p.currency} ${revenue.toFixed(2)} revenue from ${p.currency} ${c.spent.toFixed(2)} spend. Pause or change targeting in the ad platform.`, data: { planId: p.id, roas }, dedupeKey: `roas:${p.id}:${today}` });
       if (c.cpa !== null && c.breakEvenCpa !== null && c.cpa > c.breakEvenCpa) findings.push({ kind: "cpa_above_breakeven", severity: "warning", title: `${p.name}: each sale costs more than it earns`, detail: c.advice[0] ?? "", data: { planId: p.id }, dedupeKey: `cpa:${p.id}:${today}` });
     }
-    return { summary: `Checked ${plans.length} ad plan(s); ${findings.length} alert(s).`, findings };
+    return { summary: `Synced ${synced.rows} Google Ads day(s)${"skipped" in synced && synced.skipped ? ` (${synced.skipped})` : ""}; checked ${plans.length} ad plan(s); ${findings.length} alert(s).`, findings };
   },
 };
 

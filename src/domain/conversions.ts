@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { q, q1 } from "@/lib/db";
 import { env } from "@/lib/env";
-import { AppError, notFound } from "@/lib/errors";
+import { notFound } from "@/lib/errors";
 import { randomToken, safeEqual } from "@/lib/crypto";
 import { audit } from "@/lib/audit";
 import { validatePurchaseUrl } from "@/lib/urls";
@@ -31,7 +31,7 @@ export async function resolveClick(code: string, referrer: string | null, ua: st
   if (!/^[A-Za-z0-9_-]{6,20}$/.test(code)) return null;
   const l = await q1<{ id: string; destination_url: string }>(`SELECT id, destination_url FROM tracked_links WHERE code=$1`, [code]);
   if (!l) return null;
-  let refHost: string | null = null;
+  let refHost: string | null;
   try { refHost = referrer ? new URL(referrer).hostname.slice(0, 120) : null; } catch { refHost = null; }
   await q(`INSERT INTO link_clicks(link_id, referrer_host, device) VALUES ($1,$2,$3)`, [l.id, refHost, deviceClass(ua)]);
   return l.destination_url;
