@@ -191,18 +191,22 @@ async function storeTokens(c: Queryable, connectionId: string, access: string, r
  * tokens + refresh token). Serialized per connection with a row lock. invalid_grant → REAUTH_REQUIRED.
  */
 async function refreshIfNeeded(conn: ConnectionRow): Promise<string | null> {
-  if (!conn.token_expires_at || conn.token_expires_at.getTime() > Date.now() + 5 * 60_000) return null;
-  if (conn.provider === "mock" || !conn.refresh_ciphertext) return null;
+  if (conn.provider === "mock" || !conn.refresh_ciphertext || !conn.token_expires_at) return null;
   const prov = oauthProvider(conn.provider);
   if (!prov.refresh) return null;
+  const windowMs = (prov.refreshWindowSec ?? 300) * 1000;
+  if (conn.token_expires_at.getTime() > Date.now() + windowMs) return null;
   return tx(async (c) => {
     const cur = (await q1<ConnectionRow>(`SELECT * FROM social_connections WHERE id=$1 FOR UPDATE`, [conn.id], c))!;
-    if (cur.token_expires_at && cur.token_expires_at.getTime() > Date.now() + 5 * 60_000) return decryptSecret(cur.token_ciphertext!, aad(cur.id)); // refreshed concurrently
+    if (cur.token_expires_at && cur.token_expires_at.getTime() > Date.now() + windowMs) return decryptSecret(cur.token_ciphertext!, aad(cur.id)); // refreshed concurrently
+    const stillValid = cur.token_expires_at && cur.token_expires_at.getTime() > Date.now() + 60_000;
     try {
       const t = await prov.refresh!(decryptSecret(cur.refresh_ciphertext!, aad(cur.id) + ":refresh"));
       await storeTokens(c, cur.id, t.accessToken, t.refreshToken, new Date(Date.now() + t.expiresIn * 1000), null, !t.refreshToken);
       return t.accessToken;
     } catch (e) {
+      // An early (proactive) refresh that fails must not block a token that is still valid.
+      if (stillValid && !(e instanceof AppError && e.code === "REAUTH_REQUIRED")) return decryptSecret(cur.token_ciphertext!, aad(cur.id));
       if (e instanceof AppError && e.code === "REAUTH_REQUIRED") return null;
       throw e;
     }

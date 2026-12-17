@@ -2,6 +2,7 @@ import { env, mockProviderAllowed } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { LinkedInRestAdapter } from "./linkedin/adapter";
 import { MockProvider } from "./mock";
+import { InstagramAdapter } from "./instagram/adapter";
 import { YouTubeAdapter } from "./youtube/adapter";
 import type { PublishingProvider } from "./types";
 
@@ -27,6 +28,7 @@ export function getProvider(name: string): PublishingProvider {
     const baseUrl = e.NODE_ENV !== "production" ? process.env.LINKEDIN_API_BASE_OVERRIDE || undefined : undefined;
     return new LinkedInRestAdapter({ apiVersion: e.LINKEDIN_API_VERSION, baseUrl });
   }
+  if (name === "instagram") return new InstagramAdapter();
   if (name === "youtube") return new YouTubeAdapter({ dailyQuota: env().YOUTUBE_DAILY_QUOTA });
   throw new AppError("UNKNOWN_PROVIDER", `Unknown provider ${name}`, 500);
 }

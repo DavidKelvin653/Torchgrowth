@@ -31,7 +31,8 @@ SBOM: `pnpm sbom` writes `docs/sbom.cdx.json` (CycloneDX 1.5). Production depend
 | Upstream | Decision |
 |---|---|
 | gitroomhq/postiz-app (AGPL-3.0) | Not copied, linked or forked. Publishing/state design written clean-room from the spec and LinkedIn docs. |
-| inovector/mixpost | Not used. |
+| inovector/mixpost | Not used (PHP/Laravel; would need a second runtime). |
+| Official platform SDKs (googleapis, google-ads-api, facebook-nodejs-business-sdk) | Not added for MVP 2: the YouTube, YouTube Analytics, Google Ads (read-only `searchStream`) and Instagram Graph calls are a handful of REST requests written directly against the official API references, which keeps the bundle small and avoids new dependencies. No new runtime dependencies were added in MVP 2. |
 | taskforcesh/bullmq | Not needed: Graphile Worker avoids a Redis service. |
 | nextauthjs/next-auth | Not adopted: single-owner credentials login is simpler as server sessions (hashed session IDs in Postgres, Argon2id, HttpOnly/SameSite cookies, CSRF tokens). |
 | remotion-dev/remotion | Not used (conditional commercial licence). Template videos are rendered with Sharp scenes + FFmpeg `xfade` instead. |

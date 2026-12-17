@@ -15,6 +15,7 @@ export function signMediaToken(assetId: string, ttlSec = 3600, now = Date.now())
 }
 
 export function verifyMediaToken(token: string, now = Date.now()): string | null {
+  token = token.replace(/\.jpg$/, "");
   const m = /^([0-9a-f-]{36})\.(\d{10})\.([A-Za-z0-9_-]{43})$/.exec(token);
   if (!m) return null;
   const [, assetId, exp, sig] = m as unknown as [string, string, string, string];

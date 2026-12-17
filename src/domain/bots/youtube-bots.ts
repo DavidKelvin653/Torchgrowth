@@ -1,3 +1,5 @@
+import { getProvider } from "@/providers/registry";
+import type { InstagramAdapter } from "@/providers/instagram/adapter";
 import { q, q1 } from "@/lib/db";
 import { isQuestion, keywords, sentiment } from "@/content/text-analysis";
 import { ytChannels, ytCommentThreads, ytMostPopular, ytPlaylistItems } from "@/providers/youtube/read";
@@ -82,31 +84,60 @@ export const competitorBot: BotDefinition = {
 
 /** Torch Feedback: reads comments on your own YouTube videos; flags unanswered questions and negative sentiment. Never replies. */
 export const feedbackBot: BotDefinition = {
-  key: "feedback", name: "Torch Feedback", purpose: "Reads comments on your own YouTube videos and flags unanswered questions and sentiment shifts. Read-only: it never replies or likes.",
+  key: "feedback", name: "Torch Feedback", purpose: "Reads comments on your own YouTube videos and Instagram posts and flags unanswered questions and sentiment shifts. Read-only: it never replies or likes.",
   defaultIntervalMinutes: 360, defaultDailyRunLimit: 6,
-  availability: async (ws) => (await hasConnection(ws, "youtube")) ?? ready(),
+  availability: async (ws) => {
+    const yt = await hasConnection(ws, "youtube");
+    const ig = await hasConnection(ws, "instagram", "instagram_business_manage_comments");
+    if (!yt || !ig) return ready();
+    return yt.status === "needs_connection" ? (ig.status === "needs_connection" ? { status: "needs_connection", detail: "Needs a connected YouTube or Instagram account" } : ig) : yt;
+  },
   async run(ctx) {
-    const auth = await readAuth(ctx.workspaceId, "youtube");
-    if (!auth) return { summary: "No YouTube connection", findings: [], skipped: true };
-    const vids = await q<{ provider_post_id: string; post_id: string }>(
-      `SELECT provider_post_id, post_id FROM publications WHERE workspace_id=$1 AND provider='youtube' AND NOT is_mock AND accepted_at > now() - interval '30 days' ORDER BY accepted_at DESC LIMIT 5`, [ctx.workspaceId]);
     const findings: Finding[] = [];
     const counts = { positive: 0, negative: 0, neutral: 0, questions: 0 };
-    for (const v of vids) {
-      const r = await ytCommentThreads(auth, v.provider_post_id);
-      ctx.useUnits(1);
-      for (const t of r.items ?? []) {
-        const text = t.snippet?.topLevelComment?.snippet?.textOriginal ?? "";
-        counts[sentiment(text)]++;
-        if (isQuestion(text) && (t.snippet?.totalReplyCount ?? 0) === 0) {
-          counts.questions++;
-          findings.push({ kind: "unanswered_question", severity: "opportunity", title: `Unanswered question: "${text.slice(0, 90)}"`, detail: `From ${t.snippet?.topLevelComment?.snippet?.authorDisplayName ?? "a viewer"}. Reply on YouTube, or turn it into your next post.`, data: { videoId: v.provider_post_id, postId: v.post_id, commentId: t.id }, dedupeKey: `question:${t.id}` });
+    let posts = 0;
+    const sources: string[] = [];
+    const auth = (await hasConnection(ctx.workspaceId, "youtube")) ? null : await readAuth(ctx.workspaceId, "youtube");
+    if (auth) {
+      sources.push("YouTube");
+      const vids = await q<{ provider_post_id: string; post_id: string }>(
+        `SELECT provider_post_id, post_id FROM publications WHERE workspace_id=$1 AND provider='youtube' AND NOT is_mock AND accepted_at > now() - interval '30 days' ORDER BY accepted_at DESC LIMIT 5`, [ctx.workspaceId]);
+      posts += vids.length;
+      for (const v of vids) {
+        const r = await ytCommentThreads(auth, v.provider_post_id);
+        ctx.useUnits(1);
+        for (const t of r.items ?? []) {
+          const text = t.snippet?.topLevelComment?.snippet?.textOriginal ?? "";
+          counts[sentiment(text)]++;
+          if (isQuestion(text) && (t.snippet?.totalReplyCount ?? 0) === 0) {
+            counts.questions++;
+            findings.push({ kind: "unanswered_question", severity: "opportunity", title: `Unanswered question: "${text.slice(0, 90)}"`, detail: `From ${t.snippet?.topLevelComment?.snippet?.authorDisplayName ?? "a viewer"}. Reply on YouTube, or turn it into your next post.`, data: { platform: "youtube", videoId: v.provider_post_id, postId: v.post_id, commentId: t.id }, dedupeKey: `question:${t.id}` });
+          }
         }
       }
     }
+    const igAuth = (await hasConnection(ctx.workspaceId, "instagram", "instagram_business_manage_comments")) ? null : await readAuth(ctx.workspaceId, "instagram");
+    if (igAuth) {
+      sources.push("Instagram");
+      const ig = getProvider("instagram") as InstagramAdapter;
+      const media = await q<{ provider_post_id: string; post_id: string }>(
+        `SELECT provider_post_id, post_id FROM publications WHERE workspace_id=$1 AND provider='instagram' AND NOT is_mock AND accepted_at > now() - interval '30 days' ORDER BY accepted_at DESC LIMIT 5`, [ctx.workspaceId]);
+      posts += media.length;
+      for (const m of media) {
+        const comments = await ig.listComments(igAuth, m.provider_post_id);
+        for (const c of comments) {
+          counts[sentiment(c.text)]++;
+          if (isQuestion(c.text)) {
+            counts.questions++;
+            findings.push({ kind: "unanswered_question", severity: "opportunity", title: `Question on Instagram: "${c.text.slice(0, 90)}"`, detail: "Reply on Instagram, or turn it into your next post.", data: { platform: "instagram", mediaId: m.provider_post_id, postId: m.post_id, commentId: c.id }, dedupeKey: `ig-question:${c.id}` });
+          }
+        }
+      }
+    }
+    if (!sources.length) return { summary: "No YouTube or Instagram connection with comment access", findings: [], skipped: true };
     const total = counts.positive + counts.negative + counts.neutral;
     if (total >= 10 && counts.negative / total >= 0.3)
-      findings.push({ kind: "negative_sentiment", severity: "warning", title: `${Math.round((counts.negative / total) * 100)}% of recent comments are negative`, detail: "Read the latest comments on YouTube before posting more on the same topic.", dedupeKey: `negative:${ctx.now.toISOString().slice(0, 10)}` });
-    return { summary: `Read ${total} comments on ${vids.length} video(s): ${counts.positive} positive, ${counts.negative} negative, ${counts.questions} unanswered questions.`, findings, state: { ...ctx.state, lastCounts: counts } };
+      findings.push({ kind: "negative_sentiment", severity: "warning", title: `${Math.round((counts.negative / total) * 100)}% of recent comments are negative`, detail: "Read the latest comments before posting more on the same topic.", dedupeKey: `negative:${ctx.now.toISOString().slice(0, 10)}` });
+    return { summary: `Read ${total} comments on ${posts} post(s) (${sources.join(" + ")}): ${counts.positive} positive, ${counts.negative} negative, ${counts.questions} questions.`, findings, state: { ...ctx.state, lastCounts: counts } };
   },
 };

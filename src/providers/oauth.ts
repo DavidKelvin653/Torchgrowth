@@ -20,6 +20,8 @@ export interface OAuthProvider {
   identify(code: string, ctx: { nonce: string; codeVerifier?: string }): Promise<OAuthIdentity>;
   refresh?(refreshToken: string): Promise<OAuthTokens>;
   revoke?(token: string): Promise<boolean>;
+  /** Refresh this long before expiry (default 5 minutes). Instagram long-lived tokens are refreshed days ahead. */
+  refreshWindowSec?: number;
 }
 
 export function pkcePair() {
@@ -148,7 +150,80 @@ const googleAds: OAuthProvider = {
   revoke: (t) => youtube.revoke!(t),
 };
 
-const registry: Partial<Record<OAuthPlatform, OAuthProvider>> = { linkedin, youtube, google_ads: googleAds };
+// ---- Instagram (Instagram API with Instagram Login; Meta "Business Login for Instagram" docs) -----------
+// Authorize: www.instagram.com/oauth/authorize · code exchange: POST api.instagram.com/oauth/access_token
+// (short-lived, 1h) · long-lived: GET graph.instagram.com/access_token?grant_type=ig_exchange_token (60 days)
+// · refresh: GET graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token (token >= 24h old, unexpired).
+export const INSTAGRAM_SCOPES = ["instagram_business_basic", "instagram_business_content_publish", "instagram_business_manage_comments", "instagram_business_manage_insights"];
+export const INSTAGRAM_DEFAULT_VERSION = "v27.0";
+export const instagramGraphBase = () => nonProdOverride("INSTAGRAM_API_BASE_OVERRIDE") ?? "https://graph.instagram.com";
+const instagramOAuthBase = () => nonProdOverride("INSTAGRAM_OAUTH_BASE_OVERRIDE") ?? "https://api.instagram.com";
+export const instagramVersion = () => env().INSTAGRAM_GRAPH_VERSION || INSTAGRAM_DEFAULT_VERSION;
+
+type MetaError = { error?: { message?: string; type?: string; code?: number; error_subcode?: number } | string; error_type?: string; error_message?: string; code?: number };
+function metaErr(j: MetaError) {
+  if (typeof j.error === "object" && j.error) return { code: j.error.code, type: j.error.type, message: j.error.message ?? "" };
+  return { code: j.code, type: j.error_type, message: j.error_message ?? (typeof j.error === "string" ? j.error : "") };
+}
+
+async function instagramJson(url: string, init: RequestInit, what: string): Promise<Record<string, unknown>> {
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, signal: AbortSignal.timeout(20000) });
+  } catch (e) {
+    throw new AppError("OAUTH_EXCHANGE_FAILED", `Instagram ${what} failed (network: ${(e as Error).name})`, 502);
+  }
+  const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const e = metaErr(j as MetaError);
+    if (e.code === 190 || /OAuthException/.test(e.type ?? "") && res.status === 400 && /expired|invalid|session/i.test(e.message))
+      throw new AppError("REAUTH_REQUIRED", "Instagram rejected the stored authorization (expired or revoked). Reconnect Instagram.", 401);
+    throw new AppError("OAUTH_EXCHANGE_FAILED", `Instagram ${what} failed (${res.status}${e.message ? `: ${e.message.slice(0, 160)}` : ""})`, 502);
+  }
+  return j;
+}
+
+const instagram: OAuthProvider = {
+  id: "instagram", label: "Instagram", publishScope: "instagram_business_content_publish", usesPkce: false, refreshWindowSec: 7 * 86400,
+  configured: () => { const e = env(); return Boolean(e.INSTAGRAM_APP_ID && e.INSTAGRAM_APP_SECRET && e.INSTAGRAM_REDIRECT_URI); },
+  missingConfig: () => { const e = env(); return [!e.INSTAGRAM_APP_ID && "INSTAGRAM_APP_ID", !e.INSTAGRAM_APP_SECRET && "INSTAGRAM_APP_SECRET", !e.INSTAGRAM_REDIRECT_URI && "INSTAGRAM_REDIRECT_URI"].filter(Boolean) as string[]; },
+  redirectUri: () => env().INSTAGRAM_REDIRECT_URI,
+  authorizeUrl({ state }) {
+    const e = env();
+    const u = new URL("https://www.instagram.com/oauth/authorize");
+    u.search = new URLSearchParams({ client_id: e.INSTAGRAM_APP_ID, redirect_uri: e.INSTAGRAM_REDIRECT_URI, response_type: "code", scope: INSTAGRAM_SCOPES.join(","), state }).toString();
+    return u.toString();
+  },
+  async identify(code) {
+    const e = env();
+    // Instagram appends "#_" to the code in the redirect; strip it as the docs instruct.
+    const form = new URLSearchParams({ client_id: e.INSTAGRAM_APP_ID, client_secret: e.INSTAGRAM_APP_SECRET, grant_type: "authorization_code", redirect_uri: e.INSTAGRAM_REDIRECT_URI, code: code.replace(/#_$/, "") });
+    const short = await instagramJson(`${instagramOAuthBase()}/oauth/access_token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: form }, "code exchange");
+    const first = (Array.isArray(short.data) ? short.data[0] : short) as { access_token?: string; user_id?: string | number; permissions?: string | string[] } | undefined;
+    if (!first?.access_token) throw new AppError("OAUTH_EXCHANGE_FAILED", "Instagram returned no access token", 502);
+    const perms = Array.isArray(first.permissions) ? first.permissions : String(first.permissions ?? "").split(/[ ,]+/).filter(Boolean);
+    const long = await instagramJson(`${instagramGraphBase()}/access_token?${new URLSearchParams({ grant_type: "ig_exchange_token", client_secret: e.INSTAGRAM_APP_SECRET, access_token: first.access_token })}`, {}, "long-lived token exchange");
+    const token = String(long.access_token ?? "");
+    if (!token) throw new AppError("OAUTH_EXCHANGE_FAILED", "Instagram returned no long-lived token", 502);
+    const me = await instagramJson(`${instagramGraphBase()}/${instagramVersion()}/me?${new URLSearchParams({ fields: "user_id,username,profile_picture_url", access_token: token })}`, {}, "account lookup");
+    const igId = String(me.user_id ?? me.id ?? "");
+    if (!/^\d{5,25}$/.test(igId)) throw new AppError("INSTAGRAM_BAD_ACCOUNT", "Instagram returned an unexpected account ID", 502);
+    const username = typeof me.username === "string" ? me.username : undefined;
+    const expiresIn = Number(long.expires_in) || 5184000;
+    return { sub: igId, name: username ? `@${username}` : `Instagram ${igId}`, handle: username, picture: typeof me.profile_picture_url === "string" ? me.profile_picture_url : undefined,
+      authorUrn: `instagram:user:${igId}`, scopes: perms,
+      // The long-lived token refreshes itself: store it as the refresh credential too.
+      tokens: { accessToken: token, expiresIn, refreshToken: token, scope: perms.join(",") } };
+  },
+  async refresh(token) {
+    const j = await instagramJson(`${instagramGraphBase()}/refresh_access_token?${new URLSearchParams({ grant_type: "ig_refresh_token", access_token: token })}`, {}, "token refresh");
+    const t = String(j.access_token ?? "");
+    if (!t) throw new AppError("OAUTH_EXCHANGE_FAILED", "Instagram returned no refreshed token", 502);
+    return { accessToken: t, expiresIn: Number(j.expires_in) || 5184000, refreshToken: t };
+  },
+};
+
+const registry: Partial<Record<OAuthPlatform, OAuthProvider>> = { linkedin, youtube, instagram, google_ads: googleAds };
 
 /** Test hook. */
 export function setOAuthProvider(p: OAuthProvider) {

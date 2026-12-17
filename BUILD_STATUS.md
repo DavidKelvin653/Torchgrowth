@@ -1,16 +1,16 @@
 # Build status
 
-Last updated: 17 Dec 2026 (session 4: pre-LinkedIn launch readiness). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
+Last updated: 17 Dec 2026 (session 5: MVP 2, multi-platform + tracking bots). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
 Implemented: see "Implemented" below
-Verification (session 4, current code): lint PASS · typecheck PASS · unit+integration 143/143 PASS (18 files) · next build PASS · Playwright E2E 11/11 PASS · production PWA check PASS · pnpm audit --prod: no known vulnerabilities
-Live provider evidence: NOT RUN. Still no LinkedIn credentials in this environment; no real post has been made. Live publishing remains UNVERIFIED
+Verification (session 5, current code): lint PASS · typecheck PASS · unit+integration 188/188 PASS (23 files) · next build PASS · Playwright E2E 12/12 PASS (320/390/768/1440 px overflow checks include every new page)
+Live provider evidence: NOT RUN for any platform. No LinkedIn, YouTube, Instagram or Google Ads credentials exist in this environment; no real post has been made. YouTube and Instagram are tested only against SIMULATED APIs built from the official docs. Live publishing remains UNVERIFIED
 UI evidence: actual local screenshots with MOCK data in docs/screenshots/ (mock-*.png), 390px and 1440px
 Dependencies reused: see THIRD_PARTY.md (Next.js 16.5.1, Graphile Worker 0.18.1, Sharp 0.35.6, FFmpeg, Zod 4, Luxon, jose, Argon2, opentype.js + Inter OFL, Tailwind 4, Playwright, Vitest)
 Known limitations: see below
-External blockers: LinkedIn developer app + credentials; owner-authorized always-on host/DNS; approval for first public test post; verified product facts/links/covers
+External blockers: LinkedIn developer app + credentials; Google Cloud project (YouTube OAuth verification + compliance audit); Meta app + App Review (Instagram); Google Ads developer token; owner-authorized always-on host/DNS; approval for first public test post; verified product facts/links/covers
 Next highest-priority task: first live text post (L01–L02) once credentials exist, then image, then video
 Git: branch `main` pushed to https://github.com/DavidKelvin653/Torchgrowth (remote was empty; normal push, no force). Tag `v0.1.0-mvp` (→ 5944864) exists locally but the tag push was refused with HTTP 403 by the session's GitHub access; create it on GitHub (see final report)
 ```
@@ -31,6 +31,18 @@ Git: branch `main` pushed to https://github.com/DavidKelvin653/Torchgrowth (remo
 | Worker SIGTERM (`node --import tsx src/worker/main.ts`) | Logs "worker shutting down", exits 0 |
 | `scripts/backup.sh` → `scripts/restore.sh` into isolated DB (T22) | 2 posts / 1 campaign / 7 occurrences / 3 assets restored; asset files 3/3; publishing forced STOPPED; non-empty target refused; wrong passphrase rejected |
 | `docker compose up` | **NOT RUN**: no Docker daemon in the build environment |
+
+## Session 5 (17 Dec 2026): MVP 2
+All new code reuses the existing architecture (Next.js, PostgreSQL, Graphile Worker); no new servers and no new runtime dependencies. Migrations `003`–`005`.
+- **Shared platform architecture**: one OAuth framework (`src/providers/oauth.ts`) for LinkedIn, YouTube, Instagram and Google Ads (PKCE where supported, encrypted verifier, token refresh with per-provider early-refresh window, revoke); platform-specific options validated with strict schemas and locked on approval (immutability trigger); per-connection API quota ledger; signed, 1-hour public media URLs (with on-the-fly JPEG conversion for Instagram).
+- **YouTube** (`docs/youtube-setup.md`): Shorts and long-form via resumable upload (lost final response resolved through the session, no duplicates), thumbnails, read-back of effective privacy, statistics + Analytics metrics, YouTube Studio page with vertical-video and thumbnail generation. Endpoints from Google's discovery documents.
+- **Instagram** (`docs/instagram-setup.md`): Instagram Login OAuth (short → 60-day token, automatic refresh), images, Reels and carousels via containers → status polling → `media_publish` → read-back; publishing-limit check; a lost publish response is resolved through the container status (never a blind retry); insights and comments; Instagram Studio page. Built from Meta's docs (Publish Content, IG User Media, Content Publishing Limit, IG Media Insights, Business Login), fetched 17 Dec 2026.
+- **Ten tracking bots** (`docs/mvp2-growth.md`): Performance, Trends, Competitor, Conversion, Advertising, GitHub, Opportunity, Feedback, Strategy, Guardian. Configurable schedule, daily limits, state, run logs, back-off, enable/disable; all off by default.
+- **Growth intelligence & optimization**: per-platform/format performance, best windows, YouTube audience analysis, prepared A/B variations (drafts awaiting approval; never auto-published).
+- **Conversions**: tracked short links `/r/{code}` (no IPs stored), manual or HMAC-signed webhook conversions, CPA/ROAS.
+- **Boost Centre**: Google Ads read-only reporting (`searchStream` only; never `mutate`), budget plans, ROAS, promotion previews. Meta ads: not implemented (needs `ads_read` + App Review); shown as *Not available yet*.
+- **Dashboards**: Growth Intelligence, Tracking Bots, Instagram Studio, YouTube Studio, Competitor Intelligence, Opportunity Centre, Conversion Analytics, Boost Centre, Daily Growth Reports. Every platform shows connected / needs connection / not configured / permission restricted / unavailable honestly.
+- Bugs found by tests and fixed: quota SQL parameter typing; YouTube 308 handling under `redirect:"error"`; Guardian ambiguous column; bot run before rows existed; card overflow at 320 px; analytics re-auth message named LinkedIn for every platform.
 
 ## Session 4 (17 Dec 2026): pre-LinkedIn launch readiness
 - **Go Live Checklist** (`/launch`): live status of every step before the first real post. Covers app credentials (set/missing only, never values), the exact redirect URL with a copy button, API-version sanity, HTTPS, connect + confirm, live token test, product facts/link, worker + emergency stop, a Metricool duplicate reminder, `ALLOW_LIVE_PUBLISH`, and a first-post sequence (text → image → video → carousel).
@@ -104,7 +116,11 @@ L01–L10: **NOT RUN**. All require the LinkedIn app, owner approval and (L06/L0
 2. **LinkedIn analytics access**: automatic metrics need the app to be granted `r_member_postAnalytics` (LinkedIn "Member Post Analytics"). Add it to `LINKEDIN_SCOPES` once granted. Until then, owner-entered figures drive analytics and optimization.
 3. **Always-on HTTPS server + domain** (owner-paid, owner-chosen) for 24/7 operation and the Android install.
 4. **Git tag `v0.1.0-mvp`** must be created on GitHub by the owner (this session's GitHub access refuses tag pushes).
-5. Additional platforms each need the owner to create/approve that platform's developer app (listed in the platform registry).
+5. **YouTube**: Google Cloud project, OAuth client, OAuth consent verification, and the YouTube API compliance audit (until passed, API uploads are forced private). `docs/youtube-setup.md`.
+6. **Instagram**: professional account, Meta app (Instagram API with Instagram Login), App Review for the four `instagram_business_*` permissions, public HTTPS `APP_BASE_URL`. `docs/instagram-setup.md`.
+7. **Google Ads reporting**: developer token (Basic access for production accounts). **Meta ads reporting**: not built; needs `ads_read`, App Review and business verification.
+8. `CONVERSION_WEBHOOK_SECRET` if a store/checkout will post conversions.
+9. Remaining platforms (X, TikTok, Threads, Facebook Pages, LinkedIn Pages) each need the owner's developer app/approval (platform registry).
 
 ## Known limitations
 - LinkedIn request/response shapes are unverified against live LinkedIn (docs host unreachable from build env). See `docs/linkedin-integration.md`.
@@ -115,3 +131,6 @@ L01–L10: **NOT RUN**. All require the LinkedIn app, owner approval and (L06/L0
 - The optimizer chooses content angles only; posting days/times are never changed automatically (they are part of the authorized policy). It needs real signals; with little data it mostly explores.
 - Campaign posts can't be individually rescheduled (cancel and create a one-off post instead).
 - CSP allows inline scripts.
+- YouTube and Instagram request/response shapes come from official docs and are tested only against simulated APIs; YouTube quota unit costs are conservative defaults, not taken from the discovery documents.
+- Instagram: no Stories, collaborators, user/location tags or resumable uploads; images rely on Meta fetching from the public app URL. Instagram metrics can lag up to 48 hours.
+- Competitor intelligence is YouTube-only (public channel data); no scraping anywhere.

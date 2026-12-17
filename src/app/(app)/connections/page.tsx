@@ -86,9 +86,10 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
           </Card>
           <Card>
             <CardTitle title="Connect other platforms" subtitle="Official OAuth with your own developer apps. Each account must be confirmed before use." />
-            <PlatformConnect platforms={(["youtube", "google_ads"] as const).map((id) => { const p = oauthProvider(id); return { id, label: p.label, configured: p.configured(), missing: p.missingConfig(),
-              note: id === "youtube" ? "Uploads Shorts/videos and reads statistics, comments and audience analytics for your channel." : "Read-only: spend, clicks and conversions for campaigns you link in the Boost Centre." }; })} />
-            <p className="mt-3 text-xs text-muted">Instagram: not available yet. The integration is being verified against Meta&apos;s documentation.</p>
+            <PlatformConnect platforms={(["youtube", "instagram", "google_ads"] as const).map((id) => { const p = oauthProvider(id); return { id, label: p.label, configured: p.configured(), missing: p.missingConfig(),
+              note: id === "youtube" ? "Uploads Shorts/videos and reads statistics, comments and audience analytics for your channel."
+                : id === "instagram" ? "Professional (Business or Creator) accounts only. Publishes images, Reels and carousels; reads insights and comments."
+                : "Read-only: spend, clicks and conversions for campaigns you link in the Boost Centre." }; })} />
           </Card>
           <Card>
             <CardTitle icon={<ShieldCheck size={20} />} title="What is requested" />

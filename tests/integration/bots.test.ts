@@ -142,7 +142,7 @@ describe("individual bots", () => {
     }, "YOUTUBE_API_BASE_OVERRIDE");
     await listBots(ws);
     const r = await runBot(ws, "feedback", { manual: true });
-    expect(r.summary).toMatch(/2 comments.*1 positive.*1 unanswered/);
+    expect(r.summary).toMatch(/2 comments.*\(YouTube\).*1 positive.*1 questions/);
     expect((await listFindings(ws, { bot: "feedback" }))[0]!.title).toBe('Unanswered question: "How do I price my services?"');
     expect(methods.every((m) => m === "GET")).toBe(true);
   });

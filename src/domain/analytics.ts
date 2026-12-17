@@ -62,7 +62,7 @@ export async function collectMetrics(deps: { now?: Date; provider?: (name: strin
       collected++;
     } catch (e) {
       if (e instanceof ProviderError && e.kind === "auth") {
-        await markReauth(p.connection_id, "LinkedIn rejected the token while reading analytics");
+        await markReauth(p.connection_id, `${p.provider === "linkedin" ? "LinkedIn" : p.provider === "youtube" ? "YouTube" : p.provider === "instagram" ? "Instagram" : p.provider} rejected the token while reading analytics`);
         blocked.add(p.connection_id);
       } else if (e instanceof ProviderError && e.kind === "permission") {
         await q(`UPDATE social_connections SET last_check_detail='Analytics permission not available for this app (403)' WHERE id=$1`, [p.connection_id]);

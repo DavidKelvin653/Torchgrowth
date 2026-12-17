@@ -41,3 +41,9 @@ If the worker was down, overdue posts older than `SCHEDULE_GRACE_MINUTES` (defau
 
 ## Metricool cutover (owner-directed only)
 Torch Growth never touches Metricool. Before enabling a Torch campaign for an account, pause the matching Metricool schedule yourself so the same content is not posted twice. Run in parallel only on different days or content.
+
+## Tracking bots (MVP 2)
+- Enable, pause or run bots in *Tracking Bots*. Each run is logged (`bot_runs`); three consecutive failures raise an in-app alert, and the bot backs off up to 6 hours.
+- `SELECT bot, last_status, last_summary, consecutive_failures, backoff_until FROM bots WHERE workspace_id='…';` shows health.
+- API quota use per connection: `SELECT * FROM api_quota_usage ORDER BY day DESC;` (YouTube resets at midnight Pacific Time).
+- Instagram tokens refresh automatically within 7 days of expiry; YouTube/Google tokens hourly. A failed refresh after expiry marks the account *Reconnect required*.

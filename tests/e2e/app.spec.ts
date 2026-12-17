@@ -307,7 +307,9 @@ test("MVP 2: tracking bots, tracked link redirect + conversion, daily report, ho
   await expect(page.getByText("Not configured")).toBeVisible();
   await expect(page.getByText(/Server is missing YOUTUBE_CLIENT_ID/)).toBeVisible();
   await page.goto("/instagram");
-  await expect(page.getByText("Not available yet")).toBeVisible();
+  await expect(page.getByText("Not configured")).toBeVisible();
+  await expect(page.getByText(/Server is missing INSTAGRAM_APP_ID/)).toBeVisible();
+  await expect(page.getByText(/Publishing is blocked here: Instagram downloads media/)).toBeVisible();
   await page.goto("/competitors");
   await expect(page.getByText("LinkedIn's API exposes no competitor data for personal profiles, and scraping is not allowed.")).toBeVisible();
 });
