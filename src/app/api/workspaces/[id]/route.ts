@@ -23,6 +23,11 @@ const Patch = z.object({
     approvedTips: z.array(z.string().max(300)).max(50).optional(),
     accentColor: hex.optional(),
     spelling: z.enum(["en-GB", "en-US"]).optional(),
+    secondaryColor: hex.optional(),
+    fontStyle: z.enum(["modern", "classic", "playful", "technical"]).optional(),
+    logoAssetId: z.string().uuid().optional(),
+    visualDos: z.array(z.string().max(120)).max(15).optional(),
+    visualDonts: z.array(z.string().max(120)).max(15).optional(),
   }).optional(),
 });
 

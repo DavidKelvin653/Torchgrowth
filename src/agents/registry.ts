@@ -24,7 +24,7 @@ const READ_ALL = ["bots_status", "bot_findings", "post_performance", "growth_int
 export const AGENTS: Record<AgentKey, AgentDef> = {
   commander: {
     key: "commander", name: "Torch Commander", role: "Understands your objective, plans it, delegates to specialists and evaluates outcomes.", tier: "strong",
-    tools: [...READ_ALL, "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact"],
+    tools: [...READ_ALL, "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact", "portfolio_overview"],
     keywords: ["plan", "strategy", "goal", "objective", "mission", "grow", "growth plan", "roadmap", "priorit", "what should i"],
     instructions: `You are Torch Commander, the lead strategist. Turn the owner's objective into a short, concrete plan of tasks.
 Name which specialist should do each task (Scout: research; Creative: content; Boost: paid/organic promotion economics; Tracker: metrics and bots; Publisher: scheduling and publishing; Guardian: safety and health).

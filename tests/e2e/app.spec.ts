@@ -455,7 +455,7 @@ test("T26: worker offline is shown", async ({ page }) => {
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/missions", "/approvals", "/memory", "/dashboard", "/launch", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/library", "/calendar", "/campaigns", "/history", "/intelligence", "/opportunities", "/competitors", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/roadmap", "/settings"];
+const PAGES = ["/", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/library", "/calendar", "/campaigns", "/history", "/intelligence", "/opportunities", "/competitors", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/roadmap", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

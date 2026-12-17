@@ -9,6 +9,7 @@ import { AGENTS, AGENT_KEYS, routeMessage, type AgentKey, type Route } from "./r
 import type { ToolEvent } from "./run";
 import { buildAgentContext, maybeQueueCompression } from "./context";
 import { pickTeam } from "./collab";
+import { brandContext } from "@/domain/brands";
 
 /** Torch Arena conversations: persistent, resumable, workspace-scoped. */
 export const HISTORY_MESSAGES = 12;
@@ -74,7 +75,8 @@ export async function workspaceContext(workspaceId: string) {
     `Business: ${ws?.name ?? "unknown"} (timezone ${ws?.timezone ?? "UTC"}). Today: ${new Date().toISOString().slice(0, 10)}.`,
     `Connected accounts: ${conns.length ? conns.map((c) => `${c.provider}${c.display_name ? ` (${c.display_name})` : ""}${c.status !== "ACTIVE" ? ` [${c.status}]` : ""}`).join(", ") : "none"}.`,
     `Products: ${products.length ? products.map((p) => `${p.name} (${p.kind})`).join(", ") : "none recorded"}.`,
-  ].join("\n");
+    await brandContext(workspaceId),
+  ].filter(Boolean).join("\n");
 }
 
 async function loadAttachments(workspaceId: string, ids: string[]) {

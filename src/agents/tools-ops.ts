@@ -220,3 +220,15 @@ def({
     return ok(r, r.duplicate ? "Already in memory" : "Saved to memory");
   },
 });
+
+// ---- Multi-brand (MVP 4 Phase D) ----------------------------------------------------------------
+def({
+  id: "portfolio_overview", title: "Brand portfolio overview", permission: "read", input: Empty,
+  description: "Aggregated 30-day results for every brand (workspace) the owner manages: published posts, engagement, clicks, conversions, revenue, AI cost, active missions. Read-only; other brands' content and credentials are never exposed.",
+  async run(ctx) {
+    if (!ctx.userId) return fail("NOT_AVAILABLE", "Portfolio overview needs the owner's session");
+    const { portfolio } = await import("@/domain/brands");
+    const p = await portfolio(ctx.userId);
+    return ok(p, `${p.brands.length} brand(s)`);
+  },
+});

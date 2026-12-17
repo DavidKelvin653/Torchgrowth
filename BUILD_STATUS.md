@@ -1,11 +1,11 @@
 # Build status
 
-Last updated: 17 Dec 2026 (session 8: MVP 4 Phases A–C, Facebook Pages + TikTok, Intelligence Gateway, strict AI budget enforcement; details in DEVELOPMENT_HANDOFF.md). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
+Last updated: 17 Dec 2026 (session 8: MVP 4 Phases A–D, Facebook Pages + TikTok, Intelligence Gateway, strict AI budget enforcement, multi-brand; details in DEVELOPMENT_HANDOFF.md). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
 Implemented: see "Implemented" below
-Verification (session 6, current code): lint PASS · typecheck PASS · unit+integration 273/273 PASS (31 files) · next build PASS · Playwright E2E 14/14 PASS. Facebook and TikTok tested against simulated APIs only. Agents, collaboration, memory and missions tested with SIMULATED models only (AI SDK mocks; a fake OpenAI-compatible server in E2E, with a mission executed by the real worker); no real AI provider called (320/390/768/1440 px overflow checks include every new page)
+Verification (session 6, current code): lint PASS · typecheck PASS · unit+integration 277/277 PASS (32 files) · next build PASS · Playwright E2E 14/14 PASS. Facebook and TikTok tested against simulated APIs only. Agents, collaboration, memory and missions tested with SIMULATED models only (AI SDK mocks; a fake OpenAI-compatible server in E2E, with a mission executed by the real worker); no real AI provider called (320/390/768/1440 px overflow checks include every new page)
 Live provider evidence: NOT RUN for any platform. No LinkedIn, YouTube, Instagram or Google Ads credentials exist in this environment; no real post has been made. YouTube and Instagram are tested only against SIMULATED APIs built from the official docs. Live publishing remains UNVERIFIED
 UI evidence: actual local screenshots with MOCK data in docs/screenshots/ (mock-*.png), 390px and 1440px
 Dependencies reused: see THIRD_PARTY.md (Next.js 16.5.1, Graphile Worker 0.18.1, Sharp 0.35.6, FFmpeg, Zod 4, Luxon, jose, Argon2, opentype.js + Inter OFL, Tailwind 4, Playwright, Vitest)

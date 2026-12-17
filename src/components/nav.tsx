@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, BrainCircuit, Clapperboard, Globe, Cpu, Flag, Flame, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Flag, Flame, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -16,6 +16,8 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
     { href: "/approvals", label: "Approval Centre", short: "Approvals", icon: ShieldCheck },
     { href: "/memory", label: "Business Memory", short: "Memory", icon: BrainCircuit },
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/portfolio", label: "Brand Portfolio", short: "Portfolio", icon: Layers },
+    { href: "/brand", label: "Brand", icon: Palette },
   ] },
   { title: "Publish", items: [
     { href: "/launch", label: "Go Live Checklist", short: "Go live", icon: Rocket },
