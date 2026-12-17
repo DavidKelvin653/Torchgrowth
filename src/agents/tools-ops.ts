@@ -1,0 +1,199 @@
+import { z } from "zod";
+import { DateTime } from "luxon";
+import { q, q1, tx } from "@/lib/db";
+import { AppError } from "@/lib/errors";
+import { createPost, schedulePost } from "@/domain/posts";
+import { generateDraft, loadBrand, loadProductFacts, renderTemplate } from "@/domain/content";
+import { requestTemplateVideo } from "@/domain/assets";
+import { createTrackedLink } from "@/domain/conversions";
+import { syncGoogleAds } from "@/domain/ads-sync";
+import { pauseCampaign } from "@/domain/campaigns";
+import { youtubeAudience } from "@/domain/intelligence";
+import { ANGLES } from "@/content/types";
+import { TEMPLATES } from "@/media/graphics";
+import { resolveRevision, PostInput } from "@/domain/post-input";
+import { registerTool, type AgentTool, type ToolCtx, type ToolResult } from "./tools";
+
+/**
+ * Phase C operational tools. They perform real work through the existing domain functions and the same
+ * validation as the UI. Content tools create DRAFTS only: the owner approves every post on its page.
+ * Scheduling needs an owner-approved post AND an approval of the scheduling request.
+ */
+const ok = (data: unknown, summary: string): ToolResult => ({ ok: true, data, summary });
+const fail = (code: string, message: string): ToolResult => ({ ok: false, code, message });
+const def = <I>(t: AgentTool<I>) => registerTool(t as unknown as AgentTool<unknown>);
+const Empty = z.object({}).strict();
+const uuid = z.string().uuid();
+const actor = (ctx: ToolCtx) => `agent:${ctx.agent}`;
+
+/** Converts domain errors into honest tool failures (e.g. missing connection, invalid content). */
+async function guarded(fn: () => Promise<ToolResult>): Promise<ToolResult> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof AppError) return fail(e.code, e.message);
+    if (e instanceof z.ZodError) return fail("INVALID_INPUT", e.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+    throw e;
+  }
+}
+
+def({
+  id: "list_products", title: "Products", permission: "read", input: Empty,
+  description: "Products with their approved description and facts, and whether the purchase link is confirmed. Use only these facts in content.",
+  async run(ctx) {
+    const rows = await q<{ id: string; name: string; kind: string; approved_description: string; approved_facts: string[]; purchase_url: string | null; url_confirmed: boolean }>(
+      `SELECT id, name, kind, approved_description, approved_facts, purchase_url, url_confirmed_at IS NOT NULL url_confirmed FROM products WHERE workspace_id=$1 AND status='ACTIVE' ORDER BY name LIMIT 30`, [ctx.workspaceId]);
+    return ok(rows, rows.length ? `${rows.length} product(s)` : "No products recorded yet (add them in Products & Media)");
+  },
+});
+
+def({
+  id: "list_accounts", title: "Connected accounts", permission: "read", input: Empty,
+  description: "Connected publishing accounts (id, platform, name, status, owner-confirmed). Drafts need an ACTIVE, confirmed account id.",
+  async run(ctx) {
+    const rows = await q<{ id: string; provider: string; display_name: string | null; status: string; confirmed: boolean }>(
+      `SELECT id, provider, display_name, status, confirmed_at IS NOT NULL confirmed FROM social_connections WHERE workspace_id=$1 AND status <> 'DISCONNECTED' AND provider NOT IN ('google_ads','meta_ads') ORDER BY provider`, [ctx.workspaceId]);
+    return ok(rows, rows.length ? `${rows.length} account(s)` : "No publishing accounts connected");
+  },
+});
+
+def({
+  id: "list_media", title: "Media library", permission: "read",
+  input: z.object({ kind: z.enum(["image", "video", "any"]).default("any") }).strict(),
+  description: "Recent ready-to-use media (id, kind, size, duration). Use these ids when attaching media to drafts.",
+  async run(ctx, i) {
+    const kinds = i.kind === "image" ? ["image", "rendered_image"] : i.kind === "video" ? ["video", "rendered_video"] : ["image", "rendered_image", "video", "rendered_video"];
+    const rows = await q(`SELECT id, kind, original_name, width, height, duration_ms, created_at FROM assets WHERE workspace_id=$1 AND kind = ANY($2) AND validation_status='VALID' AND rights_confirmed AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 25`, [ctx.workspaceId, kinds]);
+    return ok(rows, `${rows.length} media item(s)`);
+  },
+});
+
+def({
+  id: "list_posts", title: "Posts", permission: "read",
+  input: z.object({ status: z.string().max(30).optional(), limit: z.number().int().min(1).max(30).default(15) }).strict(),
+  description: "Recent posts with status, platform, schedule and caption start. Statuses include DRAFT, APPROVED, SCHEDULED, PROVIDER_ACCEPTED, FAILED.",
+  async run(ctx, i) {
+    const rows = await q(`SELECT p.id, p.status, p.status_reason, p.scheduled_at, c.provider, c.display_name account, left(r.caption, 140) caption, (p.approved_revision_id = p.latest_revision_id) approved, pb.permalink
+        FROM posts p JOIN post_revisions r ON r.id=p.latest_revision_id JOIN social_connections c ON c.id=p.connection_id LEFT JOIN publications pb ON pb.post_id=p.id
+       WHERE p.workspace_id=$1 AND ($2::text IS NULL OR p.status=$2) ORDER BY p.created_at DESC LIMIT $3`, [ctx.workspaceId, i.status ?? null, i.limit]);
+    return ok(rows, `${rows.length} post(s)`);
+  },
+});
+
+def({
+  id: "render_graphic", title: "Render a marketing graphic", permission: "draft",
+  input: z.object({
+    templateId: z.enum(TEMPLATES), headline: z.string().trim().min(1).max(160), subheadline: z.string().max(300).optional(),
+    benefits: z.array(z.string().max(120)).max(3).optional(), cta: z.string().max(40).optional(), productId: uuid.optional(),
+    size: z.enum(["square", "landscape", "portrait", "vertical", "youtube"]).default("square"),
+  }).strict(),
+  description: "Renders a brand graphic with Torch's templates (Sharp, on this server, no cost) and stores it in the media library. Sizes: square 1080², portrait 4:5 (Instagram), vertical 9:16, landscape (LinkedIn), youtube 1280×720 thumbnail.",
+  run: (ctx, i) => guarded(async () => {
+    const brand = await loadBrand(ctx.workspaceId);
+    const product = i.productId ? await loadProductFacts(ctx.workspaceId, i.productId) : null;
+    const r = await renderTemplate(ctx.workspaceId, { templateId: i.templateId, brandName: brand.brandName, accentColor: brand.accentColor, headline: i.headline, subheadline: i.subheadline, benefits: i.benefits, cta: i.cta,
+      footerUrl: product?.urlConfirmed ? product.purchaseUrl ?? undefined : undefined, coverPath: product?.coverPath ?? null, size: i.size });
+    return ok({ assetId: r.assetId, warnings: r.warnings, previewUrl: `/api/assets/${r.assetId}/file` }, `Rendered a ${i.size} graphic (asset ${r.assetId})`);
+  }),
+});
+
+def({
+  id: "render_video", title: "Render a template video", permission: "draft",
+  input: z.object({ headline: z.string().trim().min(1).max(160), subheadline: z.string().max(300).optional(), benefits: z.array(z.string().max(120)).max(3).optional(), cta: z.string().max(40).optional(),
+    productId: uuid.nullable().default(null), aspect: z.enum(["square", "vertical"]).default("vertical") }).strict(),
+  description: "Queues a 15-second branded template video (FFmpeg on the worker, no cost). Vertical suits Reels/Shorts. Returns an asset id that becomes ready in about a minute.",
+  run: (ctx, i) => guarded(async () => {
+    if (i.productId && !(await q1(`SELECT 1 FROM products WHERE workspace_id=$1 AND id=$2 AND status='ACTIVE'`, [ctx.workspaceId, i.productId]))) return fail("NOT_FOUND", "Product not found");
+    const a = await requestTemplateVideo(ctx.workspaceId, ctx.userId ?? "", { ...i, motion: true }, actor(ctx));
+    return ok({ assetId: a.id, status: a.validation_status }, `Video render queued (asset ${a.id}); it will be ready in the media library shortly`);
+  }),
+});
+
+def({
+  id: "generate_post_draft", title: "Generate a post draft from product facts", permission: "draft",
+  input: z.object({ productId: uuid, connectionId: uuid, angle: z.enum(ANGLES).optional(), withGraphic: z.boolean().default(true) }).strict(),
+  description: "Uses Torch's fact-checked content generator (approved product facts only) to create a post DRAFT with an optional graphic for one connected account. The owner must approve it before anything is published.",
+  run: (ctx, i) => guarded(async () => {
+    const d = await generateDraft(ctx.workspaceId, i.productId, { angle: i.angle, withGraphic: i.withGraphic, avoidSimilar: true });
+    const revision = await resolveRevision(ctx.workspaceId, PostInput.parse({ connectionId: i.connectionId, productId: i.productId, caption: d.caption, hashtags: d.hashtags, mediaAssetId: d.mediaAssetId, source: d.source, angle: d.angle, templateId: d.generator.templateId as string, altText: d.generator.altText as string }));
+    const { post } = await tx((c) => createPost(c, { workspaceId: ctx.workspaceId, connectionId: i.connectionId, productId: i.productId, userId: null, actor: actor(ctx), revision: { ...revision, generator: { ...revision.generator, agent: ctx.agent } } }));
+    return ok({ postId: post.id, caption: d.caption, mediaAssetId: d.mediaAssetId, url: `/posts/${post.id}` }, `Draft created (post ${post.id}); waiting for your approval`);
+  }),
+});
+
+def({
+  id: "create_post_draft", title: "Create a post draft", permission: "draft",
+  input: z.object({ connectionId: uuid, caption: z.string().trim().min(1).max(3000), hashtags: z.array(z.string().max(40)).max(10).default([]), productId: uuid.nullable().default(null),
+    mediaAssetId: uuid.nullable().default(null), includeProductUrl: z.boolean().default(true), platformOptions: z.record(z.string(), z.unknown()).default({}) }).strict(),
+  description: "Creates a post DRAFT with text written by the agent for one connected account, validated exactly like drafts made in the app (content rules, platform options: YouTube needs title/privacyStatus/madeForKids/format; Instagram needs mediaType IMAGE|REELS|CAROUSEL). Never publishes.",
+  run: (ctx, i) => guarded(async () => {
+    const revision = await resolveRevision(ctx.workspaceId, PostInput.parse({ ...i, source: "ai" }));
+    const { post } = await tx((c) => createPost(c, { workspaceId: ctx.workspaceId, connectionId: i.connectionId, productId: i.productId, userId: null, actor: actor(ctx), revision: { ...revision, generator: { ...revision.generator, agent: ctx.agent } } }));
+    return ok({ postId: post.id, url: `/posts/${post.id}` }, `Draft created (post ${post.id}); waiting for your approval`);
+  }),
+});
+
+def({
+  id: "schedule_post", title: "Schedule an approved post", permission: "publish", sensitive: true,
+  input: z.object({ postId: uuid, at: z.string().datetime({ offset: true }) }).strict(),
+  description: "Schedules a post that the OWNER has already approved, at an ISO time (with offset). Creates an approval request; the post is scheduled only when the owner approves. Live sending still requires the app's live-publishing switch.",
+  run: (ctx, i) => guarded(async () => {
+    const at = new Date(i.at);
+    if (Number.isNaN(at.getTime()) || at.getTime() < Date.now() - 60_000) return fail("INVALID_TIME", "Choose a time in the future");
+    const p = await q1<{ approved: boolean; status: string }>(`SELECT (approved_revision_id IS NOT NULL AND approved_revision_id = latest_revision_id) approved, status FROM posts WHERE workspace_id=$1 AND id=$2`, [ctx.workspaceId, i.postId]);
+    if (!p) return fail("NOT_FOUND", "Post not found");
+    if (!p.approved) return fail("NOT_APPROVED", "The owner must approve this post on its page before it can be scheduled");
+    await tx((c) => schedulePost(c, ctx.workspaceId, i.postId, at, `${actor(ctx)}+owner-approved`));
+    return ok({ postId: i.postId, scheduledAt: at.toISOString() }, `Scheduled for ${DateTime.fromJSDate(at).setZone(ctx.tz).toFormat("ccc d LLL HH:mm")} (${ctx.tz})`);
+  }),
+});
+
+def({
+  id: "create_tracked_link", title: "Create a tracked link", permission: "draft",
+  input: z.object({ destinationUrl: z.string().url().max(2000), label: z.string().max(80).optional(), productId: uuid.nullable().default(null) }).strict(),
+  description: "Creates a first-party short link (/r/CODE) that counts clicks without storing IP addresses, so conversions can be attributed.",
+  run: (ctx, i) => guarded(async () => {
+    const l = await createTrackedLink(ctx.workspaceId, ctx.userId ?? "", { destinationUrl: i.destinationUrl, label: i.label, productId: i.productId }, actor(ctx));
+    return ok(l, `Tracked link created`);
+  }),
+});
+
+def({
+  id: "google_ads_sync", title: "Sync Google Ads results (read-only)", permission: "read", input: Empty,
+  description: "Reads spend, clicks, conversions and value for Google Ads campaigns the owner linked in the Boost Centre. Read-only: never creates or changes campaigns.",
+  run: (ctx) => guarded(async () => {
+    const r = await syncGoogleAds(ctx.workspaceId, ctx.tz);
+    if ("skipped" in r && r.skipped) return fail("NEEDS_CONNECTION", r.skipped as string);
+    return ok(r, r.plans ? `Synced ${r.rows} row(s) for ${r.plans} plan(s)` : "No budget plans are linked to a Google Ads campaign");
+  }),
+});
+
+def({
+  id: "audience_insights", title: "Audience and competitor insights", permission: "read", input: Empty,
+  description: "YouTube audience analytics (age, gender, countries, traffic sources when available) and the latest public snapshots of competitor channels the owner added.",
+  run: (ctx) => guarded(async () => {
+    const audience = await youtubeAudience(ctx.workspaceId).catch((e: Error) => ({ unavailable: e.message }));
+    const competitors = await q(`SELECT c.label, c.platform, s.subscribers, s.videos, s.views, s.captured_at FROM competitors c LEFT JOIN LATERAL (SELECT * FROM competitor_snapshots WHERE competitor_id=c.id ORDER BY captured_at DESC LIMIT 1) s ON true WHERE c.workspace_id=$1`, [ctx.workspaceId]);
+    return ok({ audience, competitors }, `${competitors.length} competitor(s) tracked`);
+  }),
+});
+
+def({
+  id: "list_campaigns", title: "Campaigns", permission: "read", input: Empty,
+  description: "Recurring campaigns with status, goal and authorization state.",
+  async run(ctx) {
+    const rows = await q(`SELECT id, name, goal, status, updated_at FROM campaigns WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 20`, [ctx.workspaceId]);
+    return ok(rows, `${rows.length} campaign(s)`);
+  },
+});
+
+def({
+  id: "pause_campaign", title: "Pause a campaign", permission: "control",
+  input: z.object({ campaignId: uuid, reason: z.string().max(200) }).strict(),
+  description: "Pauses a recurring campaign (a safety action: it stops future posts; resuming needs the owner).",
+  run: (ctx, i) => guarded(async () => {
+    await pauseCampaign(ctx.workspaceId, i.campaignId, ctx.userId ?? "");
+    await q(`INSERT INTO audit_events(workspace_id, actor, action, entity_type, entity_id, metadata) VALUES ($1,$2,'campaign.pause_by_agent','campaign',$3,$4)`, [ctx.workspaceId, actor(ctx), i.campaignId, JSON.stringify({ reason: i.reason })]);
+    return ok({ campaignId: i.campaignId }, "Campaign paused");
+  }),
+});

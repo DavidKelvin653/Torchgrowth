@@ -18,7 +18,7 @@ export type MessageRow = {
   status: "streaming" | "complete" | "error"; error: string | null; model: string | null; provider_label: string | null; input_tokens: number | null; output_tokens: number | null; cost_usd: string | null; created_at: Date;
 };
 export type Attachment = { assetId: string; name: string; kind: string; mime: string; width: number | null; height: number | null; sentToModel: boolean };
-export type StoredToolEvent = { tool: string; status: string; summary?: string; error?: string; approvalId?: string };
+export type StoredToolEvent = { tool: string; status: string; summary?: string; error?: string; approvalId?: string; link?: string };
 
 export const TurnInput = z.object({
   text: z.string().trim().min(1, "Type a message").max(8000),
@@ -129,8 +129,13 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
 }
 
 export function storedEvents(events: ToolEvent[]): StoredToolEvent[] {
+  const linkOf = (d: unknown) => {
+    const x = (d ?? {}) as { url?: unknown; previewUrl?: unknown };
+    const l = typeof x.url === "string" ? x.url : typeof x.previewUrl === "string" ? x.previewUrl : undefined;
+    return l && /^\/(posts|api\/assets)\/[0-9a-f-]{36}(\/file)?$/.test(l) ? l : undefined; // internal links only
+  };
   return events.map((e) => ({ tool: e.tool, status: e.outcome.status,
-    ...(e.outcome.status === "ok" ? { summary: e.outcome.result.summary } : e.outcome.status === "needs_approval" ? { approvalId: e.outcome.approvalId, summary: e.outcome.message } : { error: e.outcome.error }) }));
+    ...(e.outcome.status === "ok" ? { summary: e.outcome.result.summary, link: linkOf(e.outcome.result.data) } : e.outcome.status === "needs_approval" ? { approvalId: e.outcome.approvalId, summary: e.outcome.message } : { error: e.outcome.error }) }));
 }
 
 export async function completeTurn(messageId: string, r: EngineResult, events: ToolEvent[]) {

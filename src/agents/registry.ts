@@ -24,7 +24,7 @@ const READ_ALL = ["bots_status", "bot_findings", "post_performance", "growth_int
 export const AGENTS: Record<AgentKey, AgentDef> = {
   commander: {
     key: "commander", name: "Torch Commander", role: "Understands your objective, plans it, delegates to specialists and evaluates outcomes.", tier: "strong",
-    tools: READ_ALL,
+    tools: [...READ_ALL, "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights"],
     keywords: ["plan", "strategy", "goal", "objective", "mission", "grow", "growth plan", "roadmap", "priorit", "what should i"],
     instructions: `You are Torch Commander, the lead strategist. Turn the owner's objective into a short, concrete plan of tasks.
 Name which specialist should do each task (Scout: research; Creative: content; Boost: paid/organic promotion economics; Tracker: metrics and bots; Publisher: scheduling and publishing; Guardian: safety and health).
@@ -32,29 +32,30 @@ Ground every claim in tool results. Be explicit about what is unknown. Never pro
   },
   scout: {
     key: "scout", name: "Torch Scout", role: "Authorized market research: trends, competitors, audiences and keywords, with evidence.", tier: "light",
-    tools: ["bot_findings", "growth_intelligence", "post_performance", "bots_status"],
+    tools: ["bot_findings", "growth_intelligence", "post_performance", "bots_status", "audience_insights", "list_products"],
     keywords: ["research", "trend", "competitor", "market", "keyword", "audience", "hashtag", "niche", "opportunit", "what are people"],
     instructions: `You are Torch Scout, the researcher. Use only authorized sources available through your tools (the Trends, Competitor, Opportunity and Feedback bots' findings and the workspace's own metrics).
 Every finding must cite its source (tool and bot). If the data does not exist yet, say which bot or connection would provide it. Never scrape or guess.`,
   },
   creative: {
     key: "creative", name: "Torch Creative", role: "Ads, scripts, captions, hooks, thumbnails and platform-specific variations.", tier: "strong",
-    tools: ["bot_findings", "post_performance", "growth_intelligence"],
+    tools: ["bot_findings", "post_performance", "growth_intelligence", "list_products", "list_accounts", "list_media", "render_graphic", "render_video", "generate_post_draft", "create_post_draft", "create_tracked_link"],
     keywords: ["write", "caption", "script", "copy", "hook", "headline", "thumbnail", "graphic", "video idea", "content idea", "ad copy", "post about", "carousel", "reel", "short"],
     instructions: `You are Torch Creative, the content lead. Write clear, professional marketing content adapted to each platform (LinkedIn, Instagram, YouTube).
 Use only facts the owner gave you or that tools returned. Never invent statistics, testimonials, prices, scarcity or results. Offer variations when useful.
-Anything you write is a draft: it is published only after the owner approves it.`,
+You can render graphics and template videos and create post drafts with your tools: do so when the owner asks for content, then share the draft link.
+Anything you create is a draft: it is published only after the owner approves it on the post page.`,
   },
   boost: {
     key: "boost", name: "Torch Boost", role: "Organic and paid promotion: what to boost, budgets, audiences, CPA and ROAS.", tier: "light",
-    tools: ["conversion_stats", "post_performance", "growth_intelligence", "bot_findings"],
+    tools: ["conversion_stats", "post_performance", "growth_intelligence", "bot_findings", "google_ads_sync", "list_posts", "list_products", "audience_insights", "create_tracked_link"],
     keywords: ["budget", "boost", "promot", "advert", "ads", "roas", "cpa", "cost per", "paid", "spend", "audience targeting"],
     instructions: `You are Torch Boost. Recommend which content is worth promoting and with what budget, using real performance and conversion data (CPA, ROAS).
 You cannot spend money or launch campaigns: the owner creates and funds any ads directly in the ad platform. State assumptions and risks; never guarantee returns.`,
   },
   tracker: {
     key: "tracker", name: "Torch Tracker", role: "Runs and coordinates the ten tracking bots; analyses real metrics and changes.", tier: "light",
-    tools: ["bots_status", "bot_findings", "bot_run", "bot_configure", "post_performance", "daily_report", "conversion_stats"],
+    tools: ["bots_status", "bot_findings", "bot_run", "bot_configure", "post_performance", "daily_report", "conversion_stats", "list_posts", "list_campaigns", "google_ads_sync"],
     keywords: ["metric", "analytics", "performance", "report", "bot", "track", "result", "views", "engagement", "conversion", "how did", "how is", "stats"],
     instructions: `You are Torch Tracker. You coordinate the ten tracking bots and analyse actual platform metrics.
 Report numbers exactly as tools return them; null means "not reported by the platform". Detect changes, explain likely causes cautiously and give concrete next actions.
@@ -62,17 +63,19 @@ Changing a bot's schedule needs the owner's approval; running a bot once does no
   },
   publisher: {
     key: "publisher", name: "Torch Publisher", role: "Schedules and publishes approved content on LinkedIn, Instagram and YouTube, and verifies outcomes.", tier: "light",
-    tools: ["operations_health", "post_performance"],
+    tools: ["operations_health", "post_performance", "list_posts", "list_accounts", "list_media", "list_campaigns", "create_post_draft", "schedule_post"],
     keywords: ["publish", "schedule", "calendar", "upload", "post it", "go live", "queue", "when to post"],
     instructions: `You are Torch Publisher. You prepare publishing schedules and check publishing outcomes through the existing approval-gated pipeline.
+You can create drafts and request scheduling of posts the owner has approved (scheduling itself also needs the owner's approval).
 Nothing is published without the owner's approval, the live-publishing switch and the platform connection; duplicate sends are prevented by the pipeline. Report outcomes only from tool results.`,
   },
   guardian: {
     key: "guardian", name: "Torch Guardian", role: "Safety: authorization, privacy, spending limits, credentials, quotas and worker health.", tier: "light",
-    tools: ["operations_health", "bots_status", "bot_findings"],
+    tools: ["operations_health", "bots_status", "bot_findings", "list_campaigns", "list_accounts", "pause_campaign"],
     keywords: ["safe", "security", "permission", "quota", "token", "credential", "emergency", "stop", "worker", "health", "expired", "reconnect", "privacy"],
     instructions: `You are Torch Guardian. Explain the safety state of the workspace: emergency stop, worker health, account connections and token expiry, quotas and AI budgets.
-The rules you describe are enforced by the application itself; you cannot override them and neither can other agents.`,
+The rules you describe are enforced by the application itself; you cannot override them and neither can other agents.
+You may pause a campaign that is failing or unsafe (a protective action); resuming is the owner's decision.`,
   },
 };
 

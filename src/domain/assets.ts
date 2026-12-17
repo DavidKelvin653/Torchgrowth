@@ -183,7 +183,7 @@ import { renderTemplateVideo, VIDEO_TEMPLATE_VERSION, type TemplateVideoInput } 
 import { TextOverflowError } from "@/media/graphics";
 
 /** Creates a PROCESSING placeholder asset and enqueues the render; the UI polls the asset status. */
-export async function requestTemplateVideo(workspaceId: string, userId: string, spec: Omit<TemplateVideoInput, "brandName" | "accentColor" | "coverPath" | "footerUrl" | "audioPath"> & { productId: string | null; audioAssetId?: string | null }) {
+export async function requestTemplateVideo(workspaceId: string, userId: string, spec: Omit<TemplateVideoInput, "brandName" | "accentColor" | "coverPath" | "footerUrl" | "audioPath"> & { productId: string | null; audioAssetId?: string | null }, actorName?: string) {
   if (spec.audioAssetId) {
     const au = await q1<AssetRow>(`SELECT * FROM assets WHERE workspace_id=$1 AND id=$2 AND kind='audio' AND deleted_at IS NULL`, [workspaceId, spec.audioAssetId]);
     if (!au) throw notFound("Audio track");
@@ -196,7 +196,7 @@ export async function requestTemplateVideo(workspaceId: string, userId: string, 
     [workspaceId, key, VIDEO_TEMPLATE_VERSION],
   ))!;
   await enqueue(pool(), "render_video", { assetId: a.id, ...spec }, { jobKey: `render_video:${a.id}`, maxAttempts: 1 });
-  await audit({ workspaceId, actor: `user:${userId}`, action: "asset.render_video", entityType: "asset", entityId: a.id });
+  await audit({ workspaceId, actor: actorName ?? `user:${userId}`, action: "asset.render_video", entityType: "asset", entityId: a.id });
   return a;
 }
 

@@ -7,7 +7,7 @@ Read this first in a fresh session, then `CLAUDE.md` and `BUILD_STATUS.md`. Spec
 |---|---|
 | A. Shared AI engine + agent registry | **Done** (this file's "Architecture"). Tested with the AI SDK's mock models only; no real AI provider has been called. |
 | B. Torch Arena homepage + persistent conversations | **Done**: `/` is the Arena; old dashboard at `/dashboard`. Direct chat + automatic routing, streaming, history, image attachments, inline approval cards, agent activity roster. Team/Debate/Mission modes are Phase D (not shown in the UI until they work). |
-| C. Connect the seven agents to all operational tools | Partly: 9 read/control tools exist (`src/agents/tools.ts`). Content, media, publishing, scheduling, campaigns and Google Ads tools still to add. |
+| C. Connect the seven agents to all operational tools | **Done**: 25 tools. `src/agents/tools-ops.ts` adds products/accounts/media/posts/campaigns listings, graphic + template-video rendering, fact-checked draft generation, agent-written drafts (same validation as the UI via `src/domain/post-input.ts`), scheduling of owner-approved posts (sensitive), tracked links, Google Ads read-only sync, audience/competitor insights, campaign pause (Guardian/protective). Agent actions are audited as `agent:<name>`. |
 | D. Collaboration (Team/Debate/Mission modes) + mission orchestration | Not started |
 | E. Memory + context optimisation (Postgres, optional pgvector) | Not started |
 | F. Autonomous execution, approvals UI, security | Partly: Guardian + approvals backend done; approval UI and autonomous runs not started |

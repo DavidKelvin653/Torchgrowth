@@ -9,9 +9,9 @@ import { Markdown } from "./markdown";
 
 type AgentKey = "commander" | "scout" | "creative" | "boost" | "tracker" | "publisher" | "guardian";
 type Msg = { id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; status: string; error: string | null; attachments: { assetId: string; name: string; sentToModel: boolean }[];
-  toolEvents: { tool: string; status: string; summary?: string; error?: string; approvalId?: string }[]; routeReason: string | null; model: string | null; providerLabel: string | null; tokens: number | null; costUsd: number | null; createdAt: string };
+  toolEvents: { tool: string; status: string; summary?: string; error?: string; approvalId?: string; link?: string }[]; routeReason: string | null; model: string | null; providerLabel: string | null; tokens: number | null; costUsd: number | null; createdAt: string };
 export type ArenaData = {
-  tz: string; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
+  tz: string; toolLabels: Record<string, string>; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
   conversations: { id: string; title: string; updatedAt: string; lastAgent: string | null; messages: number }[];
   current: { id: string; title: string; mode: string; agent: string | null; messages: Msg[] } | null;
   approvals: { id: string; tool: string; input: unknown; reason: string; status: string }[];
@@ -29,7 +29,6 @@ export const AGENT_STYLE: Record<AgentKey, { icon: typeof Crown; color: string; 
   publisher: { icon: Send, color: "#A78BFA", short: "Publisher", starter: "Is everything ready for publishing? Check accounts and the worker." },
   guardian: { icon: ShieldCheck, color: "#94A3B8", short: "Guardian", starter: "Run a safety check: tokens, quotas, emergency stop and worker health." },
 };
-const TOOL_LABEL: Record<string, string> = { bots_status: "Tracking bot status", bot_findings: "Bot findings", bot_run: "Ran a tracking bot", bot_configure: "Change bot schedule", post_performance: "Post performance", growth_intelligence: "Growth intelligence", conversion_stats: "Conversion statistics", daily_report: "Daily report", operations_health: "Operations health" };
 
 function AgentAvatar({ agent, size = 32, pulse = false }: { agent: string | null; size?: number; pulse?: boolean }) {
   const s = AGENT_STYLE[(agent ?? "commander") as AgentKey] ?? AGENT_STYLE.commander;
@@ -139,7 +138,7 @@ export function Arena({ data }: { data: ArenaData }) {
 
         <div className="flex-1 space-y-5 pb-4">
           {messages.length === 0 && !pending ? <Welcome name={data.workspaceName} agents={data.agents} onPick={(k) => { setChoice(k); setInput(AGENT_STYLE[k].starter); taRef.current?.focus(); }} /> : null}
-          {messages.map((m) => <MessageView key={m.id} m={m} approvals={data.approvals} images={data.images} />)}
+          {messages.map((m) => <MessageView key={m.id} m={m} approvals={data.approvals} labels={data.toolLabels} />)}
           {pending && (
             <>
               <UserBubble text={pending.user} attachments={pending.attachments.map((id) => data.images.find((i) => i.id === id)?.name ?? "image")} />
@@ -255,10 +254,9 @@ function UserBubble({ text, attachments }: { text: string; attachments: string[]
   );
 }
 
-function MessageView({ m, approvals, images }: { m: Msg; approvals: ArenaData["approvals"]; images: ArenaData["images"] }) {
+function MessageView({ m, approvals, labels }: { m: Msg; approvals: ArenaData["approvals"]; labels: Record<string, string> }) {
   if (m.role === "user") return <UserBubble text={m.content} attachments={m.attachments.map((a) => `${a.name}${a.sentToModel ? "" : " (reference only)"}`)} />;
   const style = AGENT_STYLE[(m.agent ?? "commander") as AgentKey] ?? AGENT_STYLE.commander;
-  void images;
   return (
     <div className="flex gap-3">
       <AgentAvatar agent={m.agent} />
@@ -267,7 +265,7 @@ function MessageView({ m, approvals, images }: { m: Msg; approvals: ArenaData["a
         {m.toolEvents.length > 0 && (
           <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Tools used">{m.toolEvents.filter((e) => e.status !== "needs_approval").map((e, i) => (
             <li key={i} className={cn("flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]", e.status === "ok" ? "border-ok/30 text-ok" : "border-bad/40 text-bad")} title={e.summary ?? e.error}>
-              {e.status === "ok" ? <Check size={11} /> : <X size={11} />}<span className="truncate">{TOOL_LABEL[e.tool] ?? e.tool}{e.status !== "ok" ? `: ${e.status}` : ""}</span>
+              {e.status === "ok" ? <Check size={11} /> : <X size={11} />}{e.link ? <Link href={e.link} className="truncate underline">{labels[e.tool] ?? e.tool}: open</Link> : <span className="truncate">{labels[e.tool] ?? e.tool}{e.status !== "ok" ? `: ${e.status}` : ""}</span>}
             </li>
           ))}</ul>
         )}
@@ -276,7 +274,7 @@ function MessageView({ m, approvals, images }: { m: Msg; approvals: ArenaData["a
             : m.status === "streaming" ? <p className="flex items-center gap-2 text-sm text-muted"><LoaderCircle size={16} className="animate-spin" /> Still working…</p>
             : <Markdown text={m.content} />}
         </div>
-        {m.toolEvents.filter((e) => e.status === "needs_approval" && e.approvalId).map((e) => <ApprovalCard key={e.approvalId} approval={approvals.find((a) => a.id === e.approvalId)} fallbackLabel={TOOL_LABEL[e.tool] ?? e.tool} id={e.approvalId!} />)}
+        {m.toolEvents.filter((e) => e.status === "needs_approval" && e.approvalId).map((e) => <ApprovalCard key={e.approvalId} approval={approvals.find((a) => a.id === e.approvalId)} fallbackLabel={labels[e.tool] ?? e.tool} id={e.approvalId!} />)}
         {m.status === "complete" && (m.tokens !== null || m.model) && <p className="mt-1.5 text-[11px] text-muted">{m.providerLabel} · {m.model}{m.tokens !== null ? ` · ${m.tokens.toLocaleString("en-GB")} tokens` : ""}{m.costUsd ? ` · ~$${m.costUsd.toFixed(4)}` : ""}</p>}
       </div>
     </div>

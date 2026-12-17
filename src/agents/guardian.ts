@@ -4,6 +4,7 @@ import { audit } from "@/lib/audit";
 import { AppError } from "@/lib/errors";
 import { AGENTS, type AgentKey } from "./registry";
 import { TOOLS, type ToolCtx, type ToolResult } from "./tools";
+import "./tools-ops"; // registers the Phase C operational tools
 
 /**
  * Torch Guardian: deterministic authorization for every agent tool call. AI instructions are never the

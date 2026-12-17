@@ -5,6 +5,7 @@ import { usageReport } from "@/ai/engine";
 import { PROVIDER_META } from "@/ai/providers";
 import { AGENTS, AGENT_KEYS } from "@/agents/registry";
 import { TOOLS } from "@/agents/tools";
+import "@/agents/tools-ops";
 import { Badge, Card, CardTitle, CapabilityBadge, Empty, PageHeader, fmtDate } from "@/components/ui";
 import { AddProvider, AgentToggle, BudgetForm, ProviderActions } from "./forms";
 

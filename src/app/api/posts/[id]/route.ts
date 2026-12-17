@@ -2,7 +2,7 @@ import { authed, body, wsOf } from "@/lib/api";
 import { q, q1, tx } from "@/lib/db";
 import { notFound } from "@/lib/errors";
 import { editPost } from "@/domain/posts";
-import { PostInput, resolveRevision } from "../route";
+import { PostInput, resolveRevision } from "@/domain/post-input";
 
 export const GET = authed<{ id: string }>(async ({ req, user, params }) => {
   const ws = await wsOf(req, user);

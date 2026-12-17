@@ -7,7 +7,7 @@ import { audit } from "@/lib/audit";
 import { validatePurchaseUrl } from "@/lib/urls";
 
 /** First-party tracked links: Torch short links that count clicks (no IP or personal data stored). */
-export async function createTrackedLink(workspaceId: string, userId: string, i: { destinationUrl: string; label?: string; productId?: string | null; postId?: string | null; platform?: string | null }) {
+export async function createTrackedLink(workspaceId: string, userId: string, i: { destinationUrl: string; label?: string; productId?: string | null; postId?: string | null; platform?: string | null }, actorName?: string) {
   const url = validatePurchaseUrl(i.destinationUrl);
   if (i.productId && !(await q1(`SELECT 1 FROM products WHERE workspace_id=$1 AND id=$2`, [workspaceId, i.productId]))) throw notFound("Product");
   if (i.postId && !(await q1(`SELECT 1 FROM posts WHERE workspace_id=$1 AND id=$2`, [workspaceId, i.postId]))) throw notFound("Post");
@@ -16,7 +16,7 @@ export async function createTrackedLink(workspaceId: string, userId: string, i: 
     `INSERT INTO tracked_links(workspace_id, code, destination_url, label, product_id, post_id, platform) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, code`,
     [workspaceId, code, url, (i.label ?? "").slice(0, 120), i.productId ?? null, i.postId ?? null, i.platform ?? null],
   );
-  await audit({ workspaceId, actor: `user:${userId}`, action: "link.create", entityType: "tracked_link", entityId: r!.id });
+  await audit({ workspaceId, actor: actorName ?? `user:${userId}`, action: "link.create", entityType: "tracked_link", entityId: r!.id });
   return { id: r!.id, code: r!.code, shortUrl: `${env().APP_BASE_URL.replace(/\/$/, "")}/r/${r!.code}` };
 }
 
