@@ -9,7 +9,7 @@ export const POST = authed(async ({ req, user }) => {
   const b = await body(req, z.object({
     templateId: z.enum(TEMPLATES), productId: z.string().uuid().optional().nullable(), headline: z.string().trim().min(1).max(160),
     subheadline: z.string().max(300).optional(), benefits: z.array(z.string().max(120)).max(3).optional(), cta: z.string().max(40).optional(),
-    size: z.enum(["square", "landscape"]).default("square"),
+    size: z.enum(["square", "landscape", "portrait", "vertical", "youtube"]).default("square"),
   }));
   const brand = await loadBrand(ws.id);
   const product = b.productId ? await loadProductFacts(ws.id, b.productId) : null;

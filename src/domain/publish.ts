@@ -7,7 +7,7 @@ import { log } from "@/lib/log";
 import { assetPath } from "@/media/storage";
 import { getProvider } from "@/providers/registry";
 import { composeCommentary } from "@/providers/linkedin/text";
-import { ProviderError, type ConnectionAuth, type MediaKind, type PublishingProvider } from "@/providers/types";
+import { ProviderError, type ConnectionAuth, type LocalFile, type MediaKind, type PublishingProvider } from "@/providers/types";
 import { authForDispatch, markReauth } from "./connections";
 import { transition, type PostRow, type RevisionRow } from "./posts";
 import type { PostState } from "./states";
@@ -112,6 +112,13 @@ async function gate(c: PoolClient, post: PostRow, revisionId: string, now: Date)
     );
     if (!a || a.deleted_at || a.validation_status !== "VALID" || !a.rights_confirmed) return { block: { to: "BLOCKED", reason: "Media asset no longer valid" } };
   }
+  const extra = extraAssetIds(rev.platform_options);
+  if (extra.length) {
+    const ok = await q1<{ n: number }>(
+      `SELECT count(*)::int n FROM assets WHERE workspace_id=$1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL AND validation_status='VALID' AND rights_confirmed`,
+      [post.workspace_id, extra], c);
+    if ((ok?.n ?? 0) !== new Set(extra).size) return { block: { to: "BLOCKED", reason: "A thumbnail or carousel item is no longer valid" } };
+  }
   return { block: null, ctx: { post, rev, workspaceTz: ws.timezone, dailyCap: ws.daily_post_cap } };
 }
 
@@ -184,7 +191,7 @@ export async function publishPost(payload: { postId: string; revisionId: string 
     await tx((c) => setState(c, post, m.to, m.reason));
     return { outcome: "state", state: m.to, reason: m.reason };
   }
-  if (providerName === "linkedin" && !env().ALLOW_LIVE_PUBLISH) {
+  if (providerName !== "mock" && !env().ALLOW_LIVE_PUBLISH) {
     const reason = "LIVE_PUBLISH_DISABLED: ALLOW_LIVE_PUBLISH=false on this server";
     await tx((c) => setState(c, post, "BLOCKED", reason));
     return { outcome: "state", state: "BLOCKED", reason };
@@ -193,7 +200,7 @@ export async function publishPost(payload: { postId: string; revisionId: string 
 
   // ---- Phase 3: media (safe, retryable; no post is created until media is AVAILABLE) ----------
   let media: { kind: MediaKind; mediaUrn: string; altText?: string; title?: string } | undefined;
-  if (rev.media_asset_id) {
+  if (rev.media_asset_id && !provider.getCapabilities().mediaInPublish) {
     const asset = (await q1<{ id: string; kind: string; storage_key: string; mime: string; byte_size: string }>(
       `SELECT id, kind, storage_key, mime, byte_size FROM assets WHERE id=$1 AND workspace_id=$2`,
       [rev.media_asset_id, post.workspace_id],
@@ -286,23 +293,28 @@ export async function publishPost(payload: { postId: string; revisionId: string 
   // ---- Phase 5: external send (no DB transaction held) ---------------------------------------
   if (deps.beforeSend) await deps.beforeSend();
   try {
+    const opts = rev.platform_options ?? {};
+    const files = provider.getCapabilities().mediaInPublish ? await localFiles(post.workspace_id, rev.media_asset_id, opts) : undefined;
     const receipt = await provider.publish({
       auth,
       revisionId: payload.revisionId,
       attemptId: claim.attemptId,
-      commentary: composeCommentary(rev.caption, rev.hashtags, rev.destination_url),
+      commentary: provider.formatText ? provider.formatText(rev.caption, rev.hashtags, rev.destination_url, opts) : composeCommentary(rev.caption, rev.hashtags, rev.destination_url),
       media,
+      platformOptions: opts,
+      files,
     });
     const isMock = provider.getCapabilities().isMock;
     await tx(async (c) => {
       await q(
         `INSERT INTO publications(workspace_id, post_id, connection_id, revision_id, provider, author_urn, provider_post_id, permalink, accepted_at, evidence_level, is_mock)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now(), 'PROVIDER_ACCEPTED', $9) ON CONFLICT (post_id) DO NOTHING`,
-        [post.workspace_id, post.id, post.connection_id, payload.revisionId, providerName, auth.authorUrn, receipt.providerPostId, receipt.permalink ?? null, isMock],
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now(), $10, $9) ON CONFLICT (post_id) DO NOTHING`,
+        [post.workspace_id, post.id, post.connection_id, payload.revisionId, providerName, auth.authorUrn, receipt.providerPostId, receipt.permalink ?? null, isMock, receipt.readbackVerified ? "READBACK_VERIFIED" : "PROVIDER_ACCEPTED"],
         c,
       );
       await q(`UPDATE publish_attempts SET state='ACCEPTED', http_status=$2, provider_correlation=$3, completed_at=now() WHERE id=$1`, [claim.attemptId, receipt.httpStatus, receipt.correlationId ?? null], c);
-      await transition(c, post.id, "PROVIDER_ACCEPTED", ACTOR, `Provider returned ${receipt.providerPostId}`);
+      if (receipt.readbackVerified) await q(`UPDATE publications SET readback_verified_at=now() WHERE post_id=$1`, [post.id], c);
+      await transition(c, post.id, "PROVIDER_ACCEPTED", ACTOR, `Provider returned ${receipt.providerPostId}${receipt.warnings?.length ? `; ${receipt.warnings.join("; ")}` : ""}`);
       await q(`UPDATE occurrences SET state='DONE', updated_at=now() WHERE post_id=$1`, [post.id], c);
       await audit({ workspaceId: post.workspace_id, actor: ACTOR, action: "post.provider_accepted", entityType: "post", entityId: post.id, metadata: { providerPostId: receipt.providerPostId, isMock } }, c);
       await notify({ workspaceId: post.workspace_id, severity: "success", kind: "published", message: `${isMock ? "[MOCK] " : ""}LinkedIn accepted the post (${receipt.providerPostId}).`, entityType: "post", entityId: post.id }, c);
@@ -438,4 +450,25 @@ export async function ownerVerifyPublication(workspaceId: string, postId: string
     if (p?.status === "PROVIDER_ACCEPTED") await transition(c, postId, "VERIFIED", `user:${userId}`, "Owner verified the post on LinkedIn");
     await audit({ workspaceId, actor: `user:${userId}`, action: "publication.owner_verify", entityType: "post", entityId: postId }, c);
   });
+}
+
+
+/** Asset ids referenced by platform options (thumbnail, carousel items). */
+export function extraAssetIds(opts: Record<string, unknown> | null | undefined): string[] {
+  const o = (opts ?? {}) as { thumbnailAssetId?: string; carouselAssetIds?: string[] };
+  return [...(o.thumbnailAssetId ? [o.thumbnailAssetId] : []), ...(Array.isArray(o.carouselAssetIds) ? o.carouselAssetIds : [])].filter((x) => typeof x === "string");
+}
+
+async function localFiles(workspaceId: string, mainId: string | null, opts: Record<string, unknown>) {
+  const o = opts as { thumbnailAssetId?: string; carouselAssetIds?: string[] };
+  const load = async (id: string): Promise<LocalFile> => {
+    const a = (await q1<{ id: string; storage_key: string; mime: string; byte_size: string; kind: string; width: number | null; height: number | null; duration_ms: number | null }>(
+      `SELECT id, storage_key, mime, byte_size, kind, width, height, duration_ms FROM assets WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]))!;
+    return { assetId: a.id, path: assetPath(a.storage_key), mime: a.mime, byteSize: Number(a.byte_size), kind: a.kind, width: a.width, height: a.height, durationMs: a.duration_ms };
+  };
+  return {
+    main: mainId ? await load(mainId) : undefined,
+    thumbnail: o.thumbnailAssetId ? await load(o.thumbnailAssetId) : undefined,
+    items: Array.isArray(o.carouselAssetIds) ? await Promise.all(o.carouselAssetIds.map(load)) : undefined,
+  };
 }

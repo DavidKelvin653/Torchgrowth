@@ -17,6 +17,8 @@ export type TemplateVideoInput = {
   cta?: string;
   footerUrl?: string;
   coverPath?: string | null;
+  /** "square" 1080x1080 (default) or "vertical" 1080x1920 for Shorts/Reels. */
+  aspect?: "square" | "vertical";
   /** Subtle zoom-in per scene (default true). */
   motion?: boolean;
   /** Owner-supplied, rights-confirmed audio file. Faded in/out and loudness-normalized. */
@@ -36,7 +38,7 @@ export function sceneTiming(count: number, fadeSec = 0.6): SceneTiming {
 
 /** The scene list: opening, up to three approved highlights, and a closing call to action. */
 export function scenes(i: TemplateVideoInput): GraphicInput[] {
-  const base = { brandName: i.brandName, accentColor: i.accentColor, footerUrl: i.footerUrl };
+  const base = { brandName: i.brandName, accentColor: i.accentColor, footerUrl: i.footerUrl, size: i.aspect === "vertical" ? ("vertical" as const) : ("square" as const) };
   const out: GraphicInput[] = [
     i.coverPath
       ? { ...base, templateId: "book-spotlight", headline: i.headline, subheadline: i.subheadline, coverPath: i.coverPath }
@@ -71,7 +73,8 @@ export async function renderTemplateVideo(input: TemplateVideoInput, workDir: st
     else args.push("-loop", "1", "-framerate", "30", "-t", String(t.sceneSec), "-i", f);
   }
   // Gentle centred zoom (max 4%); upscaled first to avoid sub-pixel jitter.
-  const zoom = `scale=2160:2160,zoompan=z='min(1+0.04*on/${frames},1.04)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=1080x1080:fps=30,`;
+  const [vw, vh] = input.aspect === "vertical" ? [1080, 1920] : [1080, 1080];
+  const zoom = `scale=${vw * 2}:${vh * 2},zoompan=z='min(1+0.04*on/${frames},1.04)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${vw}x${vh}:fps=30,`;
   const prep = files.map((_, k) => `[${k}:v]${motion ? zoom : ""}settb=AVTB,fps=30,format=yuv420p,setsar=1[s${k}]`);
   const chain: string[] = [];
   let prev = "s0";

@@ -52,7 +52,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       </Card>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[["Published (real)", n(s.publishedPosts)], ["With metrics", `${s.postsWithMetrics} (${s.providerSourced} API · ${s.ownerEntered} owner)`], ["Impressions", n(s.totals.impressions)], ["Engagement rate", pct(s.engagementRate)]].map(([l, v]) => (
+        {[["Published (real)", n(s.publishedPosts)], ["With metrics", `${s.postsWithMetrics} (${s.providerSourced} API · ${s.ownerEntered} owner)`], ["Impressions / views", n(s.totals.impressions)], ["Engagement rate", pct(s.engagementRate)]].map(([l, v]) => (
           <div key={l} className="card p-4"><p className="text-2xl font-extrabold">{v}</p><p className="mt-1 text-sm text-muted">{l}</p></div>
         ))}
       </div>

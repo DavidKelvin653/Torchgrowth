@@ -200,7 +200,7 @@ export async function requestTemplateVideo(workspaceId: string, userId: string, 
   return a;
 }
 
-export async function processTemplateVideo(payload: { assetId: string; productId: string | null; headline: string; subheadline?: string; benefits?: string[]; cta?: string; motion?: boolean; audioAssetId?: string | null }) {
+export async function processTemplateVideo(payload: { assetId: string; productId: string | null; headline: string; subheadline?: string; benefits?: string[]; cta?: string; motion?: boolean; aspect?: "square" | "vertical"; audioAssetId?: string | null }) {
   const a = await q1<AssetRow>(`SELECT * FROM assets WHERE id=$1 AND kind='rendered_video'`, [payload.assetId]);
   if (!a || a.validation_status !== "PROCESSING") return;
   const { loadBrand, loadProductFacts } = await import("./content");
@@ -211,7 +211,7 @@ export async function processTemplateVideo(payload: { assetId: string; productId
     const out = path.join(dir, "out.mp4");
     await renderTemplateVideo({
       brandName: brand.brandName, accentColor: brand.accentColor, headline: payload.headline, subheadline: payload.subheadline,
-      benefits: payload.benefits, cta: payload.cta, coverPath: product?.coverPath ?? null, motion: payload.motion,
+      benefits: payload.benefits, cta: payload.cta, coverPath: product?.coverPath ?? null, motion: payload.motion, aspect: payload.aspect,
       audioPath: payload.audioAssetId ? await (async () => {
         const au = await q1<AssetRow>(`SELECT * FROM assets WHERE workspace_id=$1 AND id=$2 AND kind='audio' AND deleted_at IS NULL AND rights_confirmed`, [a.workspace_id, payload.audioAssetId]);
         if (!au) throw new Error("Audio track no longer available");

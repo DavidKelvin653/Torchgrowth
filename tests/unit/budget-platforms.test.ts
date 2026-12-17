@@ -39,8 +39,8 @@ describe("budget intelligence (owner inputs only)", () => {
 });
 
 describe("platform registry", () => {
-  it("only LinkedIn personal profile is implemented; the rest are planned", () => {
-    expect(PLATFORMS.filter((p) => p.implemented).map((p) => p.id)).toEqual(["linkedin"]);
+  it("only LinkedIn and YouTube are implemented; the rest are planned", () => {
+    expect(PLATFORMS.filter((p) => p.implemented).map((p) => p.id)).toEqual(["linkedin", "youtube"]);
   });
   it("validates per-platform limits", () => {
     expect(checkForPlatform("x", "a".repeat(281), [], "text").ok).toBe(false);

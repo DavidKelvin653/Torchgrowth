@@ -10,7 +10,7 @@ import { checkConnections, cleanup } from "@/domain/ops";
 
 const PublishPayload = z.object({ postId: z.string().uuid(), revisionId: z.string().uuid() });
 const VideoPayload = z.object({ assetId: z.string().uuid() });
-const RenderVideoPayload = z.object({ assetId: z.string().uuid(), productId: z.string().uuid().nullable(), headline: z.string().max(160), subheadline: z.string().max(300).optional(), benefits: z.array(z.string().max(120)).max(3).optional(), cta: z.string().max(40).optional(), motion: z.boolean().optional(), audioAssetId: z.string().uuid().nullable().optional() });
+const RenderVideoPayload = z.object({ assetId: z.string().uuid(), productId: z.string().uuid().nullable(), headline: z.string().max(160), subheadline: z.string().max(300).optional(), benefits: z.array(z.string().max(120)).max(3).optional(), cta: z.string().max(40).optional(), motion: z.boolean().optional(), aspect: z.enum(["square", "vertical"]).optional(), audioAssetId: z.string().uuid().nullable().optional() });
 
 export const taskList: TaskList = {
   publish_post: async (payload, helpers) => {

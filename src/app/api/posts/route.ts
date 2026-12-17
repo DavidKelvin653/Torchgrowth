@@ -6,6 +6,7 @@ import { createPost } from "@/domain/posts";
 import { checkCaption, normalizeCaption, normalizeHashtags } from "@/content/validate";
 import { loadBrand } from "@/domain/content";
 import { ANGLES } from "@/content/types";
+import { validatePlatformOptions } from "@/domain/platform-content";
 
 export const PostInput = z.object({
   connectionId: z.string().uuid(),
@@ -18,6 +19,7 @@ export const PostInput = z.object({
   angle: z.enum(ANGLES).optional(),
   templateId: z.string().max(40).optional(),
   altText: z.string().max(300).optional(),
+  platformOptions: z.record(z.string(), z.unknown()).default({}).refine((o) => JSON.stringify(o).length < 8000, "Platform options too large"),
 });
 
 /** Destination URL and facts version always come from the server-side product record. */
@@ -34,12 +36,13 @@ export async function resolveRevision(workspaceId: string, b: z.infer<typeof Pos
     }
   }
   const caption = normalizeCaption(b.caption);
+  const platformOptions = await validatePlatformOptions(workspaceId, b.connectionId, b.mediaAssetId ?? null, b.platformOptions ?? {});
   const hashtags = normalizeHashtags(b.hashtags);
   const brand = await loadBrand(workspaceId);
   const check = checkCaption(caption, hashtags, destinationUrl, brand.forbiddenClaims);
   if (!check.ok) throw new AppError("CONTENT_INVALID", check.errors.join("; "), 422);
   return {
-    caption, hashtags, mediaAssetId: b.mediaAssetId ?? null, destinationUrl, source: b.source,
+    caption, hashtags, mediaAssetId: b.mediaAssetId ?? null, destinationUrl, source: b.source, platformOptions,
     generator: { kind: b.source, angle: b.angle, templateId: b.templateId, factsVersion, productId: b.productId ?? null, altText: b.altText },
   };
 }

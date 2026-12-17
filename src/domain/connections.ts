@@ -1,15 +1,16 @@
 import { q, q1, tx, type Queryable, pool } from "@/lib/db";
 import { decryptSecret, encryptSecret, randomToken, sha256Hex } from "@/lib/crypto";
-import { env, linkedinConfigured, mockProviderAllowed } from "@/lib/env";
+import { mockProviderAllowed } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
 import { audit, notify } from "@/lib/audit";
-import { buildAuthorizeUrl, exchangeCode, fetchUserInfo, personUrn, revokeToken, verifyIdToken } from "@/providers/linkedin/oauth";
+import { personUrn } from "@/providers/linkedin/oauth";
+import { oauthProvider, pkcePair, publishScopeFor, type OAuthIdentity } from "@/providers/oauth";
 import type { ConnectionAuth } from "@/providers/types";
 
 export type ConnectionRow = {
   id: string;
   workspace_id: string;
-  provider: "linkedin" | "mock";
+  provider: "linkedin" | "youtube" | "instagram" | "mock";
   external_account_id: string;
   author_urn: string;
   display_name: string | null;
@@ -18,6 +19,8 @@ export type ConnectionRow = {
   scopes: string[];
   token_ciphertext: string | null;
   token_expires_at: Date | null;
+  refresh_ciphertext: string | null;
+  external_handle: string | null;
   pending_external_account_id: string | null;
   pending_display_name: string | null;
   confirmed_at: Date | null;
@@ -60,66 +63,60 @@ export function maskRef(id: string) {
 
 const aad = (connectionId: string) => `social_connection:${connectionId}`;
 
-export async function startLinkedInConnect(userId: string, workspaceId: string, reconnectConnectionId?: string) {
-  if (!linkedinConfigured()) throw new AppError("LINKEDIN_NOT_CONFIGURED", "LinkedIn app credentials are not configured on the server. See docs/linkedin-setup.md.", 503);
+/** Starts OAuth for any supported platform. State is random, single-use, hashed at rest and bound to user + workspace + redirect. */
+export async function startConnect(platform: string, userId: string, workspaceId: string, reconnectConnectionId?: string) {
+  const prov = oauthProvider(platform);
+  if (!prov.configured()) throw new AppError(`${platform.toUpperCase()}_NOT_CONFIGURED`, `${prov.label} app credentials are not configured on the server (missing ${prov.missingConfig().join(", ")}).`, 503);
   if (reconnectConnectionId) {
-    const c = await q1(`SELECT 1 FROM social_connections WHERE id=$1 AND workspace_id=$2`, [reconnectConnectionId, workspaceId]);
+    const c = await q1(`SELECT 1 FROM social_connections WHERE id=$1 AND workspace_id=$2 AND provider=$3`, [reconnectConnectionId, workspaceId, platform]);
     if (!c) throw notFound("Connected account");
   }
   const state = randomToken(32);
   const nonce = randomToken(24);
-  await q(
+  const pkce = prov.usesPkce ? pkcePair() : null;
+  const stateId = await q1<{ id: string }>(
     `INSERT INTO oauth_states(state_hash, nonce, user_id, workspace_id, provider, redirect_uri, purpose, reconnect_connection_id, expires_at)
-     VALUES ($1,$2,$3,$4,'linkedin',$5,$6,$7, now() + make_interval(mins => $8))`,
-    [sha256Hex(state), nonce, userId, workspaceId, env().LINKEDIN_REDIRECT_URI, reconnectConnectionId ? "reconnect" : "connect", reconnectConnectionId ?? null, STATE_TTL_MIN],
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now() + make_interval(mins => $9)) RETURNING id`,
+    [sha256Hex(state), nonce, userId, workspaceId, platform, prov.redirectUri(), reconnectConnectionId ? "reconnect" : "connect", reconnectConnectionId ?? null, STATE_TTL_MIN],
   );
-  return buildAuthorizeUrl(state, nonce);
+  if (pkce) await q(`UPDATE oauth_states SET code_verifier_ciphertext=$2 WHERE id=$1`, [stateId!.id, encryptSecret(pkce.verifier, `oauth_state:${stateId!.id}`).ciphertext]);
+  return prov.authorizeUrl({ state, nonce, codeChallenge: pkce?.challenge });
 }
 
-type IdentityFetcher = (code: string, nonce: string) => Promise<{ sub: string; name?: string; picture?: string; token: { access_token: string; expires_in: number; refresh_token?: string; refresh_token_expires_in?: number; scope?: string } }>;
+export const startLinkedInConnect = (userId: string, workspaceId: string, reconnectConnectionId?: string) => startConnect("linkedin", userId, workspaceId, reconnectConnectionId);
 
-export const linkedInIdentity: IdentityFetcher = async (code, nonce) => {
-  const token = await exchangeCode(code);
-  let ident: { sub: string; name?: string; picture?: string };
-  if (token.id_token) {
-    ident = await verifyIdToken(token.id_token, nonce);
-    const info = await fetchUserInfo(token.access_token);
-    if (info.sub !== ident.sub) throw new AppError("OIDC_SUBJECT_MISMATCH", "LinkedIn identity mismatch between id_token and userinfo", 400);
-    ident = { ...ident, name: info.name ?? ident.name, picture: info.picture ?? ident.picture };
-  } else {
-    // No id_token means "openid" scope was not granted: refuse rather than guess identity.
-    throw new AppError("OIDC_REQUIRED", "LinkedIn did not return an OpenID identity. Enable 'Sign In with LinkedIn using OpenID Connect' for the app.", 400);
-  }
-  return { ...ident, token };
-};
+type IdentityFetcher = (code: string, nonce: string) => Promise<{ sub: string; name?: string; picture?: string; token: { access_token: string; expires_in: number; refresh_token?: string; refresh_token_expires_in?: number; scope?: string } }>;
+type Identify = (code: string, ctx: { nonce: string; codeVerifier?: string }) => Promise<OAuthIdentity>;
 
 /**
- * Completes OAuth. Validates the one-time state (bound to user + workspace + redirect, unexpired,
- * unconsumed), exchanges the code server-side, and stores an UNCONFIRMED binding. If a reconnect
- * returns a different account the existing binding is NOT replaced.
+ * Completes OAuth for any platform. Validates the one-time state (bound to user + workspace + redirect
+ * + platform, unexpired, unconsumed), exchanges the code server-side, and stores an UNCONFIRMED
+ * binding. If a reconnect returns a different account the existing binding is NOT replaced.
  */
-export async function completeLinkedInConnect(
+export async function completeConnect(
+  platform: string,
   userId: string,
   params: { state: string | null; code: string | null; error: string | null },
-  fetchIdentity: IdentityFetcher = linkedInIdentity,
+  identify?: Identify,
 ): Promise<{ workspaceId: string; connectionId: string; outcome: "pending_confirmation" | "reconnected" | "mismatch" }> {
+  const prov = oauthProvider(platform);
   if (!params.state) throw new AppError("OAUTH_STATE_MISSING", "Missing OAuth state", 400);
-  // Consume the state atomically: replay or expired state yields nothing.
-  const st = await q1<{ nonce: string; workspace_id: string; redirect_uri: string; purpose: string; reconnect_connection_id: string | null }>(
+  // Consume the state atomically: replay, expired, wrong-user or wrong-platform state yields nothing.
+  const st = await q1<{ id: string; nonce: string; workspace_id: string; redirect_uri: string; purpose: string; reconnect_connection_id: string | null; code_verifier_ciphertext: string | null }>(
     `UPDATE oauth_states SET consumed_at = now()
-      WHERE state_hash = $1 AND user_id = $2 AND consumed_at IS NULL AND expires_at > now()
-      RETURNING nonce, workspace_id, redirect_uri, purpose, reconnect_connection_id`,
-    [sha256Hex(params.state), userId],
+      WHERE state_hash = $1 AND user_id = $2 AND provider = $3 AND consumed_at IS NULL AND expires_at > now()
+      RETURNING id, nonce, workspace_id, redirect_uri, purpose, reconnect_connection_id, code_verifier_ciphertext`,
+    [sha256Hex(params.state), userId, platform],
   );
   if (!st) throw new AppError("OAUTH_STATE_INVALID", "This connection link is invalid, expired or already used. Start again.", 400);
-  if (st.redirect_uri !== env().LINKEDIN_REDIRECT_URI) throw new AppError("OAUTH_REDIRECT_MISMATCH", "Redirect URI changed during authorization", 400);
-  if (params.error) throw new AppError("OAUTH_DENIED", params.error === "user_cancelled_authorize" || params.error === "user_cancelled_login" ? "LinkedIn authorization was cancelled" : "LinkedIn authorization was not granted", 400);
+  if (st.redirect_uri !== prov.redirectUri()) throw new AppError("OAUTH_REDIRECT_MISMATCH", "Redirect URI changed during authorization", 400);
+  if (params.error) throw new AppError("OAUTH_DENIED", /cancel|denied/i.test(params.error) ? `${prov.label} authorization was cancelled` : `${prov.label} authorization was not granted`, 400);
   if (!params.code) throw new AppError("OAUTH_CODE_MISSING", "Missing authorization code", 400);
+  const codeVerifier = st.code_verifier_ciphertext ? decryptSecret(st.code_verifier_ciphertext, `oauth_state:${st.id}`) : undefined;
 
-  const ident = await fetchIdentity(params.code, st.nonce);
-  const scopes = (ident.token.scope ?? "").split(/[ ,]+/).filter(Boolean);
-  const expiresAt = new Date(Date.now() + ident.token.expires_in * 1000);
-  const refreshExpiresAt = ident.token.refresh_token_expires_in ? new Date(Date.now() + ident.token.refresh_token_expires_in * 1000) : null;
+  const ident = await (identify ?? prov.identify.bind(prov))(params.code, { nonce: st.nonce, codeVerifier });
+  const expiresAt = new Date(Date.now() + ident.tokens.expiresIn * 1000);
+  const refreshExpiresAt = ident.tokens.refreshExpiresIn ? new Date(Date.now() + ident.tokens.refreshExpiresIn * 1000) : null;
 
   return tx(async (c) => {
     if (st.purpose === "reconnect" && st.reconnect_connection_id) {
@@ -128,51 +125,88 @@ export async function completeLinkedInConnect(
       if (existing.external_account_id !== ident.sub) {
         await q(
           `UPDATE social_connections SET status='ACCOUNT_MISMATCH', pending_external_account_id=$2, pending_display_name=$3,
-              status_reason='Reconnect returned a different LinkedIn account; existing schedules paused', updated_at=now() WHERE id=$1`,
-          [existing.id, ident.sub, ident.name ?? null],
+              status_reason=$4, updated_at=now() WHERE id=$1`,
+          [existing.id, ident.sub, ident.name ?? null, `Reconnect returned a different ${prov.label} account; existing schedules paused`],
           c,
         );
         await q(`UPDATE campaigns SET status='PAUSED', updated_at=now() WHERE connection_id=$1 AND status='ACTIVE'`, [existing.id], c);
         await audit({ workspaceId: st.workspace_id, actor: `user:${userId}`, action: "connection.reconnect_mismatch", entityType: "social_connection", entityId: existing.id }, c);
-        await notify({ workspaceId: st.workspace_id, severity: "danger", kind: "account_mismatch", message: `Reconnect returned a different LinkedIn account (${ident.name ?? "unknown"}). Campaigns using this connection were paused. The original binding was kept.`, entityType: "social_connection", entityId: existing.id }, c);
+        await notify({ workspaceId: st.workspace_id, severity: "danger", kind: "account_mismatch", message: `Reconnect returned a different ${prov.label} account (${ident.name ?? "unknown"}). Campaigns using this connection were paused. The original binding was kept.`, entityType: "social_connection", entityId: existing.id }, c);
         return { workspaceId: st.workspace_id, connectionId: existing.id, outcome: "mismatch" as const };
       }
-      await storeTokens(c, existing.id, ident.token.access_token, ident.token.refresh_token, expiresAt, refreshExpiresAt);
+      // Google only returns a refresh token on first consent; keep the stored one if a new one is absent.
+      await storeTokens(c, existing.id, ident.tokens.accessToken, ident.tokens.refreshToken, expiresAt, refreshExpiresAt, !ident.tokens.refreshToken);
       await q(
         `UPDATE social_connections SET status=CASE WHEN confirmed_at IS NULL THEN 'PENDING_CONFIRMATION' ELSE 'ACTIVE' END,
-            scopes=$2, display_name=$3, avatar_url=$4, status_reason=NULL, pending_external_account_id=NULL, pending_display_name=NULL,
+            scopes=$2, display_name=$3, avatar_url=$4, external_handle=COALESCE($5, external_handle), status_reason=NULL, pending_external_account_id=NULL, pending_display_name=NULL,
             last_checked_at=now(), updated_at=now() WHERE id=$1`,
-        [existing.id, scopes, ident.name ?? existing.display_name, ident.picture ?? existing.avatar_url],
+        [existing.id, ident.scopes, ident.name ?? existing.display_name, ident.picture ?? existing.avatar_url, ident.handle ?? null],
         c,
       );
-      await audit({ workspaceId: st.workspace_id, actor: `user:${userId}`, action: "connection.reconnect", entityType: "social_connection", entityId: existing.id, metadata: { scopes } }, c);
+      await audit({ workspaceId: st.workspace_id, actor: `user:${userId}`, action: "connection.reconnect", entityType: "social_connection", entityId: existing.id, metadata: { scopes: ident.scopes, platform } }, c);
       return { workspaceId: st.workspace_id, connectionId: existing.id, outcome: "reconnected" as const };
     }
 
     const row = await q1<{ id: string; confirmed_at: Date | null }>(
-      `INSERT INTO social_connections(workspace_id, provider, external_account_id, author_urn, display_name, avatar_url, status, scopes, last_checked_at)
-       VALUES ($1,'linkedin',$2,$3,$4,$5,'PENDING_CONFIRMATION',$6, now())
+      `INSERT INTO social_connections(workspace_id, provider, external_account_id, author_urn, display_name, avatar_url, external_handle, status, scopes, last_checked_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'PENDING_CONFIRMATION',$8, now())
        ON CONFLICT (workspace_id, provider, external_account_id) DO UPDATE SET
-         display_name=EXCLUDED.display_name, avatar_url=EXCLUDED.avatar_url, scopes=EXCLUDED.scopes, last_checked_at=now(), updated_at=now(),
+         display_name=EXCLUDED.display_name, avatar_url=EXCLUDED.avatar_url, external_handle=EXCLUDED.external_handle, scopes=EXCLUDED.scopes, last_checked_at=now(), updated_at=now(),
          status=CASE WHEN social_connections.status='DISCONNECTED' THEN 'PENDING_CONFIRMATION' ELSE social_connections.status END
        RETURNING id, confirmed_at`,
-      [st.workspace_id, ident.sub, personUrn(ident.sub), ident.name ?? null, ident.picture ?? null, scopes],
+      [st.workspace_id, platform, ident.sub, ident.authorUrn, ident.name ?? null, ident.picture ?? null, ident.handle ?? null, ident.scopes],
       c,
     );
-    await storeTokens(c, row!.id, ident.token.access_token, ident.token.refresh_token, expiresAt, refreshExpiresAt);
-    await audit({ workspaceId: st.workspace_id, actor: `user:${userId}`, action: "connection.connect", entityType: "social_connection", entityId: row!.id, metadata: { scopes } }, c);
+    await storeTokens(c, row!.id, ident.tokens.accessToken, ident.tokens.refreshToken, expiresAt, refreshExpiresAt);
+    await audit({ workspaceId: st.workspace_id, actor: `user:${userId}`, action: "connection.connect", entityType: "social_connection", entityId: row!.id, metadata: { scopes: ident.scopes, platform } }, c);
     return { workspaceId: st.workspace_id, connectionId: row!.id, outcome: "pending_confirmation" as const };
   });
 }
 
-async function storeTokens(c: Queryable, connectionId: string, access: string, refresh: string | undefined, expiresAt: Date, refreshExpiresAt: Date | null) {
+/** Backwards-compatible LinkedIn entry point (existing tests pass a legacy identity fetcher). */
+export async function completeLinkedInConnect(userId: string, params: { state: string | null; code: string | null; error: string | null }, fetchIdentity?: IdentityFetcher) {
+  const identify: Identify | undefined = fetchIdentity
+    ? async (code, { nonce }) => {
+        const i = await fetchIdentity(code, nonce);
+        return { sub: i.sub, name: i.name, picture: i.picture, authorUrn: personUrn(i.sub), scopes: (i.token.scope ?? "").split(/[ ,]+/).filter(Boolean),
+          tokens: { accessToken: i.token.access_token, expiresIn: i.token.expires_in, refreshToken: i.token.refresh_token, refreshExpiresIn: i.token.refresh_token_expires_in, scope: i.token.scope } };
+      }
+    : undefined;
+  return completeConnect("linkedin", userId, params, identify);
+}
+
+async function storeTokens(c: Queryable, connectionId: string, access: string, refresh: string | undefined, expiresAt: Date, refreshExpiresAt: Date | null, keepExistingRefresh = false) {
   const a = encryptSecret(access, aad(connectionId));
   const r = refresh ? encryptSecret(refresh, aad(connectionId) + ":refresh").ciphertext : null;
   await q(
-    `UPDATE social_connections SET token_ciphertext=$2, refresh_ciphertext=$3, token_key_version=$4, token_expires_at=$5, refresh_expires_at=$6 WHERE id=$1`,
-    [connectionId, a.ciphertext, r, a.keyVersion, expiresAt, refreshExpiresAt],
+    `UPDATE social_connections SET token_ciphertext=$2, refresh_ciphertext=CASE WHEN $7::boolean THEN refresh_ciphertext ELSE $3 END, token_key_version=$4, token_expires_at=$5,
+        refresh_expires_at=CASE WHEN $7::boolean THEN refresh_expires_at ELSE $6 END WHERE id=$1`,
+    [connectionId, a.ciphertext, r, a.keyVersion, expiresAt, refreshExpiresAt, keepExistingRefresh],
     c,
   );
+}
+
+/**
+ * Refreshes an expiring access token when the platform supports it (YouTube/Google: ~1h access
+ * tokens + refresh token). Serialized per connection with a row lock. invalid_grant → REAUTH_REQUIRED.
+ */
+async function refreshIfNeeded(conn: ConnectionRow): Promise<string | null> {
+  if (!conn.token_expires_at || conn.token_expires_at.getTime() > Date.now() + 5 * 60_000) return null;
+  if (conn.provider === "mock" || !conn.refresh_ciphertext) return null;
+  const prov = oauthProvider(conn.provider);
+  if (!prov.refresh) return null;
+  return tx(async (c) => {
+    const cur = (await q1<ConnectionRow>(`SELECT * FROM social_connections WHERE id=$1 FOR UPDATE`, [conn.id], c))!;
+    if (cur.token_expires_at && cur.token_expires_at.getTime() > Date.now() + 5 * 60_000) return decryptSecret(cur.token_ciphertext!, aad(cur.id)); // refreshed concurrently
+    try {
+      const t = await prov.refresh!(decryptSecret(cur.refresh_ciphertext!, aad(cur.id) + ":refresh"));
+      await storeTokens(c, cur.id, t.accessToken, t.refreshToken, new Date(Date.now() + t.expiresIn * 1000), null, !t.refreshToken);
+      return t.accessToken;
+    } catch (e) {
+      if (e instanceof AppError && e.code === "REAUTH_REQUIRED") return null;
+      throw e;
+    }
+  });
 }
 
 /** Demo-only: creates a clearly-labelled MOCK connection when ALLOW_MOCK_PROVIDER=true outside production. */
@@ -210,9 +244,10 @@ export async function disconnectConnection(userId: string, workspaceId: string, 
   const conn = await q1<ConnectionRow>(`SELECT * FROM social_connections WHERE id=$1 AND workspace_id=$2`, [connectionId, workspaceId]);
   if (!conn) throw notFound("Connected account");
   let revoked = false;
-  if (conn.provider === "linkedin" && conn.token_ciphertext) {
+  if (conn.provider !== "mock" && conn.token_ciphertext) {
     try {
-      revoked = await revokeToken(decryptSecret(conn.token_ciphertext, aad(conn.id)));
+      const prov = oauthProvider(conn.provider);
+      revoked = prov.revoke ? await prov.revoke(decryptSecret(conn.token_ciphertext, aad(conn.id))) : false;
     } catch {
       revoked = false;
     }
@@ -241,7 +276,10 @@ export async function authForDispatch(workspaceId: string, connectionId: string,
   if (conn.author_urn !== expectedAuthorUrn) throw new AppError("AUTHOR_MISMATCH", "Approved content is bound to a different account", 409);
   if (conn.status === "REAUTH_REQUIRED" || !conn.token_ciphertext) throw new AppError("REAUTH_REQUIRED", "Account must be reconnected", 401);
   if (conn.status !== "ACTIVE" || !conn.confirmed_at) throw new AppError("CONNECTION_NOT_ACTIVE", `Account is ${conn.status}; owner confirmation required`, 409);
-  if (!conn.scopes.includes(PUBLISH_SCOPE)) throw new AppError("MISSING_SCOPE", `Account is missing the ${PUBLISH_SCOPE} permission`, 403);
+  const needScope = publishScopeFor(conn.provider);
+  if (!conn.scopes.includes(needScope)) throw new AppError("MISSING_SCOPE", `Account is missing the ${needScope} permission`, 403);
+  const refreshed = await refreshIfNeeded(conn);
+  if (refreshed) return { auth: { accessToken: refreshed, authorUrn: conn.author_urn, connectionId: conn.id }, provider: conn.provider };
   if (conn.token_expires_at && conn.token_expires_at.getTime() < Date.now() + 60_000) {
     await markReauth(connectionId, "Access token expired", c);
     throw new AppError("REAUTH_REQUIRED", "Access token expired; reconnect the account", 401);

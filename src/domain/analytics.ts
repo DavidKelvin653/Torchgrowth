@@ -8,6 +8,12 @@ import { ProviderError, type PostMetrics, type PublishingProvider } from "@/prov
 import { authForDispatch, markReauth } from "./connections";
 
 export const ANALYTICS_SCOPE = "r_member_postAnalytics";
+/** Permission each platform needs before metrics are read automatically. */
+export const ANALYTICS_SCOPES: Record<string, string> = {
+  linkedin: ANALYTICS_SCOPE,
+  youtube: "https://www.googleapis.com/auth/yt-analytics.readonly",
+  instagram: "instagram_business_manage_insights",
+};
 const BUCKETS = [
   { key: "7d", hours: 168 },
   { key: "72h", hours: 72 },
@@ -28,12 +34,13 @@ export async function collectMetrics(deps: { now?: Date; provider?: (name: strin
             COALESCE(array_agg(m.bucket) FILTER (WHERE m.bucket IS NOT NULL), '{}') AS have
        FROM publications pb JOIN social_connections sc ON sc.id = pb.connection_id
        LEFT JOIN post_metrics m ON m.post_id = pb.post_id AND m.source = 'provider_api'
-      WHERE NOT pb.is_mock AND sc.status = 'ACTIVE' AND $1 = ANY(sc.scopes)
+      WHERE NOT pb.is_mock AND sc.status = 'ACTIVE'
+        AND EXISTS (SELECT 1 FROM jsonb_each_text($1::jsonb) s WHERE s.key = sc.provider AND s.value = ANY(sc.scopes))
         AND pb.provider_post_id NOT LIKE 'owner-confirmed:%'
         AND pb.accepted_at > $2::timestamptz - interval '8 days' AND pb.accepted_at < $2::timestamptz - interval '1 hour'
       GROUP BY pb.post_id, pb.workspace_id, pb.connection_id, pb.author_urn, pb.provider, pb.provider_post_id, pb.accepted_at
       ORDER BY pb.accepted_at`,
-    [ANALYTICS_SCOPE, now],
+    [JSON.stringify(ANALYTICS_SCOPES), now],
   );
   let collected = 0;
   const blocked = new Set<string>();
@@ -46,11 +53,11 @@ export async function collectMetrics(deps: { now?: Date; provider?: (name: strin
       const { auth, provider } = await authForDispatch(p.workspace_id, p.connection_id, p.author_urn);
       const prov = providerFor(provider);
       if (!prov.fetchPostMetrics || !prov.getCapabilities().analytics) continue;
-      const m = await prov.fetchPostMetrics(auth, p.provider_post_id);
+      const m = (await prov.fetchPostMetrics(auth, p.provider_post_id)) as PostMetrics & Partial<{ views: number | null; saves: number | null; avgViewDurationS: number | null; avgViewPct: number | null; watchMinutes: number | null }>;
       await q(
-        `INSERT INTO post_metrics(workspace_id, post_id, source, bucket, impressions, members_reached, reactions, comments, reshares, clicks)
-         VALUES ($1,$2,'provider_api',$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (post_id, bucket) WHERE bucket IS NOT NULL DO NOTHING`,
-        [p.workspace_id, p.post_id, due.key, m.impressions, m.membersReached, m.reactions, m.comments, m.reshares, m.clicks],
+        `INSERT INTO post_metrics(workspace_id, post_id, source, bucket, impressions, members_reached, reactions, comments, reshares, clicks, views, saves, avg_view_duration_s, avg_view_pct, watch_minutes)
+         VALUES ($1,$2,'provider_api',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (post_id, bucket) WHERE bucket IS NOT NULL DO NOTHING`,
+        [p.workspace_id, p.post_id, due.key, m.impressions, m.membersReached, m.reactions, m.comments, m.reshares, m.clicks, m.views ?? null, m.saves ?? null, m.avgViewDurationS ?? null, m.avgViewPct ?? null, m.watchMinutes ?? null],
       );
       collected++;
     } catch (e) {
@@ -89,14 +96,18 @@ export type PostPerformance = {
   postId: string; acceptedAt: Date; caption: string; angle: string | null; templateId: string | null; mediaKind: string | null;
   source: "provider_api" | "owner_entered"; capturedAt: Date; impressions: number | null; reactions: number | null; comments: number | null;
   reshares: number | null; clicks: number | null; membersReached: number | null; engagementRate: number | null; isMock: boolean;
+  provider: string; views: number | null; saves: number | null; avgViewPct: number | null; avgViewDurationS: number | null;
+  /** The denominator used for the engagement rate: impressions, else views, else reach. */
+  exposure: number | null;
 };
 
 /** Latest real metrics per published post (provider snapshot preferred over owner entry when newer or equal). */
 export async function postPerformance(workspaceId: string, days = 90): Promise<PostPerformance[]> {
   const rows = await q<{ post_id: string; accepted_at: Date; caption: string; generator: { angle?: string; templateId?: string }; media_kind: string | null; source: "provider_api" | "owner_entered"; captured_at: Date;
-    impressions: number | null; reactions: number | null; comments: number | null; reshares: number | null; clicks: number | null; members_reached: number | null; is_mock: boolean }>(
+    impressions: number | null; reactions: number | null; comments: number | null; reshares: number | null; clicks: number | null; members_reached: number | null; is_mock: boolean;
+    provider: string; views: number | null; saves: number | null; avg_view_pct: string | null; avg_view_duration_s: string | null }>(
     `SELECT DISTINCT ON (pb.post_id) pb.post_id, pb.accepted_at, r.caption, r.generator, a.kind AS media_kind, m.source, m.captured_at,
-            m.impressions, m.reactions, m.comments, m.reshares, m.clicks, m.members_reached, pb.is_mock
+            m.impressions, m.reactions, m.comments, m.reshares, m.clicks, m.members_reached, pb.is_mock, pb.provider, m.views, m.saves, m.avg_view_pct, m.avg_view_duration_s
        FROM publications pb JOIN post_revisions r ON r.id = pb.revision_id
        JOIN post_metrics m ON m.post_id = pb.post_id LEFT JOIN assets a ON a.id = r.media_asset_id
       WHERE pb.workspace_id = $1 AND pb.accepted_at > now() - make_interval(days => $2)
@@ -105,12 +116,15 @@ export async function postPerformance(workspaceId: string, days = 90): Promise<P
   );
   return rows
     .map((r) => {
-      const eng = (r.reactions ?? 0) + (r.comments ?? 0) + (r.reshares ?? 0);
+      const eng = (r.reactions ?? 0) + (r.comments ?? 0) + (r.reshares ?? 0) + (r.saves ?? 0);
+      const exposure = r.impressions ?? r.views ?? r.members_reached;
       return {
         postId: r.post_id, acceptedAt: r.accepted_at, caption: r.caption, angle: r.generator.angle ?? null, templateId: r.generator.templateId ?? null,
         mediaKind: r.media_kind, source: r.source, capturedAt: r.captured_at, impressions: r.impressions, reactions: r.reactions, comments: r.comments,
         reshares: r.reshares, clicks: r.clicks, membersReached: r.members_reached, isMock: r.is_mock,
-        engagementRate: r.impressions && r.impressions > 0 ? eng / r.impressions : null,
+        engagementRate: exposure && exposure > 0 ? eng / exposure : null,
+        provider: r.provider, views: r.views, saves: r.saves, exposure,
+        avgViewPct: r.avg_view_pct === null ? null : Number(r.avg_view_pct), avgViewDurationS: r.avg_view_duration_s === null ? null : Number(r.avg_view_duration_s),
       };
     })
     .sort((a, b) => +b.acceptedAt - +a.acceptedAt);
@@ -129,11 +143,11 @@ function groupBy(perf: PostPerformance[], keyOf: (p: PostPerformance) => string 
   const m = new Map<string, Group>();
   for (const p of perf) {
     const k = keyOf(p);
-    if (!k || p.impressions === null) continue;
+    if (!k || p.exposure === null) continue;
     const g = m.get(k) ?? { key: k, posts: 0, impressions: 0, engagements: 0, engagementRate: null };
     g.posts++;
-    g.impressions += p.impressions;
-    g.engagements += (p.reactions ?? 0) + (p.comments ?? 0) + (p.reshares ?? 0);
+    g.impressions += p.exposure;
+    g.engagements += (p.reactions ?? 0) + (p.comments ?? 0) + (p.reshares ?? 0) + (p.saves ?? 0);
     m.set(k, g);
   }
   return [...m.values()].map((g) => ({ ...g, engagementRate: g.impressions ? g.engagements / g.impressions : null })).sort((a, b) => (b.engagementRate ?? 0) - (a.engagementRate ?? 0));
@@ -142,8 +156,8 @@ function groupBy(perf: PostPerformance[], keyOf: (p: PostPerformance) => string 
 /** Aggregates computed only from stored real metrics. Sample sizes are returned with every group. */
 export async function analyticsSummary(workspaceId: string, tz: string, days = 90) {
   const perf = (await postPerformance(workspaceId, days)).filter((p) => !p.isMock);
-  const withImp = perf.filter((p) => p.impressions !== null);
-  const totals = withImp.reduce((t, p) => ({ impressions: t.impressions + (p.impressions ?? 0), reactions: t.reactions + (p.reactions ?? 0), comments: t.comments + (p.comments ?? 0), reshares: t.reshares + (p.reshares ?? 0) }), { impressions: 0, reactions: 0, comments: 0, reshares: 0 });
+  const withImp = perf.filter((p) => p.exposure !== null);
+  const totals = withImp.reduce((t, p) => ({ impressions: t.impressions + (p.exposure ?? 0), reactions: t.reactions + (p.reactions ?? 0), comments: t.comments + (p.comments ?? 0), reshares: t.reshares + (p.reshares ?? 0) }), { impressions: 0, reactions: 0, comments: 0, reshares: 0 });
   const published = await q1<{ n: number }>(`SELECT count(*)::int n FROM publications WHERE workspace_id=$1 AND NOT is_mock AND accepted_at > now() - make_interval(days => $2)`, [workspaceId, days]);
   return {
     days,

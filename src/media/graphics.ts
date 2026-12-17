@@ -9,6 +9,9 @@ import opentype, { type Font } from "opentype.js";
  * and overflow detection. No user-supplied SVG/HTML is ever interpreted.
  */
 export const TEMPLATE_VERSION = 1;
+/** Canvas sizes: LinkedIn square/landscape, Instagram 4:5 portrait, 9:16 vertical (Reels/Shorts), YouTube 16:9 thumbnail. */
+export const SIZES = { square: [1080, 1080], landscape: [1200, 627], portrait: [1080, 1350], vertical: [1080, 1920], youtube: [1280, 720] } as const;
+export type GraphicSize = keyof typeof SIZES;
 export const TEMPLATES = ["book-spotlight", "educational-tip", "product-offer"] as const;
 export type TemplateId = (typeof TEMPLATES)[number];
 
@@ -22,7 +25,7 @@ export type GraphicInput = {
   cta?: string;
   footerUrl?: string;
   coverPath?: string | null;
-  size?: "square" | "landscape";
+  size?: GraphicSize;
   /** Chip text for the educational-tip layout (default: practical tip). */
   label?: string;
   /** "center" vertically centres text-only layouts (used by video scenes). Ignored when a CTA or cover is drawn. */
@@ -125,8 +128,7 @@ export async function renderGraphic(input: GraphicInput): Promise<{ png: Buffer;
 
 async function renderAt(input: GraphicInput, s: number): Promise<{ png: Buffer; width: number; height: number; warnings: string[] }> {
   const F = loadFonts();
-  const W = input.size === "landscape" ? 1200 : 1080;
-  const H = input.size === "landscape" ? 627 : 1080;
+  const [W, H] = SIZES[input.size ?? "square"];
   const accent = safeColor(input.accentColor, "#FF6A27");
   const pad = Math.round(W * 0.07);
   const warnings: string[] = [];

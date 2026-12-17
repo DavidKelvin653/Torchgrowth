@@ -16,7 +16,7 @@ export const PLATFORMS: PlatformSpec[] = [
   { id: "instagram", name: "Instagram (professional account)", implemented: false, textLimit: 2200, maxHashtags: 30, media: ["image", "video"], access: "Meta app with instagram_content_publish and app review; image/video only" },
   { id: "threads", name: "Threads", implemented: false, textLimit: 500, maxHashtags: 1, media: ["text", "image", "video"], access: "Threads API app (threads_content_publish) with Meta review" },
   { id: "x", name: "X (Twitter)", implemented: false, textLimit: 280, maxHashtags: 3, media: ["text", "image", "video"], access: "X API project; posting volume depends on the paid API tier the owner buys" },
-  { id: "youtube", name: "YouTube", implemented: false, textLimit: 5000, maxHashtags: 15, media: ["video"], access: "Google Cloud project with YouTube Data API upload scope and OAuth verification" },
+  { id: "youtube", name: "YouTube (Shorts + videos)", implemented: true, textLimit: 5000, maxHashtags: 15, media: ["video"], access: "Google Cloud project with YouTube Data API v3 + YouTube Analytics API enabled, OAuth client, OAuth consent verification, and a passed API compliance audit for public uploads" },
   { id: "tiktok", name: "TikTok", implemented: false, textLimit: 2200, maxHashtags: 10, media: ["video"], access: "TikTok Content Posting API approval and app audit" },
 ];
 

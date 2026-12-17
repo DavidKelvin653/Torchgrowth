@@ -36,6 +36,7 @@ export type RevisionRow = {
   content_hash: string;
   source: "manual" | "template" | "ai";
   generator: Record<string, unknown>;
+  platform_options: Record<string, unknown>;
   created_at: Date;
   approved_at: Date | null;
   approved_by: string | null;
@@ -48,10 +49,19 @@ export type RevisionInput = {
   destinationUrl: string | null;
   source: "manual" | "template" | "ai";
   generator?: Record<string, unknown>;
+  platformOptions?: Record<string, unknown>;
 };
 
-export function contentHash(i: { caption: string; hashtags: string[]; mediaAssetId: string | null; destinationUrl: string | null; authorUrn: string }) {
-  return sha256Hex(JSON.stringify([i.caption.normalize("NFC"), i.hashtags, i.mediaAssetId, i.destinationUrl, i.authorUrn]));
+export function contentHash(i: { caption: string; hashtags: string[]; mediaAssetId: string | null; destinationUrl: string | null; authorUrn: string; platformOptions?: Record<string, unknown> }) {
+  const base = [i.caption.normalize("NFC"), i.hashtags, i.mediaAssetId, i.destinationUrl, i.authorUrn];
+  // Platform options are hashed only when present, so pre-existing LinkedIn hashes are unchanged.
+  return sha256Hex(JSON.stringify(i.platformOptions && Object.keys(i.platformOptions).length ? [...base, sortKeys(i.platformOptions)] : base));
+}
+
+function sortKeys(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, sortKeys((v as Record<string, unknown>)[k])]));
+  return v;
 }
 
 export async function transition(c: Queryable, postId: string, to: PostState, actor: string, reason?: string, expectFrom?: PostState[]) {
@@ -108,12 +118,12 @@ export async function createPost(
 
 async function insertRevision(c: Queryable, post: PostRow, connectionId: string, authorUrn: string, r: RevisionInput, userId: string | null) {
   const next = await q1<{ n: number }>(`SELECT COALESCE(MAX(revision_no),0)+1 AS n FROM post_revisions WHERE post_id=$1`, [post.id], c);
-  const hash = contentHash({ caption: r.caption, hashtags: r.hashtags, mediaAssetId: r.mediaAssetId, destinationUrl: r.destinationUrl, authorUrn });
+  const hash = contentHash({ caption: r.caption, hashtags: r.hashtags, mediaAssetId: r.mediaAssetId, destinationUrl: r.destinationUrl, authorUrn, platformOptions: r.platformOptions });
   const rev = (await q1<RevisionRow>(
     `INSERT INTO post_revisions(post_id, workspace_id, revision_no, caption, hashtags, media_asset_id, destination_url,
-        author_connection_id, author_urn, content_hash, source, generator, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-    [post.id, post.workspace_id, next!.n, r.caption, r.hashtags, r.mediaAssetId, r.destinationUrl, connectionId, authorUrn, hash, r.source, JSON.stringify(r.generator ?? {}), userId],
+        author_connection_id, author_urn, content_hash, source, generator, created_by, platform_options)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+    [post.id, post.workspace_id, next!.n, r.caption, r.hashtags, r.mediaAssetId, r.destinationUrl, connectionId, authorUrn, hash, r.source, JSON.stringify(r.generator ?? {}), userId, JSON.stringify(r.platformOptions ?? {})],
     c,
   ))!;
   await q(`UPDATE posts SET latest_revision_id=$2, updated_at=now() WHERE id=$1`, [post.id, rev.id], c);
