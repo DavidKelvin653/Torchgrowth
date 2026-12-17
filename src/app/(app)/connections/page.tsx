@@ -3,9 +3,11 @@ import { requireWs } from "@/lib/page";
 import { listConnections, publicConnection } from "@/domain/connections";
 import { env, linkedinConfigured, mockProviderAllowed } from "@/lib/env";
 import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
-import { ConnectButtons, ConnectionActions } from "./actions";
+import { ConnectButtons, ConnectionActions, PlatformConnect } from "./actions";
+import { oauthProvider } from "@/providers/oauth";
 
 export const metadata = { title: "Connected Accounts" };
+const PLATFORM_LABEL: Record<string, string> = { linkedin: "LinkedIn personal profile", youtube: "YouTube channel", google_ads: "Google Ads account (reporting only)", instagram: "Instagram professional account", mock: "MOCK account" };
 
 const STATUS: Record<string, { tone: "ok" | "warn" | "bad" | "muted"; label: string }> = {
   ACTIVE: { tone: "ok", label: "Connected & confirmed" },
@@ -50,7 +52,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                       {c.avatarUrl ? <img src={c.avatarUrl} alt="" width={48} height={48} className="size-12 rounded-full object-cover" /> : <div className="grid size-12 place-items-center rounded-full bg-[#0A66C2] text-lg font-bold">in</div>}
                       <div className="min-w-0 flex-1">
                         <p className="font-bold">{c.displayName ?? "LinkedIn member"} {c.isMock && <Badge tone="warn">MOCK, publishes nothing</Badge>}</p>
-                        <p className="text-sm text-muted">LinkedIn personal profile · ref {c.accountRef}</p>
+                        <p className="text-sm text-muted">{PLATFORM_LABEL[c.provider] ?? c.provider} · ref {c.accountRef}</p>
                       </div>
                       <Badge tone={st.tone}>{st.label}</Badge>
                     </div>
@@ -64,7 +66,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                     {c.statusReason && <p className="mt-2 text-sm text-warn">{c.statusReason}</p>}
                     {c.lastCheckDetail && <p className="mt-1 text-xs text-muted">Last health check: {c.lastCheckOk === false ? "✕" : c.lastCheckOk ? "✓" : "•"} {c.lastCheckDetail}</p>}
                     {c.pendingDisplayName && <p className="mt-2 text-sm text-bad">Last reconnect returned: {c.pendingDisplayName} (ref {c.pendingAccountRef}). Not bound.</p>}
-                    <ConnectionActions id={c.id} status={c.status} name={c.displayName ?? "this profile"} workspace={ws.name} isMock={c.isMock} />
+                    <ConnectionActions id={c.id} status={c.status} name={c.displayName ?? "this profile"} workspace={ws.name} isMock={c.isMock} provider={c.provider} />
                   </li>
                 );
               })}
@@ -81,6 +83,12 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                 <p className="mt-1 text-muted">Missing: {missing.join(", ")}. Follow docs/linkedin-setup.md, set these as server environment variables, then restart.</p>
               </div>
             )}
+          </Card>
+          <Card>
+            <CardTitle title="Connect other platforms" subtitle="Official OAuth with your own developer apps. Each account must be confirmed before use." />
+            <PlatformConnect platforms={(["youtube", "google_ads"] as const).map((id) => { const p = oauthProvider(id); return { id, label: p.label, configured: p.configured(), missing: p.missingConfig(),
+              note: id === "youtube" ? "Uploads Shorts/videos and reads statistics, comments and audience analytics for your channel." : "Read-only: spend, clicks and conversions for campaigns you link in the Boost Centre." }; })} />
+            <p className="mt-3 text-xs text-muted">Instagram: not available yet. The integration is being verified against Meta&apos;s documentation.</p>
           </Card>
           <Card>
             <CardTitle icon={<ShieldCheck size={20} />} title="What is requested" />

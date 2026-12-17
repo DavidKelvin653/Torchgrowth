@@ -206,7 +206,7 @@ test("phase 2: carousel post, budget planner, owner metrics → analytics, optim
   await page.getByLabel("Product price").fill("15000");
   await page.getByLabel("Gross margin %").fill("60");
   await page.getByRole("button", { name: "Create plan" }).click();
-  await expect(page.getByText("Masterclass launch")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Masterclass launch" })).toBeVisible();
   await expect(page.getByText("NGN 180", { exact: true })).toBeVisible();
   await expect(page.getByText(/headroom per sale/)).toBeVisible();
   await page.getByLabel("Period start").fill("2027-01-01");
@@ -271,6 +271,47 @@ test("pre-launch: go-live checklist, send preview and Android install files", as
   expect((await request.get("/offline.html")).status()).toBe(200);
 });
 
+test("MVP 2: tracking bots, tracked link redirect + conversion, daily report, honest platform states", async ({ page, request }) => {
+  await login(page);
+  await page.goto("/bots");
+  for (const name of ["Torch Performance", "Torch Trends", "Torch Competitor", "Torch Conversion", "Torch Advertising", "Torch GitHub", "Torch Opportunity", "Torch Feedback", "Torch Strategy", "Torch Guardian"])
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+  const guardian = page.locator("section", { has: page.getByRole("heading", { name: "Torch Guardian" }) });
+  await guardian.getByRole("button", { name: "Turn on" }).click();
+  await expect(guardian.getByRole("button", { name: "Turn off" })).toBeVisible();
+  await guardian.getByRole("button", { name: "Run now" }).click();
+  await expect(guardian.getByText(/^ok: \d+ item\(s\) need attention\.$/)).toBeVisible();
+  const trends = page.locator("section", { has: page.getByRole("heading", { name: "Torch Trends" }) });
+  await expect(trends.getByText("Needs a connected, confirmed youtube account")).toBeVisible();
+
+  await page.goto("/conversions");
+  await page.getByLabel("Destination (https)").fill("https://example.com/money-mechanics");
+  await page.getByLabel("Label").fill("Book link");
+  await page.getByRole("button", { name: "Create link" }).click();
+  const code = (await page.getByText(/Created: /).textContent())!.match(/\/r\/([A-Za-z0-9_-]+)/)![1]!;
+  const r = await request.get(`/r/${code}`, { maxRedirects: 0, headers: { "user-agent": "Mozilla/5.0 (Linux; Android 14) Mobile" } });
+  expect(r.status()).toBe(302);
+  expect(r.headers()["location"]).toBe("https://example.com/money-mechanics");
+  await page.getByLabel("Amount").fill("15000");
+  await page.getByLabel("From link").selectOption({ label: "Book link" });
+  const [sale] = await Promise.all([page.waitForResponse((x) => x.url().endsWith("/api/conversions")), page.getByRole("button", { name: "Record sale" }).click()]);
+  expect(sale.status(), await sale.text()).toBe(200);
+  await page.reload();
+  await expect(page.getByRole("cell", { name: "100.0%" })).toBeVisible();
+
+  await page.goto("/reports");
+  await page.getByRole("button", { name: /Generate today/ }).click();
+  await expect(page.getByText(/^Report for \d{4}-\d{2}-\d{2}$/)).toBeVisible();
+
+  await page.goto("/youtube");
+  await expect(page.getByText("Not configured")).toBeVisible();
+  await expect(page.getByText(/Server is missing YOUTUBE_CLIENT_ID/)).toBeVisible();
+  await page.goto("/instagram");
+  await expect(page.getByText("Not available yet")).toBeVisible();
+  await page.goto("/competitors");
+  await expect(page.getByText("LinkedIn's API exposes no competitor data for personal profiles, and scraping is not allowed.")).toBeVisible();
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
@@ -278,7 +319,7 @@ test("T26: worker offline is shown", async ({ page }) => {
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/launch", "/connections", "/studio", "/library", "/calendar", "/campaigns", "/history", "/analytics", "/budget", "/roadmap", "/settings"];
+const PAGES = ["/", "/launch", "/connections", "/studio", "/youtube", "/instagram", "/library", "/calendar", "/campaigns", "/history", "/intelligence", "/opportunities", "/competitors", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/roadmap", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

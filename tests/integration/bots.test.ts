@@ -123,7 +123,7 @@ describe("individual bots", () => {
       res.writeHead(200).end(JSON.stringify({ items: uploads }));
     }, "YOUTUBE_API_BASE_OVERRIDE");
     await listBots(ws);
-    await runBot(ws, "competitor", { manual: true });
+    expect((await runBot(ws, "competitor", { manual: true })).status).toBe("ok");
     uploads = [{ contentDetails: { videoId: "v2" }, snippet: { title: "Budgeting for founders" } }, ...uploads];
     await runBot(ws, "competitor", { manual: true });
     expect((await listFindings(ws, { bot: "competitor" })).map((f) => f.title)).toContain("Rival Money published: Budgeting for founders");
@@ -152,7 +152,7 @@ describe("individual bots", () => {
     expect(await resolveClick("nonexistent", null, null)).toBeNull();
     await q(`INSERT INTO link_clicks(link_id, device) SELECT $1, 'mobile' FROM generate_series(1, 60)`, [link.id]);
     await listBots(ws);
-    await runBot(ws, "conversion", { manual: true });
+    expect((await runBot(ws, "conversion", { manual: true })).status).toBe("ok");
     expect((await listFindings(ws, { bot: "conversion" }))[0]!.title).toMatch(/61 clicks, no recorded sales/);
     await recordConversion(ws, { occurredAt: new Date(), revenue: 15000, currency: "NGN", linkCode: link.code, externalRef: "order-1", source: "webhook" }, "webhook");
     expect((await recordConversion(ws, { occurredAt: new Date(), revenue: 15000, currency: "NGN", linkCode: link.code, externalRef: "order-1", source: "webhook" }, "webhook")).duplicate).toBe(true);
@@ -167,7 +167,7 @@ describe("individual bots", () => {
     const p = await q1<{ id: string }>(`INSERT INTO ad_budget_plans(workspace_id, name, platform, objective, currency, total_budget, starts_on, ends_on) VALUES ($1,'Launch','Meta','conversions','NGN',30000,current_date - 5, current_date + 20) RETURNING id`, [ws]);
     await q(`INSERT INTO ad_results(workspace_id, plan_id, period_start, period_end, spend, clicks, conversions, revenue) VALUES ($1,$2,current_date-5,current_date-1,6000,40,1,4000)`, [ws, p!.id]);
     await listBots(ws);
-    await runBot(ws, "advertising", { manual: true });
+    expect((await runBot(ws, "advertising", { manual: true })).status).toBe("ok");
     expect((await listFindings(ws, { bot: "advertising" })).map((f) => f.kind)).toContain("low_roas");
   });
   it("GitHub: security advisories for installed packages (SIMULATED API)", async () => {
@@ -177,7 +177,7 @@ describe("individual bots", () => {
       res.writeHead(200).end(JSON.stringify({ tag_name: "v99.0.0" }));
     }, "GITHUB_API_BASE_OVERRIDE");
     await listBots(ws);
-    await runBot(ws, "github", { manual: true });
+    expect((await runBot(ws, "github", { manual: true })).status).toBe("ok");
     const f = await listFindings(ws, { bot: "github" });
     expect(f[0]).toMatchObject({ severity: "danger", kind: "security_advisory" });
     expect(f.some((x) => x.kind === "major_release")).toBe(true);
@@ -186,7 +186,7 @@ describe("individual bots", () => {
     await seedConnection(ws);
     await seedProduct(ws);
     await listBots(ws);
-    await runBot(ws, "strategy", { manual: true });
+    expect((await runBot(ws, "strategy", { manual: true })).status).toBe("ok");
     const drafts = await q<{ status: string; scheduled_at: Date | null; arm: string }>(`SELECT p.status, p.scheduled_at, r.generator->>'arm' arm FROM posts p JOIN post_revisions r ON r.id=p.latest_revision_id`);
     expect(drafts).toHaveLength(2);
     expect(drafts.every((d) => d.status === "AWAITING_APPROVAL" && d.scheduled_at === null)).toBe(true);
@@ -201,13 +201,13 @@ describe("individual bots", () => {
     const camp = await q1<{ id: string }>(`INSERT INTO campaigns(workspace_id, connection_id, name, product_ids, weekdays, local_time, timezone, starts_on, status, authorized_policy_version) VALUES ($1,$2,'Daily',$3,'{1}','09:00','Africa/Lagos',current_date,'ACTIVE',1) RETURNING id`, [ws, conn, [product]]);
     for (let i = 0; i < 3; i++) await q(`INSERT INTO posts(workspace_id, connection_id, campaign_id, status) VALUES ($1,$2,$3,'FAILED')`, [ws, conn, camp!.id]);
     await listBots(ws);
-    await runBot(ws, "guardian", { manual: true });
+    expect((await runBot(ws, "guardian", { manual: true })).status).toBe("ok");
     expect((await q1<{ status: string }>(`SELECT status FROM campaigns WHERE id=$1`, [camp!.id]))!.status).toBe("PAUSED");
     expect((await q1<{ actor: string }>(`SELECT actor FROM audit_events WHERE action='campaign.auto_pause'`))!.actor).toBe("bot:guardian");
   });
   it("Opportunity + daily report work from real data only", async () => {
     await listBots(ws);
-    await runBot(ws, "opportunity", { manual: true });
+    expect((await runBot(ws, "opportunity", { manual: true })).status).toBe("ok");
     expect((await listFindings(ws, { bot: "opportunity" })).map((f) => f.kind)).toContain("calendar_gap");
     const rep = await buildDailyReport(ws, "Africa/Lagos", new Date().toISOString().slice(0, 10));
     expect(rep).toMatchObject({ published: [], conversions: { count: 0, revenue: 0 } });

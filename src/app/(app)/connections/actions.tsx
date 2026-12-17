@@ -22,7 +22,7 @@ export function ConnectButtons({ linkedinReady, mockAllowed }: { linkedinReady: 
   );
 }
 
-export function ConnectionActions({ id, status, name, workspace, isMock }: { id: string; status: string; name: string; workspace: string; isMock: boolean }) {
+export function ConnectionActions({ id, status, name, workspace, isMock, provider = "linkedin" }: { id: string; status: string; name: string; workspace: string; isMock: boolean; provider?: string }) {
   const api = useApi();
   const { run, busy, error } = useAction();
   const [ack, setAck] = useState(false);
@@ -40,7 +40,7 @@ export function ConnectionActions({ id, status, name, workspace, isMock }: { id:
       <div className="flex flex-wrap gap-2">
         {!isMock && status === "ACTIVE" && <TestConnection id={id} />}
         {!isMock && status !== "DISCONNECTED" && (
-          <Button size="sm" disabled={busy} onClick={() => run(async () => { const r = await api<{ url: string }>("/api/connections/linkedin/start", { body: { reconnectConnectionId: id } }); window.location.href = r.url; }, { refresh: false })}>Reconnect</Button>
+          <Button size="sm" disabled={busy} onClick={() => run(async () => { const r = await api<{ url: string }>(`/api/connections/${provider}/start`, { body: { reconnectConnectionId: id } }); window.location.href = r.url; }, { refresh: false })}>Reconnect</Button>
         )}
         {status !== "DISCONNECTED" && (
           <Button size="sm" variant="danger" disabled={busy} onClick={() => {
@@ -64,5 +64,26 @@ function TestConnection({ id }: { id: string }) {
       {msg && <span role="status" className="mt-1 text-xs text-muted">{msg}</span>}
       <ErrorText error={error} />
     </span>
+  );
+}
+
+
+/** Connect buttons for the other supported platforms. Disabled with the reason when the server isn't configured. */
+export function PlatformConnect({ platforms }: { platforms: { id: string; label: string; configured: boolean; missing: string[]; note: string }[] }) {
+  const api = useApi();
+  const { run, busy, error } = useAction();
+  return (
+    <div className="space-y-3">
+      {platforms.map((p) => (
+        <div key={p.id} className="rounded-[10px] border border-line p-3">
+          <Button className="w-full" variant={p.configured ? "primary" : "secondary"} disabled={!p.configured || busy}
+            onClick={() => run(async () => { const r = await api<{ url: string }>(`/api/connections/${p.id}/start`, { body: {} }); window.location.href = r.url; }, { refresh: false })}>
+            Connect {p.label}
+          </Button>
+          <p className="mt-1.5 text-xs text-muted">{p.configured ? p.note : `Server not configured: missing ${p.missing.join(", ")}.`}</p>
+        </div>
+      ))}
+      <ErrorText error={error} />
+    </div>
   );
 }

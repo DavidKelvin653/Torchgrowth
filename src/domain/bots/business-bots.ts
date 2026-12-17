@@ -136,7 +136,7 @@ export const guardianBot: BotDefinition = {
       const chk = checkCaption(p.caption, [], null, brand.forbiddenClaims);
       if (!chk.ok) findings.push({ kind: "policy_risk", severity: "warning", title: "A pending post breaks your content rules", detail: chk.errors.join("; "), data: { postId: p.id }, dedupeKey: `policy:${p.id}` });
     }
-    for (const qu of await q<{ provider: string; units: number; connection_id: string }>(`SELECT provider, units, connection_id FROM api_quota_usage u JOIN social_connections c ON c.id=u.connection_id WHERE c.workspace_id=$1 AND u.day >= current_date - 1`, [ws])) {
+    for (const qu of await q<{ provider: string; units: number; connection_id: string }>(`SELECT u.provider, u.units, u.connection_id FROM api_quota_usage u JOIN social_connections c ON c.id=u.connection_id WHERE c.workspace_id=$1 AND u.day >= current_date - 1`, [ws])) {
       const limit = qu.provider === "youtube" ? env().YOUTUBE_DAILY_QUOTA : null;
       if (limit && qu.units >= limit * 0.8) findings.push({ kind: "quota_high", severity: "warning", title: `${qu.provider} API quota ${Math.round((qu.units / limit) * 100)}% used today`, detail: "Uploads may wait until the daily reset (midnight Pacific Time for YouTube).", dedupeKey: `quota:${qu.connection_id}:${ctx.now.toISOString().slice(0, 10)}` });
     }

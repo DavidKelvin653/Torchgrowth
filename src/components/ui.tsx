@@ -29,7 +29,7 @@ export function Button({ className, variant, size, asChild, ...p }: ComponentPro
 }
 
 export function Card({ className, ...p }: ComponentProps<"section">) {
-  return <section className={cn("card p-4 sm:p-5", className)} {...p} />;
+  return <section className={cn("card min-w-0 p-4 sm:p-5", className)} {...p} />;
 }
 
 export function CardTitle({ icon, title, subtitle, action }: { icon?: ReactNode; title: string; subtitle?: string; action?: ReactNode }) {
@@ -108,4 +108,23 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
 export function fmtDate(d: Date | string | null | undefined, tz: string, withTime = true) {
   if (!d) return "—";
   return new Intl.DateTimeFormat("en-GB", { timeZone: tz, day: "2-digit", month: "short", year: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}) }).format(new Date(d));
+}
+
+/** One vocabulary for capability states across the app. Text always accompanies colour. */
+export const CAPABILITY: Record<string, { tone: "ok" | "warn" | "bad" | "info" | "muted" | "ember"; label: string }> = {
+  ready: { tone: "ok", label: "Ready" },
+  connected: { tone: "ok", label: "Connected" },
+  disconnected: { tone: "muted", label: "Disconnected" },
+  not_configured: { tone: "warn", label: "Not configured" },
+  needs_connection: { tone: "warn", label: "Needs connection" },
+  permission_restricted: { tone: "bad", label: "Permission restricted" },
+  unavailable: { tone: "muted", label: "Unavailable" },
+  simulated: { tone: "info", label: "Simulated (tests only)" },
+  error: { tone: "bad", label: "Error" },
+  ok: { tone: "ok", label: "OK" },
+  skipped: { tone: "muted", label: "Skipped" },
+};
+export function CapabilityBadge({ status, label }: { status: string; label?: string }) {
+  const c = CAPABILITY[status] ?? { tone: "muted" as const, label: status };
+  return <Badge tone={c.tone}>{label ?? c.label}</Badge>;
 }

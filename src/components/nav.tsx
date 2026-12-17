@@ -2,23 +2,41 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { Binoculars, Bot, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
-export const NAV = [
-  { href: "/", label: "Dashboard", icon: Home },
-  { href: "/launch", label: "Go Live Checklist", short: "Go live", icon: Rocket },
-  { href: "/connections", label: "Connected Accounts", short: "Accounts", icon: Link2 },
-  { href: "/studio", label: "Content Studio", short: "Studio", icon: PenSquare },
-  { href: "/library", label: "Products & Media", short: "Library", icon: BookOpen },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays },
-  { href: "/campaigns", label: "Campaigns", icon: Megaphone },
-  { href: "/history", label: "Publication History", short: "History", icon: ScrollText },
-  { href: "/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/budget", label: "Ad Budget Planner", short: "Budget", icon: Calculator },
-  { href: "/settings", label: "Settings", icon: Settings },
+type Item = { href: string; label: string; short?: string; icon: typeof Home };
+
+/** Grouped navigation. Every item is a working page; "Later" items are labelled. */
+export const SECTIONS: { title: string; items: Item[] }[] = [
+  { title: "Publish", items: [
+    { href: "/", label: "Dashboard", icon: Home },
+    { href: "/launch", label: "Go Live Checklist", short: "Go live", icon: Rocket },
+    { href: "/connections", label: "Connected Accounts", short: "Accounts", icon: Link2 },
+    { href: "/studio", label: "Content Studio", short: "Studio", icon: PenSquare },
+    { href: "/youtube", label: "YouTube Studio", short: "YouTube", icon: MonitorPlay },
+    { href: "/instagram", label: "Instagram Studio", short: "Instagram", icon: Camera },
+    { href: "/library", label: "Products & Media", short: "Library", icon: BookOpen },
+    { href: "/calendar", label: "Calendar", icon: CalendarDays },
+    { href: "/campaigns", label: "Campaigns", icon: Megaphone },
+    { href: "/history", label: "Publication History", short: "History", icon: ScrollText },
+  ] },
+  { title: "Grow", items: [
+    { href: "/intelligence", label: "Growth Intelligence", short: "Intelligence", icon: Brain },
+    { href: "/opportunities", label: "Opportunity Centre", short: "Opportunities", icon: Lightbulb },
+    { href: "/competitors", label: "Competitor Intelligence", short: "Competitors", icon: Binoculars },
+    { href: "/conversions", label: "Conversion Analytics", short: "Conversions", icon: MousePointerClick },
+    { href: "/analytics", label: "Post Analytics", short: "Analytics", icon: BarChart3 },
+    { href: "/reports", label: "Daily Growth Reports", short: "Reports", icon: Newspaper },
+  ] },
+  { title: "Automate & boost", items: [
+    { href: "/bots", label: "Tracking Bots", short: "Bots", icon: Bot },
+    { href: "/budget", label: "Boost Centre", short: "Boost", icon: Calculator },
+    { href: "/settings", label: "Settings", icon: Settings },
+  ] },
 ];
+export const NAV: Item[] = SECTIONS.flatMap((s) => s.items);
 
 /** Roadmap entry: clearly labelled, leads to an honest status page (no non-functional ad controls). */
 export const ROADMAP = { href: "/roadmap", label: "Ads Manager", short: "Roadmap", icon: MapIcon };
@@ -28,19 +46,23 @@ const isActive = (path: string, href: string) => (href === "/" ? path === "/" : 
 export function SideNav() {
   const path = usePathname();
   return (
-    <nav aria-label="Main" className="flex flex-col gap-1">
-      {NAV.map((n) => (
-        <Link key={n.href} href={n.href} aria-current={isActive(path, n.href) ? "page" : undefined}
-          className={cn("flex min-h-11 items-center gap-3 rounded-[10px] px-3 text-[15px] font-medium text-muted hover:bg-elevated hover:text-fg",
-            isActive(path, n.href) && "bg-gradient-to-r from-ember/25 to-ember/5 text-fg ring-1 ring-ember/40")}>
-          <n.icon size={19} className={isActive(path, n.href) ? "text-ember" : ""} aria-hidden />
-          <span className="lg:inline md:hidden">{n.label}</span>
-        </Link>
+    <nav aria-label="Main" className="flex flex-col gap-0.5">
+      {SECTIONS.map((sec) => (
+        <div key={sec.title} className="mb-2">
+          <p className="mb-1 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-muted/70 lg:block">{sec.title}</p>
+          {sec.items.map((n) => (
+            <Link key={n.href} href={n.href} aria-current={isActive(path, n.href) ? "page" : undefined} title={n.label}
+              className={cn("flex min-h-10 items-center gap-3 rounded-[10px] px-3 text-[14.5px] font-medium text-muted hover:bg-elevated hover:text-fg",
+                isActive(path, n.href) && "bg-gradient-to-r from-ember/25 to-ember/5 text-fg ring-1 ring-ember/40")}>
+              <n.icon size={18} className={isActive(path, n.href) ? "text-ember" : ""} aria-hidden />
+              <span className="lg:inline md:hidden">{n.label}</span>
+            </Link>
+          ))}
+        </div>
       ))}
-      <div className="my-2 border-t border-line" />
       <Link href={ROADMAP.href} aria-current={isActive(path, ROADMAP.href) ? "page" : undefined}
-        className={cn("flex min-h-11 items-center gap-3 rounded-[10px] px-3 text-[15px] font-medium text-muted/80 hover:bg-elevated hover:text-fg", isActive(path, ROADMAP.href) && "bg-elevated text-fg")}>
-        <ROADMAP.icon size={19} aria-hidden />
+        className={cn("flex min-h-10 items-center gap-3 rounded-[10px] px-3 text-[14.5px] font-medium text-muted/80 hover:bg-elevated hover:text-fg", isActive(path, ROADMAP.href) && "bg-elevated text-fg")}>
+        <ROADMAP.icon size={18} aria-hidden />
         <span className="lg:inline md:hidden">{ROADMAP.label}</span>
         <span className="ml-auto hidden rounded-full border border-line px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted lg:inline">Later</span>
       </Link>

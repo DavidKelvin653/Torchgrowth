@@ -36,3 +36,7 @@ export const ytVideos = (auth: ConnectionAuth, ids: string[]) =>
 export const ytCommentThreads = (auth: ConnectionAuth, videoId: string) =>
   get<{ items?: { id: string; snippet?: { totalReplyCount?: number; topLevelComment?: { snippet?: { textOriginal?: string; authorDisplayName?: string; publishedAt?: string; likeCount?: number } } } }[] }>(
     auth, `commentThreads?part=snippet&videoId=${encodeURIComponent(videoId)}&maxResults=50&order=time&textFormat=plainText`);
+
+/** Resolves a public channel by @handle (1 quota unit). */
+export const ytChannelByHandle = (auth: ConnectionAuth, handle: string) =>
+  get<{ items?: { id: string; snippet?: { title?: string } }[] }>(auth, `channels?part=snippet&forHandle=${encodeURIComponent(handle.startsWith("@") ? handle : `@${handle}`)}`);

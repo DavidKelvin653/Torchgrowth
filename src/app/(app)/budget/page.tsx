@@ -4,20 +4,32 @@ import { requireWs } from "@/lib/page";
 import { q } from "@/lib/db";
 import { computePlan, type PlanInput, type ResultRow } from "@/domain/budget";
 import { Badge, Card, CardTitle, Empty, PageHeader } from "@/components/ui";
-import { DeletePlan, NewPlanForm, ResultForm } from "./forms";
+import { DeletePlan, NewPlanForm, PromotionPreview, ResultForm } from "./forms";
+import { CapabilityBadge } from "@/components/ui";
+import { oauthProvider } from "@/providers/oauth";
+import { youtubeAudience } from "@/domain/intelligence";
+import { q1 } from "@/lib/db";
 
-export const metadata = { title: "Ad Budget Planner" };
+export const metadata = { title: "Boost Centre" };
 
 export default async function BudgetPage() {
   const { ws } = await requireWs();
   const plans = await q<PlanInput & { id: string; name: string; platform: string; currency: string }>(`SELECT * FROM ad_budget_plans WHERE workspace_id=$1 ORDER BY created_at DESC`, [ws.id]);
   const results = await q<ResultRow & { plan_id: string; period_start: string; period_end: string }>(`SELECT * FROM ad_results WHERE workspace_id=$1 ORDER BY period_start`, [ws.id]);
   const today = DateTime.now().setZone(ws.timezone).toISODate()!;
+  const gads = oauthProvider("google_ads");
+  const gadsConn = await q1<{ display_name: string | null; status: string }>(`SELECT display_name, status FROM social_connections WHERE workspace_id=$1 AND provider='google_ads' AND status <> 'DISCONNECTED' LIMIT 1`, [ws.id]);
+  const audience = await youtubeAudience(ws.id).catch((e: Error) => ({ error: e.message }));
+  const promo = await q<{ id: string; caption: string; media_asset_id: string | null; media_kind: string | null; provider: string; display_name: string | null }>(
+    `SELECT p.id, r.caption, r.media_asset_id, a.kind media_kind, c.provider, c.display_name FROM publications pb JOIN posts p ON p.id=pb.post_id JOIN post_revisions r ON r.id=pb.revision_id
+       JOIN social_connections c ON c.id=pb.connection_id LEFT JOIN assets a ON a.id=r.media_asset_id WHERE pb.workspace_id=$1 ORDER BY pb.accepted_at DESC LIMIT 20`, [ws.id]);
   return (
     <>
-      <PageHeader title="Ad Budget Planner" subtitle="Plan spend, check affordability and track pacing. Calculations use only your numbers and the real results you record." />
+      <PageHeader title="Boost Centre" subtitle="Plan paid promotion, check affordability, ROAS and pacing, and understand your audience. Calculations use only your numbers and real results." />
       <Card className="mb-4 ember-glow">
         <CardTitle icon={<ShieldCheck size={20} />} title="You stay in control of ad money" />
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><b>Google Ads reporting</b><CapabilityBadge status={!gads.configured() ? "not_configured" : gadsConn ? (gadsConn.status === "ACTIVE" ? "connected" : "permission_restricted") : "needs_connection"} />
+          <b className="ml-3">Meta Ads reporting</b><CapabilityBadge status="unavailable" label="Not available yet" /></div>
         <p className="text-sm text-muted">Torch Growth never holds, charges or spends advertising money. You pay LinkedIn, Meta, Google or TikTok directly in their own ad tools. This planner tells you how much you can afford and whether you are on pace. It does not launch ads.</p>
       </Card>
       <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
@@ -44,6 +56,8 @@ export default async function BudgetPage() {
                   <div><dt className="text-muted">Projected views</dt><dd className="font-semibold">{c.projected.impressions?.toLocaleString("en-GB") ?? "—"}</dd></div>
                   <div><dt className="text-muted">Projected sales</dt><dd className="font-semibold">{c.projected.conversions?.toLocaleString("en-GB") ?? "—"}</dd></div>
                   <div><dt className="text-muted">Max affordable CPC</dt><dd className="font-semibold">{money(c.maxAffordableCpc)}</dd></div>
+                  <div><dt className="text-muted">Revenue recorded</dt><dd className="font-semibold">{money(c.actual.revenue)}</dd></div>
+                  <div><dt className="text-muted">ROAS</dt><dd className="font-semibold">{c.roas === null ? "—" : c.roas.toFixed(2)}</dd></div>
                 </dl>
                 <p className="mt-2 text-xs text-muted">Projections are simple arithmetic on the numbers shown. Real platform results vary.</p>
                 {c.needs.length > 0 && <p className="mt-3 rounded-[10px] border border-warn/40 bg-warn/10 p-3 text-sm">To calculate more, add: {c.needs.join("; ")}.</p>}
@@ -59,7 +73,23 @@ export default async function BudgetPage() {
             );
           }) : <Empty title="No budget plans yet">Create one to work out a daily budget and the most you can pay per click and still profit.</Empty>}
         </div>
-        <NewPlanForm today={today} />
+        <div className="space-y-4">
+          <NewPlanForm today={today} />
+          <Card>
+            <CardTitle title="Audience (YouTube, last 90 days)" subtitle="From the YouTube Analytics API. No estimates." />
+            {audience === null ? <p className="text-sm text-muted">Connect a YouTube channel to see real audience data.</p>
+              : "error" in audience ? <p className="text-sm text-warn">{audience.error}</p>
+              : audience.demographics.length === 0 ? <p className="text-sm text-muted">YouTube has not reported audience data yet (it needs enough views).</p>
+              : <>
+                  <ul className="space-y-1 text-sm">{audience.demographics.slice(0, 8).map((d) => <li key={`${d.ageGroup}${d.gender}`}><div className="flex justify-between"><span>{d.ageGroup.replace("age", "")} · {d.gender}</span><span>{d.viewerPercentage.toFixed(1)}%</span></div><div className="progress mt-0.5"><span style={{ width: `${d.viewerPercentage}%` }} /></div></li>)}</ul>
+                  <p className="mt-3 text-sm"><b>Top countries:</b> {audience.countries.map((c) => `${c.country} (${c.views.toLocaleString("en-GB")})`).join(", ")}</p>
+                </>}
+          </Card>
+          <Card>
+            <CardTitle title="Promotion preview" subtitle="How a published post would look as a promoted post, next to your plan. Preview only: create and fund the ad in the ad platform." />
+            <PromotionPreview posts={promo} plans={plans.map((p) => { const c = computePlan(p, results.filter((r) => r.plan_id === p.id), today); return { id: p.id, name: p.name, currency: p.currency, daily: c.dailyBudget, clicks: c.projected.clicks, maxCpc: c.maxAffordableCpc }; })} />
+          </Card>
+        </div>
       </div>
     </>
   );

@@ -56,3 +56,6 @@ textarea.input { min-height: 120px; line-height: 1.5; }
 @keyframes flicker { 0%,100% { transform: scaleY(1) skewX(0deg); } 30% { transform: scaleY(1.06) skewX(-2deg); } 60% { transform: scaleY(.96) skewX(2deg); } }
 .flame { transform-origin: 50% 100%; animation: flicker 2.4s ease-in-out infinite; }
 .flame-inner { transform-origin: 50% 100%; animation: flicker 1.7s ease-in-out infinite reverse; }
+
+/* Long identifiers (permission names, URLs, IDs) must wrap on narrow phones. */
+code { overflow-wrap: anywhere; }

@@ -25,7 +25,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   const post = await q1<{ id: string; status: string; status_reason: string | null; scheduled_at: Date | null; latest_revision_id: string; approved_revision_id: string | null; campaign_id: string | null; connection_id: string; created_at: Date }>(
     `SELECT * FROM posts WHERE workspace_id=$1 AND id=$2`, [ws.id, id]);
   if (!post) notFound();
-  const rev = (await q1<{ id: string; revision_no: number; caption: string; hashtags: string[]; media_asset_id: string | null; destination_url: string | null; content_hash: string; source: string; generator: Record<string, unknown>; approved_at: Date | null; approved_by: string | null; created_at: Date }>(
+  const rev = (await q1<{ platform_options: Record<string, unknown>; id: string; revision_no: number; caption: string; hashtags: string[]; media_asset_id: string | null; destination_url: string | null; content_hash: string; source: string; generator: Record<string, unknown>; approved_at: Date | null; approved_by: string | null; created_at: Date }>(
     `SELECT * FROM post_revisions WHERE id=$1`, [post.latest_revision_id]))!;
   const media = rev.media_asset_id ? await q1<{ kind: string; width: number; height: number; mime: string; byte_size: string }>(`SELECT kind, width, height, mime, byte_size FROM assets WHERE id=$1`, [rev.media_asset_id]) : null;
   const conn = (await q1<{ display_name: string | null; provider: string; status: string; external_account_id: string; avatar_url: string | null }>(`SELECT display_name, provider, status, external_account_id, avatar_url FROM social_connections WHERE id=$1`, [post.connection_id]))!;
@@ -36,7 +36,8 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
     `SELECT source, bucket, captured_at, impressions, reactions, comments, reshares, members_reached, clicks FROM post_metrics WHERE post_id=$1 ORDER BY captured_at DESC`, [id]) : [];
   const slides = media?.kind === "rendered_document" && rev.media_asset_id ? await carouselSlideIds(ws.id, rev.media_asset_id) : [];
   const sendable = !["PROVIDER_ACCEPTED", "VERIFIED", "CANCELLED", "SENDING", "NEEDS_RECONCILIATION"].includes(post.status);
-  const preview = sendable ? await previewLinkedInRequest(ws.id, id) : null;
+  const preview = sendable && ["linkedin", "mock"].includes(conn.provider) ? await previewLinkedInRequest(ws.id, id) : null;
+  const yt = conn.provider === "youtube" ? (rev.platform_options as { title?: string; privacyStatus?: string; format?: string; madeForKids?: boolean; tags?: string[] }) : null;
   const campaign = post.campaign_id ? await q1<{ name: string }>(`SELECT name FROM campaigns WHERE id=$1`, [post.campaign_id]) : null;
   const approved = post.approved_revision_id === post.latest_revision_id;
   const isMock = conn.provider === "mock";
@@ -83,8 +84,9 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
             </Card>
           )}
           <Card>
+            {yt && <p className="mb-3 rounded-[10px] border border-line bg-elevated/40 p-3 text-sm"><b>YouTube:</b> {yt.title} · {yt.format === "short" ? "Short" : "Video"} · {yt.privacyStatus} · made for kids: {yt.madeForKids ? "yes" : "no"}{yt.tags?.length ? ` · tags: ${yt.tags.join(", ")}` : ""}</p>}
             <CardTitle title={`Content: revision ${rev.revision_no}`} subtitle={`${rev.source === "ai" ? "AI-assisted" : rev.source === "template" ? "Template-generated" : "Written manually"} · ${approved ? `approved by ${rev.approved_by?.startsWith("policy:") ? "campaign policy" : "you"} ${fmtDate(rev.approved_at, ws.timezone)}` : "not approved"}`}
-              action={["DRAFT", "AWAITING_APPROVAL", "APPROVED", "SCHEDULED", "FAILED", "BLOCKED", "MISSED", "REAUTH_REQUIRED"].includes(post.status) ? <Button asChild size="sm"><Link href={`/studio?post=${id}`}>Edit</Link></Button> : undefined} />
+              action={conn.provider !== "youtube" && ["DRAFT", "AWAITING_APPROVAL", "APPROVED", "SCHEDULED", "FAILED", "BLOCKED", "MISSED", "REAUTH_REQUIRED"].includes(post.status) ? <Button asChild size="sm"><Link href={`/studio?post=${id}`}>Edit</Link></Button> : undefined} />
             <article className="overflow-hidden rounded-[12px] border border-line bg-[#1d2226]">
               <div className="flex items-center gap-2 p-3">
                 {conn.avatar_url ? <img src={conn.avatar_url} alt="" className="size-10 rounded-full" /> : <div className="grid size-10 place-items-center rounded-full bg-[#0A66C2] text-sm font-bold">in</div>}
