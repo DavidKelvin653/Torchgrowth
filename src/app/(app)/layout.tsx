@@ -68,8 +68,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <div className="ml-auto flex items-center gap-2">
               <InstallButton />
               {stop?.value.stopped && <Badge tone="bad">Publishing stopped</Badge>}
-              <Link href="/" className="hidden sm:block" title={worker.lastSeenAt ? `Last heartbeat ${worker.lastSeenAt.toISOString()}` : "No heartbeat yet"}>{workerBadge}</Link>
-              <Link href="/#notifications" className="relative grid size-11 place-items-center rounded-full text-muted hover:bg-elevated hover:text-fg" aria-label={`Notifications${unread?.n ? `, ${unread.n} unread` : ""}`}>
+              <Link href="/dashboard" className="hidden sm:block" title={worker.lastSeenAt ? `Last heartbeat ${worker.lastSeenAt.toISOString()}` : "No heartbeat yet"}>{workerBadge}</Link>
+              <Link href="/dashboard#notifications" className="relative grid size-11 place-items-center rounded-full text-muted hover:bg-elevated hover:text-fg" aria-label={`Notifications${unread?.n ? `, ${unread.n} unread` : ""}`}>
                 <Bell size={20} />
                 {!!unread?.n && <span className="absolute right-2 top-2 grid min-w-4 place-items-center rounded-full bg-ember px-1 text-[10px] font-bold text-black">{unread.n > 9 ? "9+" : unread.n}</span>}
               </Link>

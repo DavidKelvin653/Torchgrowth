@@ -6,7 +6,7 @@ Read this first in a fresh session, then `CLAUDE.md` and `BUILD_STATUS.md`. Spec
 | Phase | State |
 |---|---|
 | A. Shared AI engine + agent registry | **Done** (this file's "Architecture"). Tested with the AI SDK's mock models only; no real AI provider has been called. |
-| B. Torch Arena homepage + persistent conversations | Not started |
+| B. Torch Arena homepage + persistent conversations | **Done**: `/` is the Arena; old dashboard at `/dashboard`. Direct chat + automatic routing, streaming, history, image attachments, inline approval cards, agent activity roster. Team/Debate/Mission modes are Phase D (not shown in the UI until they work). |
 | C. Connect the seven agents to all operational tools | Partly: 9 read/control tools exist (`src/agents/tools.ts`). Content, media, publishing, scheduling, campaigns and Google Ads tools still to add. |
 | D. Collaboration (Team/Debate/Mission modes) + mission orchestration | Not started |
 | E. Memory + context optimisation (Postgres, optional pgvector) | Not started |
@@ -31,10 +31,16 @@ Read this first in a fresh session, then `CLAUDE.md` and `BUILD_STATUS.md`. Spec
 - **Postiz** (AGPL-3.0): not used; **Ollama**: supported as a provider (no code copied); **FFmpeg**: already used as an external program.
 - Torch never ships or pays for an AI key. A paid provider is used only if it is the owner's preferred provider or the owner allowed fallback to it.
 
-## Next steps (Phase B)
-1. Migration 007: `conversations` (workspace, title, mode, agent, summary, archived) and `messages` (role, agent, content, parts jsonb, attachments, tool events, usage, status).
-2. Make `/` the Torch Arena (move the current dashboard to `/dashboard`, keep it in the nav), with a conversation list, composer with attachments (existing asset upload), automatic agent selection (`routeMessage`) plus a manual agent picker, streaming via `streamAgent` → `toUIMessageStreamResponse`, inline approval cards, and an agent activity strip.
-3. E2E: Arena with no provider configured must say so plainly; with the mock model factory (test-only env), stream a reply.
+## Phase B architecture
+- **DB** `migrations/007_arena.sql`: `conversations` (mode auto|direct|team|debate|mission, agent, summary fields reserved for Phase E) and `messages` (ordered by `seq`; status streaming|complete|error; tool events, route, usage).
+- **Domain** `src/agents/conversations.ts`: `prepareTurn` stores the user message, picks the agent (explicit choice > direct-mode agent > `routeMessage`), opens a `streaming` assistant message and builds model input (last 12 complete messages, assistant turns attributed to their agent, workspace context, images ≤4 MB as image parts, other attachments as references). `completeTurn` / `failTurn` record the outcome. Turns left `streaming` for 10+ minutes are reported as interrupted. One turn at a time per conversation.
+- **API** `/api/arena/conversations` (GET/POST), `/api/arena/conversations/[id]` (GET/PATCH title/DELETE archives), `/api/arena/conversations/[id]/messages` (POST → plain-text stream; `x-agent`, `x-message-id`, `x-route-reason` headers; `consumeStream()` so a reply finishes and is saved even if the phone disconnects).
+- **UI** `src/app/(app)/page.tsx` + `src/app/(app)/_arena/` (`arena.tsx`, safe `markdown.tsx`).
+
+## Next steps (Phase C: connect agents to all tools)
+1. Add tools (each through the Guardian, with tests): content drafts (`generateContent`/Studio functions → posts in AWAITING_APPROVAL, permission `draft`), graphics/video rendering (`/api/content/render*` domain functions), YouTube/Instagram option preparation, schedule an approved post (`publish`, sensitive), campaign pause (control), Google Ads sync (read), tracked links (draft).
+2. Give Creative/Publisher/Boost their tools; show created drafts as links in Arena messages.
+3. Then Phase D (missions on Graphile Worker: `missions`, `mission_tasks`, dependencies, schedule, limits, pause/resume/cancel, Commander planning with structured output), Phase E (memory: `agent_memories` with dedupe hash, full-text retrieval, conversation summarisation into `conversations.summary`), Phase F (autonomous recurring runs within mission limits, approvals inbox page).
 
 ## How to verify
 `pnpm lint && pnpm typecheck && pnpm test && PW_CHROMIUM_PATH=/opt/pw-browsers/chromium pnpm test:e2e && pnpm build`. Postgres: see CLAUDE.md (local cluster at /var/lib/torchpg/data; restart command in BUILD_STATUS if the container restarted).

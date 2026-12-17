@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
+import http from "node:http";
 import pg from "pg";
 import sharp from "sharp";
 import { E2E_ENV } from "../../playwright.config";
@@ -123,7 +124,7 @@ test("vertical slice: connect (mock) → product → generate → preview → pu
   expect(rows).toEqual([{ status: "PROVIDER_ACCEPTED", evidence_level: "PROVIDER_ACCEPTED", is_mock: true, attempts: 1 }]);
 
   // Dashboard counts match the database (T24).
-  await page.goto("/");
+  await page.goto("/dashboard");
   await expect(page.getByText(/Accepted \(30d\) · 1 mock/)).toBeVisible();
   await expect(page.getByText("Worker online").first()).toBeVisible();
 });
@@ -318,14 +319,78 @@ test("MVP 2: tracking bots, tracked link redirect + conversion, daily report, ho
   await expect(page.getByText("LinkedIn's API exposes no competitor data for personal profiles, and scraping is not allowed.")).toBeVisible();
 });
 
+/** SIMULATED OpenAI-compatible model server (no real AI provider is called). Streams a fixed reply in SSE chunks. */
+async function fakeModelServer(reply: string) {
+  const requests: { model: string; stream: boolean; tools: number }[] = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      if (req.url?.endsWith("/models")) return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "torch-small" }, { id: "torch-big" }] }));
+      const j = JSON.parse(body || "{}");
+      requests.push({ model: j.model, stream: Boolean(j.stream), tools: (j.tools ?? []).length });
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const chunk = (delta: object, finish: string | null = null, usage?: object) => `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
+      res.write(chunk({ role: "assistant", content: "" }));
+      for (const w of reply.split(/(?<= )/)) res.write(chunk({ content: w }));
+      res.write(chunk({}, "stop", { prompt_tokens: 321, completion_tokens: 45, total_tokens: 366 }));
+      res.end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, requests, close: () => new Promise((r) => server.close(r)) };
+}
+
+test("MVP 3: AI Engine setup, Torch Arena auto-routing, streaming reply, saved history (SIMULATED model server)", async ({ page }) => {
+  const model = await fakeModelServer("**Plan:** post twice a week and review the Tracker report on Fridays.");
+  try {
+    await login(page);
+    await page.goto("/");
+    await expect(page.getByText("No AI model connected yet.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+
+    await page.goto("/ai");
+    await page.getByRole("button", { name: "Add a provider" }).click();
+    await page.getByLabel("Name").fill("Local test model");
+    await page.getByLabel("Base URL").fill(model.url);
+    await page.getByLabel("Light model (routine tasks)").fill("torch-small");
+    await page.getByLabel("Strong model (planning)").fill("torch-big");
+    await page.getByRole("button", { name: "Save provider" }).click();
+    await expect(page.getByText("Local test model")).toBeVisible();
+    await page.getByRole("button", { name: "Check (free)" }).click();
+    await expect(page.getByText("Reachable; 2 models listed").first()).toBeVisible();
+
+    await page.goto("/");
+    await expect(page.getByText(/What should we grow for/)).toBeVisible();
+    await page.getByLabel("Message the Torch agents").fill("How did my views and engagement do this week?");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("Torch Tracker").first()).toBeVisible();
+    await expect(page.getByText("post twice a week and review the Tracker report on Fridays.")).toBeVisible();
+    await expect(page).toHaveURL(/\/\?c=[0-9a-f-]{36}/);
+    await expect(page.getByText(/torch-small · 366 tokens/)).toBeVisible();
+    expect(model.requests[0]).toMatchObject({ model: "torch-small", stream: true });
+    expect(model.requests[0]!.tools).toBeGreaterThan(0); // Tracker's Guardian-checked tools were offered
+
+    // Saved and resumable.
+    await page.reload();
+    await expect(page.getByText("post twice a week and review the Tracker report on Fridays.")).toBeVisible();
+    await expect(page.getByRole("link", { name: /How did my views and engagement/ })).toBeVisible();
+    const rows = await sql<{ role: string; agent: string | null; status: string }>(`SELECT role, agent, status FROM messages ORDER BY seq`);
+    expect(rows).toEqual([{ role: "user", agent: null, status: "complete" }, { role: "assistant", agent: "tracker", status: "complete" }]);
+    expect(await sql(`SELECT status, input_tokens, output_tokens FROM ai_usage`)).toEqual([{ status: "ok", input_tokens: 321, output_tokens: 45 }]);
+  } finally {
+    await model.close();
+  }
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
-  await page.goto("/");
+  await page.goto("/dashboard");
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/launch", "/connections", "/studio", "/youtube", "/instagram", "/library", "/calendar", "/campaigns", "/history", "/intelligence", "/opportunities", "/competitors", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/roadmap", "/settings"];
+const PAGES = ["/", "/dashboard", "/launch", "/connections", "/studio", "/youtube", "/instagram", "/library", "/calendar", "/campaigns", "/history", "/intelligence", "/opportunities", "/competitors", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/roadmap", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });
@@ -337,7 +402,7 @@ for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["76
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, `${path} overflows by ${overflow}px at ${width}px`).toBeLessThanOrEqual(1);
       if (label === "390" || label === "1440") {
-        const name = path === "/" ? "dashboard" : path.slice(1);
+        const name = path === "/" ? "arena" : path.slice(1);
         fs.mkdirSync("docs/screenshots", { recursive: true });
         await page.screenshot({ path: `docs/screenshots/mock-${name}-${label}.png`, fullPage: label === "390" });
       }

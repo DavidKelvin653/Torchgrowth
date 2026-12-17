@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, Cpu, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { Binoculars, Bot, Cpu, Flame, LayoutDashboard, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -10,8 +10,11 @@ type Item = { href: string; label: string; short?: string; icon: typeof Home };
 
 /** Grouped navigation. Every item is a working page; "Later" items are labelled. */
 export const SECTIONS: { title: string; items: Item[] }[] = [
+  { title: "Torch Arena", items: [
+    { href: "/", label: "Torch Arena", short: "Arena", icon: Flame },
+    { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  ] },
   { title: "Publish", items: [
-    { href: "/", label: "Dashboard", icon: Home },
     { href: "/launch", label: "Go Live Checklist", short: "Go live", icon: Rocket },
     { href: "/connections", label: "Connected Accounts", short: "Accounts", icon: Link2 },
     { href: "/studio", label: "Content Studio", short: "Studio", icon: PenSquare },
@@ -104,7 +107,7 @@ export function ProfileMenu({ email }: { email: string }) {
   );
 }
 
-const BOTTOM = ["/", "/studio", "/calendar", "/history"];
+const BOTTOM = ["/", "/dashboard", "/studio", "/calendar"];
 
 export function BottomNav() {
   const path = usePathname();
