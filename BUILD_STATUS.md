@@ -1,11 +1,11 @@
 # Build status
 
-Last updated: 17 Dec 2026 (session 5: MVP 2, multi-platform + tracking bots). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
+Last updated: 17 Dec 2026 (session 6: MVP 3 Phase A, shared AI engine; progress tracked in DEVELOPMENT_HANDOFF.md). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
 Implemented: see "Implemented" below
-Verification (session 5, current code): lint PASS · typecheck PASS · unit+integration 188/188 PASS (23 files) · next build PASS · Playwright E2E 12/12 PASS (320/390/768/1440 px overflow checks include every new page)
+Verification (session 6, current code): lint PASS · typecheck PASS · unit+integration 203/203 PASS (24 files) · next build PASS · Playwright E2E 12/12 PASS. AI engine tested with SIMULATED models (AI SDK mocks) only; no real AI provider called (320/390/768/1440 px overflow checks include every new page)
 Live provider evidence: NOT RUN for any platform. No LinkedIn, YouTube, Instagram or Google Ads credentials exist in this environment; no real post has been made. YouTube and Instagram are tested only against SIMULATED APIs built from the official docs. Live publishing remains UNVERIFIED
 UI evidence: actual local screenshots with MOCK data in docs/screenshots/ (mock-*.png), 390px and 1440px
 Dependencies reused: see THIRD_PARTY.md (Next.js 16.5.1, Graphile Worker 0.18.1, Sharp 0.35.6, FFmpeg, Zod 4, Luxon, jose, Argon2, opentype.js + Inter OFL, Tailwind 4, Playwright, Vitest)

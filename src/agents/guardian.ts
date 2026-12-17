@@ -1,0 +1,143 @@
+import { createHash } from "node:crypto";
+import { q, q1, tx } from "@/lib/db";
+import { audit } from "@/lib/audit";
+import { AppError } from "@/lib/errors";
+import { AGENTS, type AgentKey } from "./registry";
+import { TOOLS, type ToolCtx, type ToolResult } from "./tools";
+
+/**
+ * Torch Guardian: deterministic authorization for every agent tool call. AI instructions are never the
+ * enforcement mechanism; this module is. Order of checks:
+ *  1. known agent, enabled for the workspace; known tool in that agent's allow-list
+ *  2. input validated against the tool's schema
+ *  3. "spend" is always refused (owners create and fund ads themselves)
+ *  4. emergency stop / inactive workspace block control and publish actions
+ *  5. rate limits (per workspace and per run)
+ *  6. sensitive tools → approval request (one open request per identical action)
+ * Every call, allowed or not, is logged in agent_tool_calls.
+ */
+export const LIMITS = { perWorkspacePer10Min: 60, perRun: 8 } as const;
+
+export type ExecOutcome =
+  | { status: "ok"; result: ToolResult & { ok: true } }
+  | { status: "error"; error: string }
+  | { status: "denied" | "invalid" | "unavailable"; error: string }
+  | { status: "needs_approval"; approvalId: string; message: string };
+
+export const actionHash = (workspaceId: string, agent: string, tool: string, input: unknown) =>
+  createHash("sha256").update(JSON.stringify([workspaceId, agent, tool, canonical(input)])).digest("hex");
+
+function canonical(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, canonical((v as Record<string, unknown>)[k])]));
+  return v;
+}
+
+async function log(ctx: ToolCtx, tool: string, input: unknown, status: string, result: unknown, error: string | null, ms: number, approvalId: string | null = null) {
+  await q(`INSERT INTO agent_tool_calls(workspace_id, agent, tool, input, status, result, error, approval_id, conversation_id, mission_id, duration_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [ctx.workspaceId, ctx.agent, tool, JSON.stringify(input ?? null), status, result === undefined ? null : JSON.stringify(result), error, approvalId, ctx.conversationId ?? null, ctx.missionId ?? null, ms]);
+}
+
+async function preconditions(ctx: ToolCtx, toolId: string): Promise<string | null> {
+  const agent = AGENTS[ctx.agent as AgentKey];
+  if (!agent) return `Unknown agent "${ctx.agent}"`;
+  const setting = await q1<{ enabled: boolean }>(`SELECT enabled FROM agent_settings WHERE workspace_id=$1 AND agent=$2`, [ctx.workspaceId, ctx.agent]);
+  if (setting && !setting.enabled) return `${agent.name} is switched off for this workspace`;
+  const tool = TOOLS[toolId];
+  if (!tool) return `Unknown tool "${toolId}"`;
+  if (!agent.tools.includes(toolId)) return `${agent.name} is not permitted to use ${tool.title}`;
+  if (tool.permission === "spend") return "Agents can never spend money or launch paid campaigns. Create and fund ads yourself in the ad platform.";
+  if (tool.permission === "control" || tool.permission === "publish") {
+    const stop = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);
+    if (stop?.value.stopped) return "Emergency stop is active: agents cannot change automation or publish";
+    const ws = await q1<{ status: string }>(`SELECT status FROM workspaces WHERE id=$1`, [ctx.workspaceId]);
+    if (ws?.status !== "ACTIVE") return "Workspace is not active";
+  }
+  const recent = await q1<{ n: number }>(`SELECT count(*)::int n FROM agent_tool_calls WHERE workspace_id=$1 AND created_at > now() - interval '10 minutes'`, [ctx.workspaceId]);
+  if ((recent?.n ?? 0) >= LIMITS.perWorkspacePer10Min) return "Agent tool-call rate limit reached; try again in a few minutes";
+  return null;
+}
+
+/** The single entry point through which agents act. */
+export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknown, run: { calls: number } = { calls: 0 }): Promise<ExecOutcome> {
+  const started = Date.now();
+  run.calls++;
+  if (run.calls > LIMITS.perRun) {
+    await log(ctx, toolId, rawInput, "denied", undefined, "Per-run tool-call limit", 0);
+    return { status: "denied", error: `Tool-call limit for one response (${LIMITS.perRun}) reached` };
+  }
+  const denied = await preconditions(ctx, toolId);
+  if (denied) {
+    await log(ctx, toolId, rawInput, "denied", undefined, denied, Date.now() - started);
+    return { status: "denied", error: denied };
+  }
+  const tool = TOOLS[toolId]!;
+  const parsed = tool.input.safeParse(rawInput ?? {});
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
+    await log(ctx, toolId, rawInput, "invalid", undefined, msg, Date.now() - started);
+    return { status: "invalid", error: msg };
+  }
+  if (tool.sensitive) {
+    const hash = actionHash(ctx.workspaceId, ctx.agent, toolId, parsed.data);
+    const existing = await q1<{ id: string }>(`SELECT id FROM agent_approvals WHERE workspace_id=$1 AND input_hash=$2 AND status IN ('pending','approved')`, [ctx.workspaceId, hash]);
+    const id = existing?.id ?? (await q1<{ id: string }>(
+      `INSERT INTO agent_approvals(workspace_id, agent, tool, input, input_hash, reason, conversation_id, mission_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (workspace_id, input_hash) WHERE status IN ('pending','approved') DO UPDATE SET reason=EXCLUDED.reason RETURNING id`,
+      [ctx.workspaceId, ctx.agent, toolId, JSON.stringify(parsed.data), hash, `${AGENTS[ctx.agent as AgentKey].name} wants to: ${tool.title}`, ctx.conversationId ?? null, ctx.missionId ?? null]))!.id;
+    await log(ctx, toolId, parsed.data, "needs_approval", undefined, null, Date.now() - started, id);
+    return { status: "needs_approval", approvalId: id, message: `Approval requested from the owner (${tool.title}). It has not been done.` };
+  }
+  return runChecked(ctx, toolId, parsed.data, started);
+}
+
+async function runChecked(ctx: ToolCtx, toolId: string, input: unknown, started: number, approvalId: string | null = null): Promise<ExecOutcome> {
+  const tool = TOOLS[toolId]!;
+  try {
+    const r = await tool.run(ctx, input);
+    if (!r.ok) {
+      const unavailable = /NOT_CONFIGURED|UNAVAILABLE|NEEDS_CONNECTION/.test(r.code);
+      await log(ctx, toolId, input, unavailable ? "unavailable" : "error", r, r.message, Date.now() - started, approvalId);
+      return { status: unavailable ? "unavailable" : "error", error: r.message };
+    }
+    await log(ctx, toolId, input, "ok", { summary: r.summary }, null, Date.now() - started, approvalId);
+    return { status: "ok", result: r };
+  } catch (e) {
+    const msg = e instanceof AppError ? `${e.code}: ${e.message}` : (e as Error).message;
+    await log(ctx, toolId, input, "error", undefined, msg.slice(0, 500), Date.now() - started, approvalId);
+    return { status: "error", error: msg.slice(0, 500) };
+  }
+}
+
+/**
+ * Owner decision on an approval request. Approve runs the exact approved input once (atomic claim prevents
+ * double execution); all Guardian checks except the approval itself are re-applied at execution time.
+ */
+export async function decideApproval(workspaceId: string, userId: string, approvalId: string, decision: "approve" | "reject", tz: string) {
+  if (decision === "reject") {
+    const r = await q1(`UPDATE agent_approvals SET status='rejected', decided_at=now(), decided_by=$3 WHERE workspace_id=$1 AND id=$2 AND status='pending' RETURNING id`, [workspaceId, approvalId, userId]);
+    if (!r) throw new AppError("APPROVAL_NOT_PENDING", "This request is no longer pending", 409);
+    await audit({ workspaceId, actor: `user:${userId}`, action: "agent_approval.rejected", entityType: "agent_approval", entityId: approvalId });
+    return { status: "rejected" as const };
+  }
+  const a = await tx(async (c) => {
+    const row = await q1<{ agent: string; tool: string; input: unknown; conversation_id: string | null; mission_id: string | null; expires_at: Date }>(
+      `UPDATE agent_approvals SET status='approved', decided_at=now(), decided_by=$3 WHERE workspace_id=$1 AND id=$2 AND status='pending' AND expires_at > now()
+       RETURNING agent, tool, input, conversation_id, mission_id, expires_at`, [workspaceId, approvalId, userId], c);
+    return row;
+  });
+  if (!a) throw new AppError("APPROVAL_NOT_PENDING", "This request is no longer pending (already decided or expired)", 409);
+  await audit({ workspaceId, actor: `user:${userId}`, action: "agent_approval.approved", entityType: "agent_approval", entityId: approvalId, metadata: { agent: a.agent, tool: a.tool } });
+  const ctx: ToolCtx = { workspaceId, tz, userId, agent: a.agent, conversationId: a.conversation_id, missionId: a.mission_id };
+  const denied = await preconditions(ctx, a.tool);
+  const out: ExecOutcome = denied ? { status: "denied", error: denied } : await runChecked(ctx, a.tool, a.input, Date.now(), approvalId);
+  await q(`UPDATE agent_approvals SET status=$3, result=$4 WHERE id=$1 AND workspace_id=$2`,
+    [approvalId, workspaceId, out.status === "ok" ? "executed" : "failed", JSON.stringify(out.status === "ok" ? { summary: out.result.summary } : { error: "error" in out ? out.error : out.status })]);
+  return out;
+}
+
+export async function listApprovals(workspaceId: string, status: "pending" | "all" = "pending") {
+  await q(`UPDATE agent_approvals SET status='expired' WHERE workspace_id=$1 AND status='pending' AND expires_at <= now()`, [workspaceId]);
+  return q<{ id: string; agent: string; tool: string; input: unknown; reason: string; status: string; requested_at: Date; decided_at: Date | null; result: unknown; conversation_id: string | null }>(
+    `SELECT id, agent, tool, input, reason, status, requested_at, decided_at, result, conversation_id FROM agent_approvals WHERE workspace_id=$1 AND ($2 = 'all' OR status='pending') ORDER BY requested_at DESC LIMIT 100`, [workspaceId, status]);
+}

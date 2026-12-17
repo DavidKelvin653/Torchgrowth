@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { Binoculars, Bot, Cpu, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -33,6 +33,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
   { title: "Automate & boost", items: [
     { href: "/bots", label: "Tracking Bots", short: "Bots", icon: Bot },
     { href: "/budget", label: "Boost Centre", short: "Boost", icon: Calculator },
+    { href: "/ai", label: "AI Engine", short: "AI", icon: Cpu },
     { href: "/settings", label: "Settings", icon: Settings },
   ] },
 ];

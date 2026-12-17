@@ -12,6 +12,8 @@ SBOM: `pnpm sbom` writes `docs/sbom.cdx.json` (CycloneDX 1.5). Production depend
 | sharp | 0.35.6 | Apache-2.0 | Image decode/re-encode, graphic compositing | npm | Ships prebuilt **libvips** binaries (`@img/sharp-libvips-*` 1.3.5, **LGPL-3.0-or-later**), dynamically linked. Keep the libvips licence notice and allow relinking/replacement when distributing. |
 | FFmpeg / ffprobe | system package (Debian bookworm in Docker) | LGPL-2.1+/GPL-2+ depending on build | Video probe, decode check, H.264/AAC normalization | Separate executable invoked with argument arrays | Debian's build includes libx264 (GPL). We run it as a separate program and do not link it; if you redistribute the Docker image, include FFmpeg/x264 source offer + licences. Get legal review before commercial redistribution. |
 | pdfkit (foliojs/pdfkit) | 0.21.0 | MIT | Assembles LinkedIn PDF carousels from rendered slides | npm; externalized from the Next.js bundle and lazy-loaded | Chosen over pdf-lib (no release since 2022) |
+| ai (vercel/ai, Vercel AI SDK) | 7.1.10 | Apache-2.0 | Shared AI engine: provider abstraction, tool calling, streaming, structured output | npm | Keep licence notice; mock models (`ai/test`) used in tests |
+| @ai-sdk/openai, @ai-sdk/anthropic, @ai-sdk/google, @ai-sdk/openai-compatible | 4.0.138 / 4.0.123 / 4.0.143 / 3.0.107 | Apache-2.0 | Provider adapters (OpenAI, Claude, Gemini; DeepSeek, Qwen, Ollama via OpenAI-compatible) | npm | — |
 | zod | 4.6.7 | MIT | Input + AI output validation | npm | — |
 | luxon | 3.7.2 | MIT | IANA timezone / DST scheduling | npm | — |
 | jose | 6.x | MIT | OIDC id_token verification (JWKS) | npm | — |
@@ -36,4 +38,7 @@ SBOM: `pnpm sbom` writes `docs/sbom.cdx.json` (CycloneDX 1.5). Production depend
 | taskforcesh/bullmq | Not needed: Graphile Worker avoids a Redis service. |
 | nextauthjs/next-auth | Not adopted: single-owner credentials login is simpler as server sessions (hashed session IDs in Postgres, Argon2id, HttpOnly/SameSite cookies, CSRF tokens). |
 | remotion-dev/remotion | Not used (conditional commercial licence). Template videos are rendered with Sharp scenes + FFmpeg `xfade` instead. |
-| BerriAI/litellm, langchain-ai/langgraphjs | Not needed: a direct OpenAI-compatible adapter suffices; no orchestration framework in P1. |
+| BerriAI/litellm | Not needed: the Vercel AI SDK covers every provider in-process. |
+| langchain-ai/langgraphjs (MIT) | Evaluated for MVP 3; not added. Durable, resumable orchestration is already provided by Graphile Worker + PostgreSQL; a graph framework would duplicate state and add dependencies. Revisit if mission graphs become complex. |
+| ollama/ollama (MIT) | Supported as a self-hosted model server through its OpenAI-compatible `/v1` API; no code copied or bundled. |
+| pgvector/pgvector (PostgreSQL licence) | Optional for MVP 3 memory (Phase E) when the owner's database provides the extension; not required. |

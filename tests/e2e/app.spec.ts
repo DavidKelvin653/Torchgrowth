@@ -310,6 +310,10 @@ test("MVP 2: tracking bots, tracked link redirect + conversion, daily report, ho
   await expect(page.getByText("Not configured")).toBeVisible();
   await expect(page.getByText(/Server is missing INSTAGRAM_APP_ID/)).toBeVisible();
   await expect(page.getByText(/Publishing is blocked here: Instagram downloads media/)).toBeVisible();
+  await page.goto("/ai");
+  await expect(page.getByText("No AI provider yet")).toBeVisible();
+  await expect(page.getByText("Torch Commander")).toBeVisible();
+  await expect(page.getByText("Agents can never spend money.", { exact: false })).toBeVisible();
   await page.goto("/competitors");
   await expect(page.getByText("LinkedIn's API exposes no competitor data for personal profiles, and scraping is not allowed.")).toBeVisible();
 });
@@ -321,7 +325,7 @@ test("T26: worker offline is shown", async ({ page }) => {
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/launch", "/connections", "/studio", "/youtube", "/instagram", "/library", "/calendar", "/campaigns", "/history", "/intelligence", "/opportunities", "/competitors", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/roadmap", "/settings"];
+const PAGES = ["/", "/launch", "/connections", "/studio", "/youtube", "/instagram", "/library", "/calendar", "/campaigns", "/history", "/intelligence", "/opportunities", "/competitors", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/roadmap", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

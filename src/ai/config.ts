@@ -1,0 +1,131 @@
+import { z } from "zod";
+import { q, q1, tx } from "@/lib/db";
+import { encryptSecret } from "@/lib/crypto";
+import { audit } from "@/lib/audit";
+import { AppError, notFound } from "@/lib/errors";
+import { AGENT_KEYS } from "@/agents/registry";
+import { PROVIDER_KINDS, PROVIDER_META, checkBaseUrl, checkProviderRow, keyAad, type ProviderRow } from "./providers";
+
+const model = z.string().trim().min(1).max(120).regex(/^[\w.:/@+-]+$/, "Model IDs contain letters, numbers and . : / @ + - _ only");
+const price = z.number().min(0).max(10000).nullable();
+
+export const ProviderCreate = z.object({
+  kind: z.enum(PROVIDER_KINDS),
+  label: z.string().trim().min(1).max(60),
+  baseUrl: z.string().trim().max(300).nullable().optional(),
+  apiKey: z.string().trim().max(500).optional(),
+  lightModel: model,
+  strongModel: model,
+  isPaid: z.boolean(),
+  priority: z.number().int().min(0).max(1000).default(100),
+  fallbackAllowed: z.boolean().default(false),
+  priceInPerMTok: price.optional(),
+  priceOutPerMTok: price.optional(),
+}).strict();
+
+export const ProviderPatch = z.object({
+  label: z.string().trim().min(1).max(60).optional(),
+  baseUrl: z.string().trim().max(300).nullable().optional(),
+  apiKey: z.string().trim().max(500).optional(),
+  lightModel: model.optional(),
+  strongModel: model.optional(),
+  isPaid: z.boolean().optional(),
+  priority: z.number().int().min(0).max(1000).optional(),
+  fallbackAllowed: z.boolean().optional(),
+  enabled: z.boolean().optional(),
+  priceInPerMTok: price.optional(),
+  priceOutPerMTok: price.optional(),
+}).strict();
+
+export const BudgetPatch = z.object({
+  dailyTokenLimit: z.number().int().min(0).max(100_000_000),
+  monthlyTokenLimit: z.number().int().min(0).max(3_000_000_000),
+  dailyCostLimitUsd: z.number().min(0).max(100000).nullable(),
+  monthlyCostLimitUsd: z.number().min(0).max(1000000).nullable(),
+  maxOutputTokens: z.number().int().min(64).max(16000),
+}).strict();
+
+export const AgentSettingPatch = z.object({ enabled: z.boolean().optional(), tierOverride: z.enum(["light", "strong"]).nullable().optional() }).strict();
+
+/** Public shape: never includes the key, only whether one is stored. */
+export type ProviderView = Omit<ProviderRow, "api_key_ciphertext" | "workspace_id"> & { has_key: boolean };
+export async function listProviders(workspaceId: string): Promise<ProviderView[]> {
+  const rows = await q<ProviderRow>(`SELECT * FROM ai_providers WHERE workspace_id=$1 ORDER BY priority, created_at`, [workspaceId]);
+  return rows.map(({ api_key_ciphertext, workspace_id: _ws, ...r }) => ({ ...r, has_key: Boolean(api_key_ciphertext) }));
+}
+
+export async function createProvider(workspaceId: string, userId: string, raw: unknown) {
+  const b = ProviderCreate.parse(raw);
+  const baseUrl = checkBaseUrl(b.kind, b.baseUrl);
+  if (PROVIDER_META[b.kind].needsKey && !b.apiKey) throw new AppError("AI_KEY_REQUIRED", `${PROVIDER_META[b.kind].label} needs an API key`, 422);
+  return tx(async (c) => {
+    const row = await q1<{ id: string }>(
+      `INSERT INTO ai_providers(workspace_id, kind, label, base_url, light_model, strong_model, is_paid, priority, fallback_allowed, price_in_per_mtok, price_out_per_mtok)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+      [workspaceId, b.kind, b.label, baseUrl, b.lightModel, b.strongModel, b.isPaid, b.priority, b.fallbackAllowed, b.priceInPerMTok ?? null, b.priceOutPerMTok ?? null], c).catch((e: { code?: string }) => {
+      if (e.code === "23505") throw new AppError("AI_LABEL_TAKEN", "A provider with this name already exists", 409);
+      throw e;
+    });
+    if (b.apiKey) {
+      const enc = encryptSecret(b.apiKey, keyAad(row!.id));
+      await q(`UPDATE ai_providers SET api_key_ciphertext=$2, key_version=$3 WHERE id=$1`, [row!.id, enc.ciphertext, enc.keyVersion], c);
+    }
+    await audit({ workspaceId, actor: `user:${userId}`, action: "ai_provider.created", entityType: "ai_provider", entityId: row!.id, metadata: { kind: b.kind, isPaid: b.isPaid, fallbackAllowed: b.fallbackAllowed } }, c);
+    return { id: row!.id };
+  });
+}
+
+export async function updateProvider(workspaceId: string, userId: string, id: string, raw: unknown) {
+  const b = ProviderPatch.parse(raw);
+  const cur = await q1<ProviderRow>(`SELECT * FROM ai_providers WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
+  if (!cur) throw notFound("AI provider");
+  const baseUrl = b.baseUrl !== undefined ? checkBaseUrl(cur.kind, b.baseUrl) : cur.base_url;
+  await tx(async (c) => {
+    await q(`UPDATE ai_providers SET label=COALESCE($3,label), base_url=$4, light_model=COALESCE($5,light_model), strong_model=COALESCE($6,strong_model),
+        is_paid=COALESCE($7,is_paid), priority=COALESCE($8,priority), fallback_allowed=COALESCE($9,fallback_allowed), enabled=COALESCE($10,enabled),
+        price_in_per_mtok=CASE WHEN $11::boolean THEN $12 ELSE price_in_per_mtok END, price_out_per_mtok=CASE WHEN $13::boolean THEN $14 ELSE price_out_per_mtok END,
+        last_check_ok=CASE WHEN $15::boolean THEN NULL ELSE last_check_ok END, updated_at=now() WHERE workspace_id=$1 AND id=$2`,
+      [workspaceId, id, b.label ?? null, baseUrl, b.lightModel ?? null, b.strongModel ?? null, b.isPaid ?? null, b.priority ?? null, b.fallbackAllowed ?? null, b.enabled ?? null,
+        b.priceInPerMTok !== undefined, b.priceInPerMTok ?? null, b.priceOutPerMTok !== undefined, b.priceOutPerMTok ?? null, Boolean(b.apiKey || b.baseUrl !== undefined)], c);
+    if (b.apiKey) {
+      const enc = encryptSecret(b.apiKey, keyAad(id));
+      await q(`UPDATE ai_providers SET api_key_ciphertext=$2, key_version=$3 WHERE id=$1`, [id, enc.ciphertext, enc.keyVersion], c);
+    }
+    await audit({ workspaceId, actor: `user:${userId}`, action: "ai_provider.updated", entityType: "ai_provider", entityId: id, metadata: { fields: Object.keys(b).filter((k) => k !== "apiKey"), keyReplaced: Boolean(b.apiKey) } }, c);
+  });
+}
+
+export async function deleteProvider(workspaceId: string, userId: string, id: string) {
+  const r = await q1(`DELETE FROM ai_providers WHERE workspace_id=$1 AND id=$2 RETURNING id`, [workspaceId, id]);
+  if (!r) throw notFound("AI provider");
+  await audit({ workspaceId, actor: `user:${userId}`, action: "ai_provider.deleted", entityType: "ai_provider", entityId: id });
+}
+
+export async function checkProvider(workspaceId: string, id: string) {
+  const p = await q1<ProviderRow>(`SELECT * FROM ai_providers WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
+  if (!p) throw notFound("AI provider");
+  const r = await checkProviderRow(p);
+  await q(`UPDATE ai_providers SET last_check_at=now(), last_check_ok=$3, last_check_detail=$4 WHERE workspace_id=$1 AND id=$2`, [workspaceId, id, r.ok, r.detail.slice(0, 300)]);
+  return r;
+}
+
+export async function setBudget(workspaceId: string, userId: string, raw: unknown) {
+  const b = BudgetPatch.parse(raw);
+  await q(`INSERT INTO ai_budgets(workspace_id, daily_token_limit, monthly_token_limit, daily_cost_limit_usd, monthly_cost_limit_usd, max_output_tokens) VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT (workspace_id) DO UPDATE SET daily_token_limit=$2, monthly_token_limit=$3, daily_cost_limit_usd=$4, monthly_cost_limit_usd=$5, max_output_tokens=$6, updated_at=now()`,
+    [workspaceId, b.dailyTokenLimit, b.monthlyTokenLimit, b.dailyCostLimitUsd, b.monthlyCostLimitUsd, b.maxOutputTokens]);
+  await audit({ workspaceId, actor: `user:${userId}`, action: "ai_budget.updated", metadata: b });
+}
+
+export async function setAgentSetting(workspaceId: string, userId: string, agent: string, raw: unknown) {
+  const key = z.enum(AGENT_KEYS).parse(agent);
+  const b = AgentSettingPatch.parse(raw);
+  await q(`INSERT INTO agent_settings(workspace_id, agent, enabled, tier_override) VALUES ($1,$2,COALESCE($3,true),$4)
+           ON CONFLICT (workspace_id, agent) DO UPDATE SET enabled=COALESCE($3, agent_settings.enabled), tier_override=CASE WHEN $5::boolean THEN $4 ELSE agent_settings.tier_override END, updated_at=now()`,
+    [workspaceId, key, b.enabled ?? null, b.tierOverride ?? null, b.tierOverride !== undefined]);
+  await audit({ workspaceId, actor: `user:${userId}`, action: "agent_setting.updated", metadata: { agent: key, ...b } });
+}
+
+export async function agentSettings(workspaceId: string) {
+  return q<{ agent: string; enabled: boolean; tier_override: string | null }>(`SELECT agent, enabled, tier_override FROM agent_settings WHERE workspace_id=$1`, [workspaceId]);
+}
