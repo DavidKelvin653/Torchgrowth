@@ -10,6 +10,8 @@ import { checkConnections, cleanup } from "@/domain/ops";
 import { dispatchDueBots, runBot } from "@/domain/bots/runtime";
 import { BOT_KEYS } from "@/domain/bots/types";
 import { generateDailyReports } from "@/domain/reports";
+import { dispatchMissions, planMission, stepMission } from "@/agents/missions";
+import { compressConversation, compressConversations, learnForAllWorkspaces } from "@/agents/context";
 
 const PublishPayload = z.object({ postId: z.string().uuid(), revisionId: z.string().uuid() });
 const VideoPayload = z.object({ assetId: z.string().uuid() });
@@ -53,6 +55,26 @@ export const taskList: TaskList = {
   daily_reports: async () => {
     log("info", "daily growth reports", { workspaces: await generateDailyReports() });
   },
+  mission_plan: async (payload) => {
+    const p = z.object({ missionId: z.string().uuid() }).parse(payload);
+    log("info", "mission plan", { missionId: p.missionId, ...(await planMission(p.missionId)) });
+  },
+  mission_step: async (payload) => {
+    const p = z.object({ missionId: z.string().uuid() }).parse(payload);
+    const r = await stepMission(p.missionId);
+    if (r.ran || r.done) log("info", "mission step", { missionId: p.missionId, ...r });
+  },
+  mission_dispatch: async () => {
+    const r = await dispatchMissions();
+    if (r.started || r.recovered || r.ended) log("info", "missions dispatched", r);
+  },
+  conversation_compress: async (payload) => {
+    const p = z.object({ workspaceId: z.string().uuid(), conversationId: z.string().uuid() }).parse(payload);
+    await compressConversation(p.workspaceId, p.conversationId).catch((e: Error) => log("warn", "compression skipped", { err: e.message }));
+  },
+  memory_maintenance: async () => {
+    log("info", "memory maintenance", { learned: await learnForAllWorkspaces(), compressed: await compressConversations() });
+  },
   maintenance: async () => {
     const n = await reconcileStaleSending();
     if (n) log("warn", "stale sends moved to NEEDS_RECONCILIATION", { count: n });
@@ -67,4 +89,6 @@ export const crontab = [
   "23 5 * * * daily_ops ?max=1&jobKey=daily_ops&jobKeyMode=replace",
   "*/5 * * * * bot_dispatch ?max=1&jobKey=bot_dispatch&jobKeyMode=replace",
   "41 4 * * * daily_reports ?max=1&jobKey=daily_reports&jobKeyMode=replace",
+  "*/5 * * * * mission_dispatch ?max=1&jobKey=mission_dispatch&jobKeyMode=replace",
+  "17 3 * * * memory_maintenance ?max=1&jobKey=memory_maintenance&jobKeyMode=replace",
 ].join("\n");

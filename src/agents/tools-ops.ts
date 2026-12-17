@@ -12,6 +12,7 @@ import { youtubeAudience } from "@/domain/intelligence";
 import { ANGLES } from "@/content/types";
 import { TEMPLATES } from "@/media/graphics";
 import { resolveRevision, PostInput } from "@/domain/post-input";
+import { MEMORY_KINDS, recallMemory, remember } from "./memory";
 import { registerTool, type AgentTool, type ToolCtx, type ToolResult } from "./tools";
 
 /**
@@ -196,4 +197,26 @@ def({
     await q(`INSERT INTO audit_events(workspace_id, actor, action, entity_type, entity_id, metadata) VALUES ($1,$2,'campaign.pause_by_agent','campaign',$3,$4)`, [ctx.workspaceId, actor(ctx), i.campaignId, JSON.stringify({ reason: i.reason })]);
     return ok({ campaignId: i.campaignId }, "Campaign paused");
   }),
+});
+
+// ---- Memory (Phase E) -------------------------------------------------------------------------
+
+def({
+  id: "recall_memory", title: "Recall memory", permission: "read",
+  input: z.object({ query: z.string().trim().min(2).max(300), limit: z.number().int().min(1).max(10).default(6) }).strict(),
+  description: "Searches the shared business memory (owner preferences, business facts, past mission results, measured campaign learnings) for items relevant to the query.",
+  async run(ctx, i) {
+    const m = await recallMemory(ctx.workspaceId, i.query, i.limit);
+    return ok(m.map((x) => ({ kind: x.kind, content: x.content, source: x.source, importance: x.importance })), `${m.length} relevant memor${m.length === 1 ? "y" : "ies"}`);
+  },
+});
+
+def({
+  id: "remember_fact", title: "Save to memory", permission: "draft",
+  input: z.object({ kind: z.enum(MEMORY_KINDS), content: z.string().trim().min(3).max(600) }).strict(),
+  description: "Saves a durable fact for future work (an owner preference or decision stated in the conversation, or a finding backed by a tool result). Do not save guesses. The owner can review and delete memories.",
+  async run(ctx, i) {
+    const r = await remember(ctx.workspaceId, { kind: i.kind, content: i.content, source: "agent", sourceId: ctx.conversationId ?? ctx.missionId ?? null, importance: 2 });
+    return ok(r, r.duplicate ? "Already in memory" : "Saved to memory");
+  },
 });

@@ -1,4 +1,5 @@
-import { APICallError, RetryError, generateText, isStepCount, streamText, type ModelMessage, type ToolSet } from "ai";
+import { APICallError, Output, RetryError, generateText, isStepCount, streamText, type ModelMessage, type ToolSet } from "ai";
+import type { z } from "zod";
 import { q, q1, tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { log } from "@/lib/log";
@@ -14,6 +15,7 @@ export type Tier = "light" | "strong";
 export type EngineCall = {
   workspaceId: string;
   agent?: string;
+  missionId?: string | null;
   purpose: string;
   tier: Tier;
   system: string;
@@ -57,13 +59,13 @@ async function reserve(call: EngineCall, p: ProviderRow, model: string, reserveT
     if (budget.daily_cost_limit_usd !== null && t.dayCost >= Number(budget.daily_cost_limit_usd)) return `Daily AI spending limit reached (estimated $${t.dayCost.toFixed(2)}).`;
     if (budget.monthly_cost_limit_usd !== null && t.monthCost >= Number(budget.monthly_cost_limit_usd)) return `Monthly AI spending limit reached (estimated $${t.monthCost.toFixed(2)}).`;
     const row = await q1<{ id: string }>(
-      `INSERT INTO ai_usage(workspace_id, provider_id, provider_kind, model, agent, purpose, status, reserved_tokens) VALUES ($1,$2,$3,$4,$5,$6,'pending',$7) RETURNING id`,
-      [call.workspaceId, p.id, p.kind, model, call.agent ?? null, call.purpose, reserveTokens], c);
+      `INSERT INTO ai_usage(workspace_id, provider_id, provider_kind, model, agent, purpose, status, reserved_tokens, mission_id) VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8) RETURNING id`,
+      [call.workspaceId, p.id, p.kind, model, call.agent ?? null, call.purpose, reserveTokens, call.missionId ?? null], c);
     return Number(row!.id);
   });
   if (typeof blocked === "string") {
-    await q(`INSERT INTO ai_usage(workspace_id, provider_id, provider_kind, model, agent, purpose, status, error, finished_at) VALUES ($1,$2,$3,$4,$5,$6,'blocked',$7, now())`,
-      [call.workspaceId, p.id, p.kind, model, call.agent ?? null, call.purpose, blocked]);
+    await q(`INSERT INTO ai_usage(workspace_id, provider_id, provider_kind, model, agent, purpose, status, error, finished_at, mission_id) VALUES ($1,$2,$3,$4,$5,$6,'blocked',$7, now(),$8)`,
+      [call.workspaceId, p.id, p.kind, model, call.agent ?? null, call.purpose, blocked, call.missionId ?? null]);
     throw new AppError("AI_BUDGET_EXCEEDED", blocked, 429);
   }
   return blocked;
@@ -104,7 +106,17 @@ function describe(err: unknown) {
   return ((e as Error)?.message ?? String(e)).slice(0, 200);
 }
 
-export async function engineGenerate(call: EngineCall): Promise<EngineResult> {
+export function engineGenerate(call: EngineCall): Promise<EngineResult> {
+  return generateWith(call);
+}
+
+/** Structured output (validated against the schema); used for plans, verdicts and memory extraction. */
+export async function engineObject<T>(call: EngineCall, schema: z.ZodType<T>): Promise<EngineResult & { object: T }> {
+  const r = await generateWith(call, schema);
+  return r as EngineResult & { object: T };
+}
+
+async function generateWith(call: EngineCall, schema?: z.ZodType<unknown>): Promise<EngineResult & { object?: unknown }> {
   const chain = await providerChain(call.workspaceId);
   const budget = await getBudget(call.workspaceId);
   const maxOut = Math.min(call.maxOutputTokens ?? budget.max_output_tokens, budget.max_output_tokens);
@@ -118,11 +130,12 @@ export async function engineGenerate(call: EngineCall): Promise<EngineResult> {
       const r = await generateText({
         model: modelFor(p, model), system: call.system, messages: call.messages, tools: call.tools,
         stopWhen: isStepCount(steps), maxOutputTokens: maxOut, maxRetries: 1, abortSignal: call.abortSignal, timeout: { totalMs: 120_000 },
+        ...(schema ? { output: Output.object({ schema }) } : {}),
       });
       const input = r.totalUsage.inputTokens ?? 0;
       const output = r.totalUsage.outputTokens ?? 0;
       const cost = await finish(id, p, "ok", input, output);
-      return { text: r.text, providerId: p.id, providerLabel: p.label, model, usage: { inputTokens: input, outputTokens: output, costUsd: cost }, steps: r.steps.length, fellBack: i > 0 };
+      return { ...(schema ? { object: r.output } : {}), text: r.text, providerId: p.id, providerLabel: p.label, model, usage: { inputTokens: input, outputTokens: output, costUsd: cost }, steps: r.steps.length, fellBack: i > 0 };
     } catch (e) {
       await finish(id, p, "error", 0, 0, describe(e));
       errors.push(`${p.label}: ${describe(e)}`);

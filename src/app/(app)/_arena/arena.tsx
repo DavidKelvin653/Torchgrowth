@@ -2,13 +2,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Archive, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X } from "lucide-react";
+import { Activity, Archive, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X } from "lucide-react";
 import { ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
 import { Badge, Button, cn } from "@/components/ui";
 import { Markdown } from "./markdown";
 
 type AgentKey = "commander" | "scout" | "creative" | "boost" | "tracker" | "publisher" | "guardian";
-type Msg = { id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; status: string; error: string | null; attachments: { assetId: string; name: string; sentToModel: boolean }[];
+type Mode = "chat" | "team" | "debate" | "mission";
+const MODES: { id: Mode; label: string; icon: typeof Flag; help: string; placeholder: string }[] = [
+  { id: "chat", label: "Chat", icon: MessageCircle, help: "One agent (auto-selected or chosen)", placeholder: "Ask Torch… e.g. “How did my YouTube Shorts do this month?”" },
+  { id: "team", label: "Team", icon: Users, help: "Several specialists work in parallel; Commander combines their findings", placeholder: "Ask the team… e.g. “Plan next week's content across Instagram and YouTube”" },
+  { id: "debate", label: "Debate", icon: Scale, help: "Specialists propose competing strategies and critique each other; Commander gives a verdict", placeholder: "Pose a decision… e.g. “Should I boost my best Reel or post more Shorts?”" },
+  { id: "mission", label: "Mission", icon: Flag, help: "A persistent objective that runs on the server", placeholder: "Describe the objective… e.g. “Grow my Instagram and YouTube audience for 30 days and increase book sales”" },
+];
+type Msg = { contributions: { agent: string; kind: string; content: string }[]; id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; status: string; error: string | null; attachments: { assetId: string; name: string; sentToModel: boolean }[];
   toolEvents: { tool: string; status: string; summary?: string; error?: string; approvalId?: string; link?: string }[]; routeReason: string | null; model: string | null; providerLabel: string | null; tokens: number | null; costUsd: number | null; createdAt: string };
 export type ArenaData = {
   tz: string; toolLabels: Record<string, string>; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
@@ -50,6 +57,8 @@ export function Arena({ data }: { data: ArenaData }) {
   const api = useApi();
   const { csrf, workspaceId } = useApp();
   const [input, setInput] = useState("");
+  const [mode, setMode] = useState<Mode>("chat");
+  const [team, setTeam] = useState<AgentKey[]>([]);
   const [choice, setChoice] = useState<"auto" | AgentKey>(data.current?.mode === "direct" && data.current.agent ? (data.current.agent as AgentKey) : "auto");
   const [attach, setAttach] = useState<string[]>([]);
   const [picker, setPicker] = useState(false);
@@ -68,7 +77,7 @@ export function Arena({ data }: { data: ArenaData }) {
     const t = text.trim();
     if (!t || busy) return;
     setError(null);
-    setPending({ user: t, attachments: attach, agent: choice === "auto" ? null : choice, reason: null, text: "" });
+    setPending({ user: t, attachments: attach, agent: mode === "chat" ? (choice === "auto" ? null : choice) : null, reason: mode === "team" ? "Team Arena: specialists are working in parallel…" : mode === "debate" ? "Debate Arena: proposals, then critiques…" : mode === "mission" ? "Creating a mission…" : null, text: "" });
     setInput("");
     const sentAttach = attach;
     setAttach([]);
@@ -77,10 +86,18 @@ export function Arena({ data }: { data: ArenaData }) {
       if (!id) id = (await api<{ id: string }>("/api/arena/conversations", { body: { agent: choice === "auto" ? null : choice } })).id;
       const headers: Record<string, string> = { "content-type": "application/json", "x-csrf-token": csrf };
       if (workspaceId) headers["x-workspace-id"] = workspaceId;
-      const res = await fetch(`/api/arena/conversations/${id}/messages`, { method: "POST", headers, credentials: "same-origin", body: JSON.stringify({ text: t, agent: choice, attachmentIds: sentAttach }) });
+      const res = await fetch(`/api/arena/conversations/${id}/messages`, { method: "POST", headers, credentials: "same-origin", body: JSON.stringify({ text: t, agent: mode === "chat" ? choice : "auto", attachmentIds: sentAttach, mode, team: mode === "team" || mode === "debate" ? team : [] }) });
       if (!res.ok || !res.body) {
         const j = await res.json().catch(() => ({}));
         throw new ApiError(j?.error?.code ?? `HTTP_${res.status}`, j?.error?.message ?? `Request failed (${res.status})`);
+      }
+      if ((res.headers.get("content-type") ?? "").includes("application/json")) {
+        // Mission mode: created on the server; the plan arrives as the worker runs it.
+        await res.json().catch(() => ({}));
+        setMode("chat");
+        if (id !== data.current?.id) router.replace(`/?c=${id}`);
+        router.refresh();
+        return;
       }
       const agent = res.headers.get("x-agent");
       const reason = decodeURIComponent(res.headers.get("x-route-reason") ?? "");
@@ -127,7 +144,7 @@ export function Arena({ data }: { data: ArenaData }) {
           <Button size="sm" className="lg:hidden" onClick={() => setHistoryOpen((v) => !v)} aria-expanded={historyOpen}><PanelLeft size={16} /> History</Button>
           <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold">{data.current?.title ?? <>Torch <span className="text-ember">Arena</span></>}</h1>
           {data.current && <ArchiveButton id={data.current.id} />}
-          {data.pendingApprovals > 0 && <Badge tone="warn">{data.pendingApprovals} approval{data.pendingApprovals > 1 ? "s" : ""} waiting</Badge>}
+          {data.pendingApprovals > 0 && <Link href="/approvals"><Badge tone="warn">{data.pendingApprovals} approval{data.pendingApprovals > 1 ? "s" : ""} waiting</Badge></Link>}
         </div>
 
         {!data.aiReady && (
@@ -145,7 +162,7 @@ export function Arena({ data }: { data: ArenaData }) {
               <div className="flex gap-3">
                 <AgentAvatar agent={pending.agent} pulse={!pending.text} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold" style={{ color: AGENT_STYLE[(pending.agent ?? "commander") as AgentKey]?.color }}>{pending.agent ? `Torch ${AGENT_STYLE[pending.agent as AgentKey]?.short}` : "Choosing the right agent…"}</p>
+                  <p className="text-sm font-semibold" style={{ color: AGENT_STYLE[(pending.agent ?? "commander") as AgentKey]?.color }}>{pending.agent ? `Torch ${AGENT_STYLE[pending.agent as AgentKey]?.short}` : mode === "chat" ? "Choosing the right agent…" : MODES.find((x) => x.id === mode)!.label}</p>
                   {pending.reason && <p className="text-xs text-muted">{pending.reason}</p>}
                   <div className="mt-1.5">{pending.text ? <Markdown text={pending.text} /> : <p className="flex items-center gap-2 text-sm text-muted"><LoaderCircle size={16} className="animate-spin" /> Working (reading your data with its tools)…</p>}</div>
                 </div>
@@ -169,14 +186,28 @@ export function Arena({ data }: { data: ArenaData }) {
           <textarea id="arena-input" ref={taRef} rows={2} value={input} maxLength={8000} disabled={busy}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
-            placeholder={data.aiReady ? "Ask Torch… e.g. “How did my YouTube Shorts do this month?”" : "Connect an AI model in AI Engine to start"}
+            placeholder={!data.aiReady ? "Connect an AI model in AI Engine to start" : MODES.find((x) => x.id === mode)!.placeholder}
             className="block max-h-48 min-h-[52px] w-full resize-y bg-transparent px-2 py-1.5 text-[15px] outline-none placeholder:text-muted" />
+          <div className="mb-1.5 flex gap-1 overflow-x-auto" role="radiogroup" aria-label="Mode">
+            {MODES.map((x) => { const Icon = x.icon; return (
+              <button key={x.id} type="button" role="radio" aria-checked={mode === x.id} disabled={busy} onClick={() => setMode(x.id)} title={x.help}
+                className={cn("flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold", mode === x.id ? "border-ember bg-ember/15 text-ember" : "border-line text-muted hover:text-fg")}>
+                <Icon size={14} />{x.label}</button>); })}
+          </div>
+          {(mode === "team" || mode === "debate") && (
+            <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs" aria-label="Specialists">
+              <span className="text-muted">{team.length ? "With:" : "Auto-pick specialists, or choose:"}</span>
+              {data.agents.filter((a) => a.enabled && a.key !== "commander").map((a) => { const on = team.includes(a.key); return (
+                <button key={a.key} type="button" aria-pressed={on} disabled={busy || (!on && team.length >= (mode === "team" ? 4 : 3))} onClick={() => setTeam((t) => (on ? t.filter((x) => x !== a.key) : [...t, a.key]))}
+                  className={cn("flex min-h-8 items-center gap-1 rounded-full border px-2 disabled:opacity-40", on ? "border-ember/60 text-fg" : "border-line text-muted")}><AgentAvatar agent={a.key} size={18} />{AGENT_STYLE[a.key].short}</button>); })}
+            </div>
+          )}
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs text-muted"><span className="sr-only sm:not-sr-only">Agent</span>
+            {mode === "chat" && <label className="flex items-center gap-1.5 text-xs text-muted"><span className="sr-only sm:not-sr-only">Agent</span>
               <select className="input !h-9 !min-h-9 !w-auto !py-0 !text-sm" value={choice} onChange={(e) => setChoice(e.target.value as "auto" | AgentKey)} aria-label="Agent">
                 <option value="auto">Auto-select agent</option>
                 {data.agents.filter((a) => a.enabled).map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
-              </select></label>
+              </select></label>}
             <div className="relative">
               <Button type="button" size="sm" onClick={() => setPicker((v) => !v)} aria-expanded={picker} disabled={busy}><Paperclip size={16} /> <span className="hidden sm:inline">Attach</span></Button>
               {picker && <ImagePicker images={data.images} selected={attach} onToggle={(id) => setAttach((a) => (a.includes(id) ? a.filter((x) => x !== id) : a.length < 4 ? [...a, id] : a))} onClose={() => setPicker(false)} />}
@@ -268,6 +299,15 @@ function MessageView({ m, approvals, labels }: { m: Msg; approvals: ArenaData["a
               {e.status === "ok" ? <Check size={11} /> : <X size={11} />}{e.link ? <Link href={e.link} className="truncate underline">{labels[e.tool] ?? e.tool}: open</Link> : <span className="truncate">{labels[e.tool] ?? e.tool}{e.status !== "ok" ? `: ${e.status}` : ""}</span>}
             </li>
           ))}</ul>
+        )}
+        {m.contributions.length > 0 && (
+          <div className="mt-2 space-y-1.5" aria-label="Specialist contributions">{m.contributions.map((c, i) => (
+            <details key={i} className="group rounded-[12px] border border-line bg-surface/60 px-3 py-2">
+              <summary className="flex cursor-pointer list-none items-center gap-2 text-sm"><AgentAvatar agent={c.agent} size={22} /><b>{AGENT_STYLE[c.agent as AgentKey]?.short ?? c.agent}</b>
+                <span className="text-xs text-muted">{c.kind === "finding" ? "findings" : c.kind}</span>{c.kind === "error" && <Badge tone="bad">unavailable</Badge>}<span className="ml-auto text-xs text-muted group-open:hidden">Show</span></summary>
+              <div className="mt-2 text-sm"><Markdown text={c.content} /></div>
+            </details>
+          ))}</div>
         )}
         <div className="mt-1.5">
           {m.status === "error" ? <p role="alert" className="rounded-[12px] border border-bad/40 bg-bad/10 p-3 text-sm">{m.error ?? "The agent could not answer."}</p>

@@ -58,7 +58,7 @@ export type AgentRunInput = { agent: AgentKey; messages: ModelMessage[]; context
 export async function runAgent(ctx: AgentRunCtx, i: AgentRunInput): Promise<EngineResult & { toolEvents: ToolEvent[] }> {
   const events: ToolEvent[] = [];
   const r = await engineGenerate({
-    workspaceId: ctx.workspaceId, agent: i.agent, purpose: i.purpose ?? "chat", tier: await agentTier(ctx.workspaceId, i.agent),
+    workspaceId: ctx.workspaceId, missionId: ctx.missionId ?? null, agent: i.agent, purpose: i.purpose ?? "chat", tier: await agentTier(ctx.workspaceId, i.agent),
     system: systemPrompt(i.agent, i.context), messages: i.messages, tools: agentToolSet(ctx, i.agent, events), maxSteps: i.maxSteps ?? 4, abortSignal: i.abortSignal,
   });
   return { ...r, toolEvents: events };
@@ -67,7 +67,7 @@ export async function runAgent(ctx: AgentRunCtx, i: AgentRunInput): Promise<Engi
 export async function streamAgent(ctx: AgentRunCtx, i: AgentRunInput, hooks: { onDone?: (r: EngineResult, events: ToolEvent[]) => Promise<void> | void; onFail?: (msg: string, events: ToolEvent[]) => Promise<void> | void } = {}) {
   const events: ToolEvent[] = [];
   const stream = await engineStream({
-    workspaceId: ctx.workspaceId, agent: i.agent, purpose: i.purpose ?? "chat", tier: await agentTier(ctx.workspaceId, i.agent),
+    workspaceId: ctx.workspaceId, missionId: ctx.missionId ?? null, agent: i.agent, purpose: i.purpose ?? "chat", tier: await agentTier(ctx.workspaceId, i.agent),
     system: systemPrompt(i.agent, i.context), messages: i.messages, tools: agentToolSet(ctx, i.agent, events), maxSteps: i.maxSteps ?? 4, abortSignal: i.abortSignal,
   }, { onDone: (r) => hooks.onDone?.(r, events), onFail: (m) => hooks.onFail?.(m, events) });
   return { stream, events };

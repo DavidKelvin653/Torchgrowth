@@ -2,11 +2,11 @@ import { Fragment, type ReactNode } from "react";
 
 /**
  * Minimal, safe Markdown for agent replies: headings, bullet/numbered lists, paragraphs, **bold**,
- * *italic*, `code` and links (http/https only). Builds React elements; never injects HTML.
+ * *italic*, `code` and links (http/https, or same-site paths that cannot start with //). Builds React elements; never injects HTML.
  */
 function inline(text: string, key: string): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|\*[^*\s][^*]*\*)/g;
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((?:https?:\/\/[^\s)]+|\/(?!\/)[\w\-/?=&.]*)\)|\*[^*\s][^*]*\*)/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
@@ -17,8 +17,9 @@ function inline(text: string, key: string): ReactNode[] {
     if (t.startsWith("**")) out.push(<strong key={k} className="font-semibold text-fg">{t.slice(2, -2)}</strong>);
     else if (t.startsWith("`")) out.push(<code key={k} className="rounded bg-elevated px-1 py-0.5 text-[0.9em]">{t.slice(1, -1)}</code>);
     else if (t.startsWith("[")) {
-      const mm = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(t)!;
-      out.push(<a key={k} href={mm[2]} target="_blank" rel="noopener noreferrer nofollow" className="text-ember underline">{mm[1]}</a>);
+      const mm = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/(?!\/)[\w\-/?=&.]*)\)$/.exec(t)!;
+      const internal = mm[2]!.startsWith("/");
+      out.push(<a key={k} href={mm[2]} {...(internal ? {} : { target: "_blank", rel: "noopener noreferrer nofollow" })} className="text-ember underline">{mm[1]}</a>);
     } else out.push(<em key={k}>{t.slice(1, -1)}</em>);
     last = m.index + t.length;
   }

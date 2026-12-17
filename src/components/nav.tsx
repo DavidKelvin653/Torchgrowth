@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, Cpu, Flame, LayoutDashboard, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { Binoculars, Bot, BrainCircuit, Cpu, Flag, Flame, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -12,6 +12,9 @@ type Item = { href: string; label: string; short?: string; icon: typeof Home };
 export const SECTIONS: { title: string; items: Item[] }[] = [
   { title: "Torch Arena", items: [
     { href: "/", label: "Torch Arena", short: "Arena", icon: Flame },
+    { href: "/missions", label: "Missions", icon: Flag },
+    { href: "/approvals", label: "Approval Centre", short: "Approvals", icon: ShieldCheck },
+    { href: "/memory", label: "Business Memory", short: "Memory", icon: BrainCircuit },
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   ] },
   { title: "Publish", items: [

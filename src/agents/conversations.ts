@@ -7,6 +7,8 @@ import { assetPath } from "@/media/storage";
 import type { EngineResult } from "@/ai/engine";
 import { AGENTS, AGENT_KEYS, routeMessage, type AgentKey, type Route } from "./registry";
 import type { ToolEvent } from "./run";
+import { buildAgentContext, maybeQueueCompression } from "./context";
+import { pickTeam } from "./collab";
 
 /** Torch Arena conversations: persistent, resumable, workspace-scoped. */
 export const HISTORY_MESSAGES = 12;
@@ -15,7 +17,7 @@ const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 export type ConversationRow = { id: string; title: string; mode: string; agent: string | null; summary: string | null; created_at: Date; updated_at: Date; archived_at: Date | null };
 export type MessageRow = {
   id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; attachments: Attachment[]; tool_events: StoredToolEvent[]; route: Route | null;
-  status: "streaming" | "complete" | "error"; error: string | null; model: string | null; provider_label: string | null; input_tokens: number | null; output_tokens: number | null; cost_usd: string | null; created_at: Date;
+  status: "streaming" | "complete" | "error"; error: string | null; contributions: unknown[]; mission_id: string | null; model: string | null; provider_label: string | null; input_tokens: number | null; output_tokens: number | null; cost_usd: string | null; created_at: Date;
 };
 export type Attachment = { assetId: string; name: string; kind: string; mime: string; width: number | null; height: number | null; sentToModel: boolean };
 export type StoredToolEvent = { tool: string; status: string; summary?: string; error?: string; approvalId?: string; link?: string };
@@ -24,6 +26,8 @@ export const TurnInput = z.object({
   text: z.string().trim().min(1, "Type a message").max(8000),
   agent: z.union([z.literal("auto"), z.enum(AGENT_KEYS)]).default("auto"),
   attachmentIds: z.array(z.string().uuid()).max(4).default([]),
+  mode: z.enum(["chat", "team", "debate", "mission"]).default("chat"),
+  team: z.array(z.enum(AGENT_KEYS)).max(4).default([]),
 }).strict();
 
 export async function createConversation(workspaceId: string, userId: string, opts: { agent?: AgentKey | null } = {}) {
@@ -93,7 +97,7 @@ function historyMessages(rows: MessageRow[]): ModelMessage[] {
   });
 }
 
-export type PreparedTurn = { conversationId: string; userMessageId: string; assistantMessageId: string; agent: AgentKey; route: Route; messages: ModelMessage[]; context: string };
+export type PreparedTurn = { conversationId: string; userMessageId: string; assistantMessageId: string; agent: AgentKey; route: Route; messages: ModelMessage[]; context: string; mode: "chat" | "team" | "debate" | "mission"; team: AgentKey[]; text: string };
 
 /**
  * Records the user's message, chooses the agent (owner choice or deterministic routing), opens a
@@ -106,8 +110,17 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
   if (messages.some((m) => m.status === "streaming")) throw new AppError("TURN_IN_PROGRESS", "An agent is still answering in this conversation", 409);
   const attachments = await loadAttachments(workspaceId, input.attachmentIds);
   const auto = routeMessage(input.text);
-  const agent: AgentKey = input.agent !== "auto" ? input.agent : conversation.mode === "direct" && conversation.agent ? (conversation.agent as AgentKey) : auto.agent;
-  const route: Route = input.agent !== "auto" || (conversation.mode === "direct" && conversation.agent) ? { agent, score: 0, reason: `You chose ${AGENTS[agent].name}.`, alternatives: [] } : auto;
+  const collab = input.mode === "team" || input.mode === "debate";
+  const team = collab ? pickTeam(input.text, input.team, input.mode as "team" | "debate") : [];
+  let agent: AgentKey = input.agent !== "auto" ? input.agent : conversation.mode === "direct" && conversation.agent ? (conversation.agent as AgentKey) : auto.agent;
+  let route: Route = input.agent !== "auto" || (conversation.mode === "direct" && conversation.agent) ? { agent, score: 0, reason: `You chose ${AGENTS[agent].name}.`, alternatives: [] } : auto;
+  if (collab) {
+    agent = "commander";
+    route = { agent, score: 0, reason: `${input.mode === "team" ? "Team Arena" : "Debate Arena"}: ${team.map((a) => AGENTS[a].name).join(", ")}; Commander ${input.mode === "team" ? "synthesises" : "judges"}.`, alternatives: team };
+  } else if (input.mode === "mission") {
+    agent = "commander";
+    route = { agent, score: 0, reason: "Mission Mode: Commander plans and runs this objective on the server.", alternatives: [] };
+  }
 
   const ids = await tx(async (c) => {
     const u = await q1<{ id: string }>(`INSERT INTO messages(conversation_id, workspace_id, role, content, attachments) VALUES ($1,$2,'user',$3,$4) RETURNING id`,
@@ -122,9 +135,9 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
   const current: UserContent = [{ type: "text", text: input.text + (attachments.some((a) => !a.meta.sentToModel) ? `\n${attachments.filter((a) => !a.meta.sentToModel).map((a) => describeAttachment(a.meta)).join("\n")}` : "") }];
   for (const a of attachments) if (a.data) current.push({ type: "image", image: a.data, mediaType: a.meta.mime });
   return {
-    conversationId, userMessageId: ids.u, assistantMessageId: ids.a, agent, route,
+    conversationId, userMessageId: ids.u, assistantMessageId: ids.a, agent, route, mode: input.mode, team, text: input.text,
     messages: [...historyMessages(messages.slice(-HISTORY_MESSAGES)), { role: "user", content: current }],
-    context: await workspaceContext(workspaceId),
+    context: (await buildAgentContext(workspaceId, input.text, conversationId)).context,
   };
 }
 
@@ -139,8 +152,10 @@ export function storedEvents(events: ToolEvent[]): StoredToolEvent[] {
 }
 
 export async function completeTurn(messageId: string, r: EngineResult, events: ToolEvent[]) {
+  const m = await q1<{ workspace_id: string; conversation_id: string }>(`SELECT workspace_id, conversation_id FROM messages WHERE id=$1`, [messageId]);
   await q(`UPDATE messages SET status='complete', content=$2, tool_events=$3, model=$4, provider_label=$5, input_tokens=$6, output_tokens=$7, cost_usd=$8 WHERE id=$1`,
     [messageId, r.text.slice(0, 60000) || "(no text returned)", JSON.stringify(storedEvents(events)), r.model, r.providerLabel, r.usage.inputTokens, r.usage.outputTokens, r.usage.costUsd]);
+  if (m) await maybeQueueCompression(m.workspace_id, m.conversation_id);
 }
 
 export async function failTurn(messageId: string, error: string, events: ToolEvent[] = []) {
