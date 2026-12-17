@@ -16,7 +16,7 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <PageHeader title="Business Memory" subtitle="What the agents remember about your business. Each request only receives the few memories relevant to it, plus pinned ones. You can add, pin or delete anything." />
-      <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[340px_minmax(0,1fr)]">
         <Card className="h-fit"><CardTitle icon={<BrainCircuit size={20} />} title="Tell Torch something" /><AddMemory kinds={[...MEMORY_KINDS]} /></Card>
         <Card>
           <CardTitle title={`${items.length} memor${items.length === 1 ? "y" : "ies"}`} />

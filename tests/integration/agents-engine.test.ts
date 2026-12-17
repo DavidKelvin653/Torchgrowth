@@ -98,17 +98,19 @@ describe("shared engine", () => {
   });
   it("enforces daily token budgets before calling the model, including concurrent calls", async () => {
     await addProvider();
-    await setBudget(ws, owner, { dailyTokenLimit: 5000, monthlyTokenLimit: 100000, dailyCostLimitUsd: null, monthlyCostLimitUsd: null, maxOutputTokens: 1000 });
-    behaviour = () => text("ok", 1500, 500);
+    // Each call reserves ~1,010 tokens (prompt estimate + max output) and actually uses 510.
+    await setBudget(ws, owner, { dailyTokenLimit: 2500, monthlyTokenLimit: 100000, dailyCostLimitUsd: null, monthlyCostLimitUsd: null, maxOutputTokens: 1000 });
+    behaviour = () => text("ok", 10, 500);
     const results = await Promise.allSettled(Array.from({ length: 4 }, () => engineGenerate({ workspaceId: ws, purpose: "t", tier: "light", system: "s", messages: [{ role: "user", content: "hi" }] })));
     const okCount = results.filter((r) => r.status === "fulfilled").length;
     expect(okCount).toBeGreaterThanOrEqual(1);
-    expect(okCount).toBeLessThan(4);
+    expect(okCount).toBeLessThanOrEqual(3); // in any interleaving at least one call is refused
     expect((results.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toMatchObject({ code: "AI_BUDGET_EXCEEDED" });
     expect(calls.length).toBe(okCount); // refused calls never reached the model
-    expect((await usageTotals(ws)).dayTokens).toBeLessThanOrEqual(5000);
+    expect((await usageTotals(ws)).dayTokens).toBeLessThanOrEqual(2500);
     expect((await q1<{ n: number }>(`SELECT count(*)::int n FROM ai_usage WHERE status='blocked'`))!.n).toBe(4 - okCount);
   });
+
 });
 
 describe("agent routing (deterministic, no model call)", () => {

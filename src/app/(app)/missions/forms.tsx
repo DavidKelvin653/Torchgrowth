@@ -27,12 +27,12 @@ export function NewMission() {
         <div className="flex flex-wrap gap-1.5">{SPEC.map(([k, l]) => { const on = f.agents.includes(k); return (
           <button key={k} type="button" aria-pressed={on} onClick={() => set({ agents: on ? f.agents.filter((x) => x !== k) : [...f.agents, k] })} className={`min-h-9 rounded-full border px-3 text-xs font-semibold ${on ? "border-ember bg-ember/15 text-ember" : "border-line text-muted"}`}>{l}</button>); })}</div>
       </fieldset>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
         <label className="label">Max tasks per run<input className="input" type="number" min={1} max={12} value={f.maxTasks} onChange={(e) => set({ maxTasks: Number(e.target.value) })} /></label>
         <label className="label">Max tokens per run<input className="input" type="number" min={1000} step={1000} value={f.maxTokens} onChange={(e) => set({ maxTokens: Number(e.target.value) })} /></label>
       </div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-5 accent-[#FF6A27]" checked={f.recurring} onChange={(e) => set({ recurring: e.target.checked })} /> Repeat automatically (autonomous mode)</label>
-      {f.recurring && <div className="grid grid-cols-2 gap-2">
+      {f.recurring && <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
         <label className="label">Every (hours)<input className="input" type="number" min={6} max={720} value={f.everyHours} onChange={(e) => set({ everyHours: Number(e.target.value) })} /></label>
         <label className="label">Until (optional)<input className="input" type="date" value={f.endsOn} onChange={(e) => set({ endsOn: e.target.value })} /></label>
       </div>}

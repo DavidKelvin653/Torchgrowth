@@ -22,6 +22,7 @@ export default async function ArenaPage({ searchParams }: { searchParams: Promis
   const pendingTotal = await q1<{ n: number }>(`SELECT count(*)::int n FROM agent_approvals WHERE workspace_id=$1 AND status='pending' AND expires_at > now()`, [ws.id]);
   const activity = await q<{ agent: string; last_at: Date; calls: number; working: boolean }>(
     `SELECT agent, max(created_at) last_at, count(*)::int calls, bool_or(status='pending') working FROM ai_usage WHERE workspace_id=$1 AND agent IS NOT NULL AND created_at > now() - interval '24 hours' GROUP BY agent`, [ws.id]);
+  const missions = await q1<{ active: number; paused: number }>(`SELECT count(*) FILTER (WHERE status IN ('planning','active'))::int active, count(*) FILTER (WHERE status='paused')::int paused FROM missions WHERE workspace_id=$1`, [ws.id]);
   const disabled = await q<{ agent: string }>(`SELECT agent FROM agent_settings WHERE workspace_id=$1 AND NOT enabled`, [ws.id]);
   const images = await q<{ id: string; original_name: string | null; kind: string; width: number | null; height: number | null }>(
     `SELECT id, original_name, kind, width, height FROM assets WHERE workspace_id=$1 AND kind IN ('image','rendered_image') AND validation_status='VALID' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 24`, [ws.id]);
@@ -39,6 +40,7 @@ export default async function ArenaPage({ searchParams }: { searchParams: Promis
     } : null,
     approvals: approvals.map((a) => ({ id: a.id, tool: a.tool, input: a.input, reason: a.reason, status: a.status })),
     pendingApprovals: pendingTotal?.n ?? 0,
+    missions: { active: missions?.active ?? 0, paused: missions?.paused ?? 0 },
     agents: AGENT_KEYS.map((k) => {
       const act = activity.find((a) => a.agent === k);
       return { key: k, name: AGENTS[k].name, role: AGENTS[k].role, enabled: !disabled.some((d) => d.agent === k), lastActive: act?.last_at.toISOString() ?? null, calls24h: act?.calls ?? 0, working: Boolean(act?.working) };

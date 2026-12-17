@@ -23,6 +23,7 @@ export type ArenaData = {
   current: { id: string; title: string; mode: string; agent: string | null; messages: Msg[] } | null;
   approvals: { id: string; tool: string; input: unknown; reason: string; status: string }[];
   pendingApprovals: number;
+  missions: { active: number; paused: number };
   agents: { key: AgentKey; name: string; role: string; enabled: boolean; lastActive: string | null; calls24h: number; working: boolean }[];
   images: { id: string; name: string; width: number | null; height: number | null }[];
 };
@@ -63,13 +64,17 @@ export function Arena({ data }: { data: ArenaData }) {
   const [attach, setAttach] = useState<string[]>([]);
   const [picker, setPicker] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [pending, setPending] = useState<{ user: string; attachments: string[]; agent: string | null; reason: string | null; text: string } | null>(null);
+  const [pending, setPending] = useState<{ user: string; attachments: string[]; agent: string | null; reason: string | null; text: string; done?: boolean; baseCount: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const messages = data.current?.messages ?? [];
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages.length, pending?.text]);
+  // Replace the streamed bubble with the saved messages as soon as the refreshed conversation arrives.
+  useEffect(() => {
+    if (pending?.done && messages.length >= pending.baseCount + 2) setPending(null);
+  }, [messages.length, pending]);
   useEffect(() => { setChoice(data.current?.mode === "direct" && data.current.agent ? (data.current.agent as AgentKey) : "auto"); }, [data.current?.id, data.current?.mode, data.current?.agent]);
 
   const busy = Boolean(pending);
@@ -77,7 +82,7 @@ export function Arena({ data }: { data: ArenaData }) {
     const t = text.trim();
     if (!t || busy) return;
     setError(null);
-    setPending({ user: t, attachments: attach, agent: mode === "chat" ? (choice === "auto" ? null : choice) : null, reason: mode === "team" ? "Team Arena: specialists are working in parallel…" : mode === "debate" ? "Debate Arena: proposals, then critiques…" : mode === "mission" ? "Creating a mission…" : null, text: "" });
+    setPending({ user: t, attachments: attach, agent: mode === "chat" ? (choice === "auto" ? null : choice) : null, baseCount: messages.length, reason: mode === "team" ? "Team Arena: specialists are working in parallel…" : mode === "debate" ? "Debate Arena: proposals, then critiques…" : mode === "mission" ? "Creating a mission…" : null, text: "" });
     setInput("");
     const sentAttach = attach;
     setAttach([]);
@@ -116,8 +121,9 @@ export function Arena({ data }: { data: ArenaData }) {
       setError((e as Error).message);
       router.refresh();
     } finally {
-      // Keep the streamed text visible until the server copy arrives.
-      setTimeout(() => setPending(null), 400);
+      // Keep the streamed text visible until the server copy arrives (effect above); fallback after 8 s.
+      setPending((p) => (p ? { ...p, done: true } : p));
+      setTimeout(() => setPending((p) => (p?.done ? null : p)), 8000);
     }
   };
 
@@ -144,6 +150,7 @@ export function Arena({ data }: { data: ArenaData }) {
           <Button size="sm" className="lg:hidden" onClick={() => setHistoryOpen((v) => !v)} aria-expanded={historyOpen}><PanelLeft size={16} /> History</Button>
           <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold">{data.current?.title ?? <>Torch <span className="text-ember">Arena</span></>}</h1>
           {data.current && <ArchiveButton id={data.current.id} />}
+          {(data.missions.active > 0 || data.missions.paused > 0) && <Link href="/missions"><Badge tone={data.missions.paused ? "warn" : "ember"}>{data.missions.active ? `${data.missions.active} mission${data.missions.active > 1 ? "s" : ""} running` : ""}{data.missions.active && data.missions.paused ? " · " : ""}{data.missions.paused ? `${data.missions.paused} paused` : ""}</Badge></Link>}
           {data.pendingApprovals > 0 && <Link href="/approvals"><Badge tone="warn">{data.pendingApprovals} approval{data.pendingApprovals > 1 ? "s" : ""} waiting</Badge></Link>}
         </div>
 
@@ -156,7 +163,7 @@ export function Arena({ data }: { data: ArenaData }) {
         <div className="flex-1 space-y-5 pb-4">
           {messages.length === 0 && !pending ? <Welcome name={data.workspaceName} agents={data.agents} onPick={(k) => { setChoice(k); setInput(AGENT_STYLE[k].starter); taRef.current?.focus(); }} /> : null}
           {messages.map((m) => <MessageView key={m.id} m={m} approvals={data.approvals} labels={data.toolLabels} />)}
-          {pending && (
+          {pending && !(pending.done && messages.length >= pending.baseCount + 2) && (
             <>
               <UserBubble text={pending.user} attachments={pending.attachments.map((id) => data.images.find((i) => i.id === id)?.name ?? "image")} />
               <div className="flex gap-3">

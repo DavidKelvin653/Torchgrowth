@@ -319,21 +319,25 @@ test("MVP 2: tracking bots, tracked link redirect + conversion, daily report, ho
   await expect(page.getByText("LinkedIn's API exposes no competitor data for personal profiles, and scraping is not allowed.")).toBeVisible();
 });
 
-/** SIMULATED OpenAI-compatible model server (no real AI provider is called). Streams a fixed reply in SSE chunks. */
-async function fakeModelServer(reply: string) {
-  const requests: { model: string; stream: boolean; tools: number }[] = [];
+/** SIMULATED OpenAI-compatible model server (no real AI provider is called). Answers streaming and non-streaming calls. */
+async function fakeModelServer(reply: string | ((body: { messages?: { role: string; content: unknown }[] }) => string)) {
+  const requests: { model: string; stream: boolean; tools: number; system: string }[] = [];
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       if (req.url?.endsWith("/models")) return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "torch-small" }, { id: "torch-big" }] }));
       const j = JSON.parse(body || "{}");
-      requests.push({ model: j.model, stream: Boolean(j.stream), tools: (j.tools ?? []).length });
+      const system = JSON.stringify(j.messages ?? []);
+      requests.push({ model: j.model, stream: Boolean(j.stream), tools: (j.tools ?? []).length, system });
+      const text = typeof reply === "string" ? reply : reply(j);
+      const usage = { prompt_tokens: 321, completion_tokens: 45, total_tokens: 366 };
+      if (!j.stream) return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: "c1", object: "chat.completion", created: 1, model: j.model, choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }], usage }));
       res.writeHead(200, { "content-type": "text/event-stream" });
-      const chunk = (delta: object, finish: string | null = null, usage?: object) => `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`;
+      const chunk = (delta: object, finish: string | null = null, u?: object) => `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(u ? { usage: u } : {}) })}\n\n`;
       res.write(chunk({ role: "assistant", content: "" }));
-      for (const w of reply.split(/(?<= )/)) res.write(chunk({ content: w }));
-      res.write(chunk({}, "stop", { prompt_tokens: 321, completion_tokens: 45, total_tokens: 366 }));
+      for (const w of text.split(/(?<= )/)) res.write(chunk({ content: w }));
+      res.write(chunk({}, "stop", usage));
       res.end("data: [DONE]\n\n");
     });
   });
@@ -383,6 +387,62 @@ test("MVP 3: AI Engine setup, Torch Arena auto-routing, streaming reply, saved h
   }
 });
 
+test("MVP 3: Team Arena, a worker-run mission, Approval Centre and Business Memory (SIMULATED model server)", async ({ page }) => {
+  const model = await fakeModelServer((b) => {
+    const all = JSON.stringify(b.messages ?? []);
+    if (all.includes("You are planning run")) return JSON.stringify({ tasks: [
+      { key: "t1", agent: "scout", title: "Check bot findings", instructions: "Summarise open findings", dependsOn: [] },
+      { key: "t2", agent: "tracker", title: "Review performance", instructions: "Summarise post performance", dependsOn: [] },
+      { key: "t3", agent: "creative", title: "Propose three hooks", instructions: "Use the findings", dependsOn: ["t1", "t2"] },
+    ], notes: "Two checks in parallel, then content." });
+    if (all.includes("Review a mission run")) return JSON.stringify({ summary: "Checks and hooks done; no growth measured yet.", metrics: [], nextFocus: "Approve the hooks" });
+    if (all.includes("[Team Arena]")) return "Specialist finding: focus on short vertical videos.";
+    if (all.includes("Specialist contributions")) return "Team plan: Scout researches, Creative drafts, Boost tests a small budget.";
+    return "Task finished with real tool results.";
+  });
+  try {
+    await sql(`UPDATE ai_providers SET base_url=$1`, [model.url]);
+    await login(page);
+    await page.goto("/");
+    await page.getByRole("button", { name: "New conversation" }).click();
+    await page.getByRole("radio", { name: "Team" }).click();
+    await page.getByLabel("Message the Torch agents").fill("Plan next week's content across Instagram and YouTube");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("Team plan: Scout researches, Creative drafts, Boost tests a small budget.")).toBeVisible({ timeout: 30000 });
+    await expect(page.getByLabel("Specialist contributions").locator("details")).toHaveCount(3);
+    await page.getByLabel("Specialist contributions").locator("summary").first().click();
+    await expect(page.getByText("Specialist finding: focus on short vertical videos.").first()).toBeVisible();
+
+    // Mission mode: created in the Arena, executed by the real worker process.
+    await page.getByRole("radio", { name: "Mission" }).click();
+    await page.getByLabel("Message the Torch agents").fill("Grow my Instagram audience this month and increase book sales");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("Mission created.")).toBeVisible();
+    await page.getByRole("link", { name: "Missions", exact: true }).last().click();
+    await expect(page).toHaveURL(/\/missions\?m=/);
+    await expect(async () => {
+      await page.reload();
+      await expect(page.getByText("completed").first()).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 90000, intervals: [2000] });
+    await expect(page.getByText("Checks and hooks done; no growth measured yet.").first()).toBeVisible();
+    await expect(page.getByText(/Commander planned 3 task/)).toBeVisible();
+    const tasks = await sql<{ seq: number; status: string }>(`SELECT seq, status FROM mission_tasks ORDER BY seq`);
+    expect(tasks).toEqual([{ seq: 1, status: "done" }, { seq: 2, status: "done" }, { seq: 3, status: "done" }]);
+    const t3 = model.requests.find((r) => r.system.includes("Propose three hooks"));
+    expect(t3?.system).toContain("Task finished with real tool results."); // dependency results were shared
+
+    await page.goto("/approvals");
+    await expect(page.getByText("Waiting for you (0)")).toBeVisible();
+    await page.goto("/memory");
+    await expect(page.getByText(/Mission "Grow my Instagram audience/)).toBeVisible(); // mission outcome remembered
+    await page.getByLabel("What should the agents know?").fill("Never post on Sundays.");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Never post on Sundays.")).toBeVisible();
+  } finally {
+    await model.close();
+  }
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
@@ -390,7 +450,7 @@ test("T26: worker offline is shown", async ({ page }) => {
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/dashboard", "/launch", "/connections", "/studio", "/youtube", "/instagram", "/library", "/calendar", "/campaigns", "/history", "/intelligence", "/opportunities", "/competitors", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/roadmap", "/settings"];
+const PAGES = ["/", "/missions", "/approvals", "/memory", "/dashboard", "/launch", "/connections", "/studio", "/youtube", "/instagram", "/library", "/calendar", "/campaigns", "/history", "/intelligence", "/opportunities", "/competitors", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/roadmap", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

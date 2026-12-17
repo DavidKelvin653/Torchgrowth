@@ -64,6 +64,11 @@ export async function createMission(workspaceId: string, userId: string, raw: un
   return id;
 }
 
+async function emergencyStopped() {
+  const s = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);
+  return Boolean(s?.value.stopped);
+}
+
 async function load(id: string) {
   return q1<MissionRow>(`SELECT * FROM missions WHERE id=$1`, [id]);
 }
@@ -118,6 +123,10 @@ export function validatePlan(plan: z.infer<typeof PlanSchema>, m: Pick<MissionRo
 export async function planMission(missionId: string) {
   const m = await load(missionId);
   if (!m || m.status !== "planning") return { skipped: true };
+  if (await emergencyStopped()) {
+    await pauseForProblem(m, "Emergency stop is active");
+    return { paused: true };
+  }
   const zone = await tz(m.workspace_id);
   const memory = await recallMemory(m.workspace_id, `${m.objective} ${m.success_metrics.join(" ")}`, 8);
   const previous = m.run_no > 1 ? m.outcome : null;
@@ -175,6 +184,10 @@ async function enqueueLater(missionId: string, task: string, minutes: number) {
 export async function stepMission(missionId: string): Promise<{ ran: number; done?: boolean }> {
   const m = await load(missionId);
   if (!m || m.status !== "active") return { ran: 0 };
+  if (await emergencyStopped()) {
+    await pauseForProblem(m, "Emergency stop is active");
+    return { ran: 0 };
+  }
   // Crash recovery: a task left "running" by a stopped worker goes back to pending.
   const recovered = await q(`UPDATE mission_tasks SET status='pending', error='Recovered after an interrupted run' WHERE mission_id=$1 AND run_no=$2 AND status='running' AND started_at < now() - make_interval(mins => $3) RETURNING seq`, [m.id, m.run_no, STALE_RUNNING_MIN]);
   if (recovered.length) await event(m.id, "recovered", `Recovered ${recovered.length} interrupted task(s).`);
@@ -288,6 +301,7 @@ async function finishRun(m: MissionRow) {
 
 /** Recurring runs and recovery (cron every 5 minutes). */
 export async function dispatchMissions(now = new Date()) {
+  if (await emergencyStopped()) return { started: 0, recovered: 0, ended: 0 };
   const due = await q<{ id: string }>(`UPDATE missions SET status='planning', run_no=run_no+1, run_started_at=now(), next_run_at=NULL, outcome=outcome, updated_at=now()
       WHERE id IN (SELECT id FROM missions WHERE status='active' AND next_run_at IS NOT NULL AND next_run_at <= $1 AND (ends_at IS NULL OR ends_at > $1) FOR UPDATE SKIP LOCKED) RETURNING id`, [now]);
   const expired = await q<{ id: string }>(`UPDATE missions SET status='completed', next_run_at=NULL, updated_at=now() WHERE status='active' AND next_run_at IS NOT NULL AND ends_at IS NOT NULL AND ends_at <= $1 RETURNING id`, [now]);

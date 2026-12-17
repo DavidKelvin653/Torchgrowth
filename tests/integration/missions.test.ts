@@ -97,6 +97,18 @@ describe("Mission Mode", () => {
     expect(await q1(`SELECT status, last_error FROM missions WHERE id=$1`, [id])).toMatchObject({ status: "paused", last_error: expect.stringMatching(/No AI provider/) });
     expect(await q1(`SELECT kind FROM notifications WHERE entity_id=$1`, [id])).toEqual({ kind: "mission_paused" });
   });
+  it("emergency stop pauses missions and stops new runs (deterministic, no model call)", async () => {
+    const id = await createMission(ws, owner, { objective: "Grow Instagram Reels views this month", everyHours: 24 });
+    await q(`UPDATE system_settings SET value='{"stopped": true}' WHERE key='global_stop'`);
+    try {
+      await planMission(id);
+      expect(await q1(`SELECT status, last_error FROM missions WHERE id=$1`, [id])).toEqual({ status: "paused", last_error: "Emergency stop is active" });
+      expect(prompts).toHaveLength(0);
+      expect(await dispatchMissions(new Date(Date.now() + 86400_000 * 3))).toEqual({ started: 0, recovered: 0, ended: 0 });
+    } finally {
+      await q(`UPDATE system_settings SET value='{"stopped": false}' WHERE key='global_stop'`);
+    }
+  });
   it("enforces the per-run token limit by skipping remaining tasks", async () => {
     const id = await createMission(ws, owner, { objective: "Grow Instagram Reels views this month", maxTokensPerRun: 1000 });
     await planMission(id); // plan alone uses 500 tokens

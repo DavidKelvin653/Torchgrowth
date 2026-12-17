@@ -20,8 +20,8 @@ export default async function MissionsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PageHeader title="Missions" subtitle="Persistent objectives that Torch's agents work on from the server, even while your phone and laptop are off. Every mission has task and token limits; drafts and sensitive actions wait for your approval." />
-      <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
-        <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4">
           <Card><CardTitle icon={<Flag size={20} />} title="New mission" /><NewMission /></Card>
           <Card>
             <CardTitle title="All missions" />
@@ -73,7 +73,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Pro
               <ul className="space-y-1.5 text-sm">{selected.events.map((e) => <li key={e.id} className="flex gap-2"><span className="shrink-0 text-xs text-muted">{fmtDate(e.created_at, ws.timezone)}</span><span className="min-w-0 break-words">{e.message}</span></li>)}</ul>
             </Card>
           </div>
-        ) : <Card className="h-fit"><Empty title="Select a mission">Missions show their plan, task results, token use and full history here.</Empty></Card>}
+        ) : <Card className="hidden h-fit xl:block"><Empty title="Select a mission">Missions show their plan, task results, token use and full history here.</Empty></Card>}
       </div>
     </>
   );
