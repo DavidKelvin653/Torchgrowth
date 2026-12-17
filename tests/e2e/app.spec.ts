@@ -244,6 +244,33 @@ test("phase 2: carousel post, budget planner, owner metrics → analytics, optim
   await expect(page.getByRole("columnheader", { name: "Chance best" })).toBeVisible();
 });
 
+test("pre-launch: go-live checklist, send preview and Android install files", async ({ page, request }) => {
+  await login(page);
+  await page.goto("/launch");
+  await expect(page.getByRole("heading", { name: "Go live with LinkedIn" })).toBeVisible();
+  await expect(page.getByText(`${E2E_ENV.LINKEDIN_REDIRECT_URI}`)).toBeVisible();
+  await expect(page.getByText(/client ID missing, client secret missing/)).toBeVisible();
+  await expect(page.getByText(/LINKEDIN_API_VERSION is not set/)).toBeVisible();
+
+  await page.goto("/studio");
+  await page.getByLabel("Caption").fill("Cash (flow) is the oxygen of a small business.");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await page.waitForURL(/\/posts\//);
+  await expect(page.getByRole("heading", { name: "Ready to send?" })).toBeVisible();
+  await page.getByText("What will be sent to LinkedIn").click();
+  await expect(page.getByText(/"commentary": "Cash \\\\\(flow\\\\\) is the oxygen/)).toBeVisible();
+  await expect(page.getByText("Authorization: Bearer •••• (never shown)")).toBeVisible();
+
+  const m = await request.get("/manifest.webmanifest");
+  expect(m.status()).toBe(200);
+  expect((await m.json()).icons.length).toBeGreaterThanOrEqual(4);
+  const sw = await request.get("/sw.js");
+  expect(sw.status()).toBe(200);
+  expect(sw.headers()["content-type"]).toMatch(/javascript/);
+  expect((await request.get("/icons/maskable-512.png")).status()).toBe(200);
+  expect((await request.get("/offline.html")).status()).toBe(200);
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
@@ -251,7 +278,7 @@ test("T26: worker offline is shown", async ({ page }) => {
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/connections", "/studio", "/library", "/calendar", "/campaigns", "/history", "/analytics", "/budget", "/roadmap", "/settings"];
+const PAGES = ["/", "/launch", "/connections", "/studio", "/library", "/calendar", "/campaigns", "/history", "/analytics", "/budget", "/roadmap", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

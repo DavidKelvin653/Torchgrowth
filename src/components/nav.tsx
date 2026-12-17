@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
 export const NAV = [
   { href: "/", label: "Dashboard", icon: Home },
+  { href: "/launch", label: "Go Live Checklist", short: "Go live", icon: Rocket },
   { href: "/connections", label: "Connected Accounts", short: "Accounts", icon: Link2 },
   { href: "/studio", label: "Content Studio", short: "Studio", icon: PenSquare },
   { href: "/library", label: "Products & Media", short: "Library", icon: BookOpen },

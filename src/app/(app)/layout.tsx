@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Bell } from "lucide-react";
 import { formatUptime, pageContext, setupChecklist, workerStatus } from "@/lib/page";
 import { TorchArt } from "@/components/torch";
+import { InstallButton } from "@/components/pwa";
 import { q1 } from "@/lib/db";
 import { AppProvider } from "@/components/client";
 import { BottomNav, ProfileMenu, SideNav, WorkspaceSwitcher } from "@/components/nav";
@@ -44,6 +45,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <TorchArt idPrefix="side" className="mx-auto -mt-1 mb-2 h-16 w-auto drop-shadow-[0_8px_24px_rgba(255,106,39,.35)]" />
               <p className="text-[15px] font-extrabold leading-tight">Ready to publish? <span className="text-ember">{done}/{checklist.length}</span></p>
               <div className="progress mt-2" role="progressbar" aria-valuemin={0} aria-valuemax={checklist.length} aria-valuenow={done} aria-label="Setup progress"><span style={{ width: `${(done / checklist.length) * 100}%` }} /></div>
+              <Link href="/launch" className="mt-2 block text-xs font-semibold text-ember hover:underline">Open the go-live checklist →</Link>
               <ul className="mt-3 space-y-1.5 text-xs">
                 {checklist.map((c) => (
                   <li key={c.label}><Link href={c.href} className={`flex items-start gap-2 hover:text-fg ${c.done ? "text-muted" : "text-fg"}`}>
@@ -64,6 +66,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <div className="md:hidden"><Logo compact /></div>
             {workspaces.length > 0 && <WorkspaceSwitcher workspaces={workspaces} current={ws?.id ?? null} />}
             <div className="ml-auto flex items-center gap-2">
+              <InstallButton />
               {stop?.value.stopped && <Badge tone="bad">Publishing stopped</Badge>}
               <Link href="/" className="hidden sm:block" title={worker.lastSeenAt ? `Last heartbeat ${worker.lastSeenAt.toISOString()}` : "No heartbeat yet"}>{workerBadge}</Link>
               <Link href="/#notifications" className="relative grid size-11 place-items-center rounded-full text-muted hover:bg-elevated hover:text-fg" aria-label={`Notifications${unread?.n ? `, ${unread.n} unread` : ""}`}>

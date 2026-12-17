@@ -22,7 +22,7 @@ A local-only install **cannot** publish while your laptop is off. For "devices o
    }
    ```
    The app port is bound to 127.0.0.1 only; Postgres is not published at all.
-6. Open `https://torch.example.com` on your phone, sign in, then use the browser's "Add to Home screen".
+6. **Install on Android:** open `https://torch.example.com` in Chrome on the phone, sign in, then tap **Install app** in the header (or Chrome menu ⋮ → *Install app*). Torch Growth then opens full-screen from its own icon, with long-press shortcuts (Create post, Calendar, History). Nothing private is stored offline; with no connection it shows an offline screen while the server keeps publishing.
 7. Check `https://torch.example.com/api/health/ready` returns `{"status":"ok","database":"ok","worker":"ok"}`.
 
 The app refuses to start in production with http URLs, the mock provider enabled, or a weak session secret.

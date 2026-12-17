@@ -1,11 +1,11 @@
 # Build status
 
-Last updated: 15 Dec 2026 (session 3: functional phase 2). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
+Last updated: 17 Dec 2026 (session 4: pre-LinkedIn launch readiness). Tag `v0.1.0-mvp` marks the session-1 verified MVP; work after it is on `main`. Everything below was actually run in the build environment unless marked otherwise.
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
 Implemented: see "Implemented" below
-Verification (session 3, current code): lint PASS · typecheck PASS · unit+integration 131/131 PASS (16 files) · next build PASS · Playwright E2E 10/10 PASS · pnpm audit --prod: no known vulnerabilities · live worker ran daily_ops + collect_metrics successfully
+Verification (session 4, current code): lint PASS · typecheck PASS · unit+integration 143/143 PASS (18 files) · next build PASS · Playwright E2E 11/11 PASS · production PWA check PASS · pnpm audit --prod: no known vulnerabilities
 Live provider evidence: NOT RUN. Still no LinkedIn credentials in this environment; no real post has been made. Live publishing remains UNVERIFIED
 UI evidence: actual local screenshots with MOCK data in docs/screenshots/ (mock-*.png), 390px and 1440px
 Dependencies reused: see THIRD_PARTY.md (Next.js 16.5.1, Graphile Worker 0.18.1, Sharp 0.35.6, FFmpeg, Zod 4, Luxon, jose, Argon2, opentype.js + Inter OFL, Tailwind 4, Playwright, Vitest)
@@ -31,6 +31,12 @@ Git: branch `main` pushed to https://github.com/DavidKelvin653/Torchgrowth (remo
 | Worker SIGTERM (`node --import tsx src/worker/main.ts`) | Logs "worker shutting down", exits 0 |
 | `scripts/backup.sh` → `scripts/restore.sh` into isolated DB (T22) | 2 posts / 1 campaign / 7 occurrences / 3 assets restored; asset files 3/3; publishing forced STOPPED; non-empty target refused; wrong passphrase rejected |
 | `docker compose up` | **NOT RUN**: no Docker daemon in the build environment |
+
+## Session 4 (17 Dec 2026): pre-LinkedIn launch readiness
+- **Go Live Checklist** (`/launch`): live status of every step before the first real post. Covers app credentials (set/missing only, never values), the exact redirect URL with a copy button, API-version sanity, HTTPS, connect + confirm, live token test, product facts/link, worker + emergency stop, a Metricool duplicate reminder, `ALLOW_LIVE_PUBLISH`, and a first-post sequence (text → image → video → carousel).
+- **Dry-run "What will be sent to LinkedIn"** on every unsent post: the endpoint, headers (token never shown), media upload steps, and the exact JSON body. Built by the same `buildPostBody` used by the real send. Plus a per-post **Ready to send?** pre-flight list mirroring the worker's gates.
+- **API version check**: rejects malformed, future or ≥12-month-old `LINKEDIN_API_VERSION`; warns from 9 months.
+- **Android install (PWA)**: PNG + maskable icons, full manifest with shortcuts, service worker that caches only content-hashed build assets, icons and a static offline page (never pages, API responses or media), and an **Install app** button when Chrome offers installation. Verified on a production build: Chrome's only installability error was "in-incognito" (a property of the test browser, not the app); offline navigation shows the offline page; cache held 14 static entries and no pages or API data. Real-phone installation still needs the HTTPS server.
 
 ## Session 3 (15 Dec 2026): functional phase 2
 

@@ -203,19 +203,7 @@ export class LinkedInRestAdapter implements PublishingProvider {
 
   async publish(input: PublishInput): Promise<PublicationReceipt> {
     if (input.commentary.length > LINKEDIN_COMMENTARY_LIMIT) throw new ProviderError("validation", `Post text exceeds ${LINKEDIN_COMMENTARY_LIMIT} characters`);
-    const body: Record<string, unknown> = {
-      author: input.auth.authorUrn,
-      commentary: input.commentary,
-      visibility: "PUBLIC",
-      distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
-      lifecycleState: "PUBLISHED",
-      isReshareDisabledByAuthor: false,
-    };
-    if (input.media) {
-      body.content = {
-        media: { id: input.media.mediaUrn, ...(input.media.altText ? { altText: input.media.altText.slice(0, 4000) } : {}), ...(input.media.title ? { title: input.media.title } : {}) },
-      };
-    }
+    const body = buildPostBody({ authorUrn: input.auth.authorUrn, commentary: input.commentary, media: input.media });
     const res = await this.call(
       `${this.base}/rest/posts`,
       { method: "POST", headers: this.headers(input.auth.accessToken, { "Content-Type": "application/json" }), body: JSON.stringify(body) },
@@ -250,4 +238,38 @@ export function assertLinkedInUploadUrl(url: string, base: string) {
 export function derivePermalink(urn: string): string | undefined {
   if (!/^urn:li:(share|ugcPost|activity):[A-Za-z0-9_-]+$/.test(urn)) return undefined;
   return `https://www.linkedin.com/feed/update/${urn}/`;
+}
+
+
+/**
+ * The exact JSON body sent to POST /rest/posts. Shared by the real send and the owner-facing
+ * "what will be sent" preview, so the preview cannot drift from what is actually transmitted.
+ */
+export function buildPostBody(i: { authorUrn: string; commentary: string; media?: { mediaUrn: string; altText?: string; title?: string } }): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    author: i.authorUrn,
+    commentary: i.commentary,
+    visibility: "PUBLIC",
+    distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
+    lifecycleState: "PUBLISHED",
+    isReshareDisabledByAuthor: false,
+  };
+  if (i.media) {
+    body.content = {
+      media: { id: i.media.mediaUrn, ...(i.media.altText ? { altText: i.media.altText.slice(0, 4000) } : {}), ...(i.media.title ? { title: i.media.title } : {}) },
+    };
+  }
+  return body;
+}
+
+/** LinkedIn retires API versions roughly 12 months after release. Validates format and age. */
+export function apiVersionStatus(version: string | undefined, now = new Date()): { ok: boolean; level: "ok" | "warn" | "bad"; message: string } {
+  if (!version) return { ok: false, level: "bad", message: "LINKEDIN_API_VERSION is not set" };
+  const m = /^(\d{4})(\d{2})$/.exec(version);
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return { ok: false, level: "bad", message: `"${version}" is not a valid YYYYMM version` };
+  const months = (now.getUTCFullYear() - Number(m[1])) * 12 + (now.getUTCMonth() + 1 - Number(m[2]));
+  if (months < 0) return { ok: false, level: "bad", message: `${version} is in the future; LinkedIn will reject it` };
+  if (months >= 12) return { ok: false, level: "bad", message: `${version} is ${months} months old and has probably been retired. Pick a version from the last few months.` };
+  if (months >= 9) return { ok: true, level: "warn", message: `${version} is ${months} months old. Plan to move to a newer version soon.` };
+  return { ok: true, level: "ok", message: `${version} (${months} month${months === 1 ? "" : "s"} old)` };
 }

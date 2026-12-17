@@ -30,7 +30,11 @@ const config: NextConfig = {
   devIndicators: false,
   serverExternalPackages: ["sharp", "pg", "graphile-worker", "@node-rs/argon2", "opentype.js", "pdfkit"],
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // The service worker must always be revalidated so fixes reach installed apps promptly.
+      { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Content-Type", value: "application/javascript; charset=utf-8" }] },
+    ];
   },
 };
 

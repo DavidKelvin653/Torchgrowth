@@ -7,6 +7,8 @@ import { composePlain } from "@/providers/linkedin/text";
 import { Badge, Button, Card, CardTitle, PageHeader, StatusBadge, fmtDate } from "@/components/ui";
 import { MetricsForm, PostActions, ReconcilePanel, VerifyButton } from "./actions";
 import { carouselSlideIds } from "@/domain/assets";
+import { previewLinkedInRequest } from "@/domain/preview";
+import { CheckCircle2, XCircle } from "lucide-react";
 
 export const metadata = { title: "Post" };
 
@@ -33,6 +35,8 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   const metrics = pub ? await q<{ source: string; bucket: string | null; captured_at: Date; impressions: number | null; reactions: number | null; comments: number | null; reshares: number | null; members_reached: number | null; clicks: number | null }>(
     `SELECT source, bucket, captured_at, impressions, reactions, comments, reshares, members_reached, clicks FROM post_metrics WHERE post_id=$1 ORDER BY captured_at DESC`, [id]) : [];
   const slides = media?.kind === "rendered_document" && rev.media_asset_id ? await carouselSlideIds(ws.id, rev.media_asset_id) : [];
+  const sendable = !["PROVIDER_ACCEPTED", "VERIFIED", "CANCELLED", "SENDING", "NEEDS_RECONCILIATION"].includes(post.status);
+  const preview = sendable ? await previewLinkedInRequest(ws.id, id) : null;
   const campaign = post.campaign_id ? await q1<{ name: string }>(`SELECT name FROM campaigns WHERE id=$1`, [post.campaign_id]) : null;
   const approved = post.approved_revision_id === post.latest_revision_id;
   const isMock = conn.provider === "mock";
@@ -104,6 +108,21 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
             accountName={conn.display_name ?? "LinkedIn member"} accountStatus={conn.status} isMock={isMock} liveAllowed={isMock || env().ALLOW_LIVE_PUBLISH}
             scheduledAt={post.scheduled_at ? fmtDate(post.scheduled_at, ws.timezone) : null}
           />
+          {preview && (
+            <Card className={preview.ready ? "border-ok/40" : ""}>
+              <CardTitle title="Ready to send?" subtitle={preview.isMock ? "Checks for this post (MOCK account: nothing reaches LinkedIn)." : "Checks the worker repeats immediately before sending."} />
+              <ul className="space-y-1.5 text-sm">{preview.checks.map((c) => (
+                <li key={c.label} className="flex items-start gap-2">{c.ok ? <CheckCircle2 size={18} className="mt-px shrink-0 text-ok" aria-label="Pass" /> : <XCircle size={18} className="mt-px shrink-0 text-bad" aria-label="Not yet" />}
+                  <span>{c.label}{c.detail ? <span className="text-xs text-muted"> · {c.detail}</span> : null}</span></li>
+              ))}</ul>
+              <details className="mt-4 text-sm">
+                <summary className="cursor-pointer font-semibold">What will be sent to LinkedIn</summary>
+                <p className="mt-2 text-xs text-muted">Built by the same code that sends the post. No request is made here; the author is masked and the token is never shown.</p>
+                <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs">{preview.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+                <pre className="mt-2 max-h-72 overflow-auto rounded-[10px] bg-black/40 p-3 text-[11px] leading-relaxed">{`${preview.endpoint}\n${Object.entries(preview.headers).map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${JSON.stringify(preview.body, null, 2)}`}</pre>
+              </details>
+            </Card>
+          )}
           <Card>
             <CardTitle title="Send attempts" subtitle="Each external request is recorded before it is made." />
             {attempts.length ? (
