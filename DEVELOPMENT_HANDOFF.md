@@ -37,6 +37,17 @@ Read this first in a fresh session, then `CLAUDE.md` and `BUILD_STATUS.md`. Spec
 - **API** `/api/arena/conversations` (GET/POST), `/api/arena/conversations/[id]` (GET/PATCH title/DELETE archives), `/api/arena/conversations/[id]/messages` (POST → plain-text stream; `x-agent`, `x-message-id`, `x-route-reason` headers; `consumeStream()` so a reply finishes and is saved even if the phone disconnects).
 - **UI** `src/app/(app)/page.tsx` + `src/app/(app)/_arena/` (`arena.tsx`, safe `markdown.tsx`).
 
+## MVP 4 (owner brief "TORCH GROWTH MVP 4 — AUTONOMOUS MARKETING ECOSYSTEM", plus the @Mention Engine, Agent Connect and native specialist agents briefs)
+| Phase | State |
+|---|---|
+| A. Facebook Pages + TikTok | **Done** (simulated APIs only). `src/providers/facebook/adapter.ts`, `src/providers/tiktok/adapter.ts`, OAuth providers in `src/providers/oauth.ts`, account choice after OAuth (`oauth_account_choices`, `completeAccountChoice`, `/connections/select`), Facebook Studio `/facebook`, TikTok Studio `/tiktok` (TikTok's required posting UX), manual publishing (`recordManualPublication`, `/api/posts/[id]/manual-published`), migration 010. Docs: `docs/facebook-tiktok-setup.md`. Agents use them through the generic draft/schedule tools; metrics flow through `collectMetrics`. |
+| B. Intelligence Gateway (built-in model catalogue, routing, comparison) | Not started |
+| C. Strict enforcement (atomic cost reservation, per-scope limits, fail-closed) | Not started; the known budget overshoot (see Known limits) is the first item |
+| D–J (multi-brand, Commercial Studio, organic growth, pre-launch, campaign intelligence, controlled autonomous publishing, release) | Not started |
+| @Mention Engine, Agent Connect (Phase K), native specialist agents + Agent Builder | Not started |
+
+Fixed during Phase A: reconciliation accepted only linkedin.com links and said "LinkedIn" for every platform (now per-platform hosts, `src/providers/permalinks.ts`); TikTok int64 IDs lost precision in `JSON.parse` (now parsed losslessly).
+
 ## Known limits / next ideas
 - Nothing has been run against a real AI provider or real social accounts from this environment; all agent tests use simulated models.
 - Budgets: each call is checked against used + reserved tokens before it runs; a call that uses more than its reservation (prompt estimate + max output) can overshoot the cap by that difference while calls are in flight.

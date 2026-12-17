@@ -6,6 +6,8 @@ import { env } from "@/lib/env";
 import { composePlain } from "@/providers/linkedin/text";
 import { Badge, Button, Card, CardTitle, PageHeader, StatusBadge, fmtDate } from "@/components/ui";
 import { MetricsForm, PostActions, ReconcilePanel, VerifyButton } from "./actions";
+import { ManualExport } from "./manual-export";
+import { tiktokTitle } from "@/providers/tiktok/adapter";
 import { carouselSlideIds } from "@/domain/assets";
 import { previewLinkedInRequest } from "@/domain/preview";
 import { CheckCircle2, XCircle } from "lucide-react";
@@ -38,6 +40,7 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
   const sendable = !["PROVIDER_ACCEPTED", "VERIFIED", "CANCELLED", "SENDING", "NEEDS_RECONCILIATION"].includes(post.status);
   const preview = sendable && ["linkedin", "mock"].includes(conn.provider) ? await previewLinkedInRequest(ws.id, id) : null;
   const yt = conn.provider === "youtube" ? (rev.platform_options as { title?: string; privacyStatus?: string; format?: string; madeForKids?: boolean; tags?: string[] }) : null;
+  const tt = conn.provider === "tiktok" ? (rev.platform_options as { mode?: string; privacyLevel?: string; commercial?: boolean; yourBrand?: boolean; brandedContent?: boolean }) : null;
   const ig = conn.provider === "instagram" ? (rev.platform_options as { mediaType?: string; shareToFeed?: boolean; altText?: string; carouselAssetIds?: string[] }) : null;
   const campaign = post.campaign_id ? await q1<{ name: string }>(`SELECT name FROM campaigns WHERE id=$1`, [post.campaign_id]) : null;
   const approved = post.approved_revision_id === post.latest_revision_id;
@@ -85,10 +88,12 @@ export default async function PostPage({ params }: { params: Promise<{ id: strin
             </Card>
           )}
           <Card>
+            {tt && <p className="mb-3 rounded-[10px] border border-line bg-elevated/40 p-3 text-sm"><b>TikTok:</b> {tt.mode === "direct" ? `Direct post · ${tt.privacyLevel ?? ""}` : tt.mode === "inbox" ? "Inbox draft (finish in TikTok)" : "Manual export"}{tt.commercial ? ` · ${tt.brandedContent ? "Paid partnership" : "Promotional content"}` : ""}</p>}
+            {tt?.mode === "manual" && post.status === "APPROVED" && rev.media_asset_id && <ManualExport postId={id} videoUrl={`/api/assets/${rev.media_asset_id}/file`} caption={tiktokTitle(rev.caption, rev.hashtags)} />}
             {ig && <p className="mb-3 rounded-[10px] border border-line bg-elevated/40 p-3 text-sm"><b>Instagram:</b> {ig.mediaType === "REELS" ? `Reel${ig.shareToFeed === false ? " (Reels tab only)" : " (also in feed)"}` : ig.mediaType === "CAROUSEL" ? `Carousel · ${1 + (ig.carouselAssetIds?.length ?? 0)} items` : "Image"}{ig.altText ? ` · alt text: ${ig.altText}` : ""}</p>}
             {yt && <p className="mb-3 rounded-[10px] border border-line bg-elevated/40 p-3 text-sm"><b>YouTube:</b> {yt.title} · {yt.format === "short" ? "Short" : "Video"} · {yt.privacyStatus} · made for kids: {yt.madeForKids ? "yes" : "no"}{yt.tags?.length ? ` · tags: ${yt.tags.join(", ")}` : ""}</p>}
             <CardTitle title={`Content: revision ${rev.revision_no}`} subtitle={`${rev.source === "ai" ? "AI-assisted" : rev.source === "template" ? "Template-generated" : "Written manually"} · ${approved ? `approved by ${rev.approved_by?.startsWith("policy:") ? "campaign policy" : "you"} ${fmtDate(rev.approved_at, ws.timezone)}` : "not approved"}`}
-              action={!["youtube", "instagram"].includes(conn.provider) && ["DRAFT", "AWAITING_APPROVAL", "APPROVED", "SCHEDULED", "FAILED", "BLOCKED", "MISSED", "REAUTH_REQUIRED"].includes(post.status) ? <Button asChild size="sm"><Link href={`/studio?post=${id}`}>Edit</Link></Button> : undefined} />
+              action={!["youtube", "instagram", "facebook", "tiktok"].includes(conn.provider) && ["DRAFT", "AWAITING_APPROVAL", "APPROVED", "SCHEDULED", "FAILED", "BLOCKED", "MISSED", "REAUTH_REQUIRED"].includes(post.status) ? <Button asChild size="sm"><Link href={`/studio?post=${id}`}>Edit</Link></Button> : undefined} />
             <article className="overflow-hidden rounded-[12px] border border-line bg-[#1d2226]">
               <div className="flex items-center gap-2 p-3">
                 {conn.avatar_url ? <img src={conn.avatar_url} alt="" className="size-10 rounded-full" /> : <div className="grid size-10 place-items-center rounded-full bg-[#0A66C2] text-sm font-bold">in</div>}

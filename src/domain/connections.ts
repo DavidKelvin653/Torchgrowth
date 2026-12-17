@@ -98,7 +98,7 @@ export async function completeConnect(
   userId: string,
   params: { state: string | null; code: string | null; error: string | null },
   identify?: Identify,
-): Promise<{ workspaceId: string; connectionId: string; outcome: "pending_confirmation" | "reconnected" | "mismatch" }> {
+): Promise<{ workspaceId: string; connectionId: string; outcome: "pending_confirmation" | "reconnected" | "mismatch" | "select_account"; choiceId?: string }> {
   const prov = oauthProvider(platform);
   if (!params.state) throw new AppError("OAUTH_STATE_MISSING", "Missing OAuth state", 400);
   // Consume the state atomically: replay, expired, wrong-user or wrong-platform state yields nothing.
@@ -115,6 +115,39 @@ export async function completeConnect(
   const codeVerifier = st.code_verifier_ciphertext ? decryptSecret(st.code_verifier_ciphertext, `oauth_state:${st.id}`) : undefined;
 
   const ident = await (identify ?? prov.identify.bind(prov))(params.code, { nonce: st.nonce, codeVerifier });
+  // Several accounts (e.g. Facebook Pages): store the encrypted candidates and let the owner choose.
+  if (ident.choices && ident.choices.length > 1) {
+    const choice = await q1<{ id: string }>(
+      `INSERT INTO oauth_account_choices(user_id, workspace_id, provider, purpose, reconnect_connection_id, choices_ciphertext, labels) VALUES ($1,$2,$3,$4,$5,'pending',$6) RETURNING id`,
+      [userId, st.workspace_id, platform, st.purpose, st.reconnect_connection_id, JSON.stringify(ident.choices.map((c) => ({ sub: c.sub, name: c.name ?? c.sub, picture: c.picture ?? null })))]);
+    await q(`UPDATE oauth_account_choices SET choices_ciphertext=$2 WHERE id=$1`, [choice!.id, encryptSecret(JSON.stringify(ident.choices), `oauth_choice:${choice!.id}`).ciphertext]);
+    return { workspaceId: st.workspace_id, connectionId: "", outcome: "select_account" as const, choiceId: choice!.id };
+  }
+  const single = ident.choices?.length === 1 ? { ...ident.choices[0]!, choices: undefined } : ident;
+  return bindIdentity(st, userId, platform, single);
+}
+
+type StateInfo = { workspace_id: string; purpose: string; reconnect_connection_id: string | null };
+
+/** Owner picked one account (e.g. a Facebook Page) after OAuth. Single use, expires after 15 minutes. */
+export async function completeAccountChoice(userId: string, choiceId: string, sub: string) {
+  const ch = await q1<{ id: string; workspace_id: string; provider: string; purpose: string; reconnect_connection_id: string | null; choices_ciphertext: string }>(
+    `UPDATE oauth_account_choices SET consumed_at=now() WHERE id=$1 AND user_id=$2 AND consumed_at IS NULL AND expires_at > now() RETURNING *`, [choiceId, userId]);
+  if (!ch) throw new AppError("CHOICE_INVALID", "This selection has expired or was already used. Connect again.", 400);
+  const choices = JSON.parse(decryptSecret(ch.choices_ciphertext, `oauth_choice:${ch.id}`)) as OAuthIdentity[];
+  const picked = choices.find((c) => c.sub === sub);
+  if (!picked) throw new AppError("CHOICE_INVALID", "That account was not offered", 400);
+  await q(`UPDATE oauth_account_choices SET choices_ciphertext='consumed' WHERE id=$1`, [ch.id]);
+  return bindIdentity(ch, userId, ch.provider, picked);
+}
+
+export async function accountChoiceLabels(userId: string, choiceId: string) {
+  return q1<{ provider: string; labels: { sub: string; name: string; picture: string | null }[] }>(
+    `SELECT provider, labels FROM oauth_account_choices WHERE id=$1 AND user_id=$2 AND consumed_at IS NULL AND expires_at > now()`, [choiceId, userId]);
+}
+
+async function bindIdentity(st: StateInfo, userId: string, platform: string, ident: OAuthIdentity): Promise<{ workspaceId: string; connectionId: string; outcome: "pending_confirmation" | "reconnected" | "mismatch" | "select_account"; choiceId?: string }> {
+  const prov = oauthProvider(platform);
   const expiresAt = new Date(Date.now() + ident.tokens.expiresIn * 1000);
   const refreshExpiresAt = ident.tokens.refreshExpiresIn ? new Date(Date.now() + ident.tokens.refreshExpiresIn * 1000) : null;
 

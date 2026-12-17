@@ -1,7 +1,7 @@
 # Torch Growth
 
 Master scope: `TORCH_GROWTH_MVP.md`. Progress and verified evidence: `BUILD_STATUS.md`. Licences: `THIRD_PARTY.md`.
-LinkedIn endpoint facts are NOT verified against live LinkedIn yet; see `docs/linkedin-integration.md`. YouTube and Instagram are built from official docs and tested only against simulated APIs (`docs/youtube-setup.md`, `docs/instagram-setup.md`). Bots/conversions/boosting: `docs/mvp2-growth.md`.
+LinkedIn endpoint facts are NOT verified against live LinkedIn yet; see `docs/linkedin-integration.md`. YouTube, Instagram, Facebook and TikTok are built from official docs and tested only against simulated APIs (`docs/youtube-setup.md`, `docs/instagram-setup.md`, `docs/facebook-tiktok-setup.md`). MVP 3–4 progress: `DEVELOPMENT_HANDOFF.md`. Bots/conversions/boosting: `docs/mvp2-growth.md`.
 
 Commands: `pnpm dev`, `pnpm worker`, `pnpm db:migrate`, `pnpm owner:create --email …`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (needs Postgres DB `torch_test`), `pnpm test:e2e` (needs DB server; set `PW_CHROMIUM_PATH` if Playwright's bundled browser is absent), `pnpm build`.
 

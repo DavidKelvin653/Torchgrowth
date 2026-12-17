@@ -2,6 +2,8 @@ import { env, mockProviderAllowed } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { LinkedInRestAdapter } from "./linkedin/adapter";
 import { MockProvider } from "./mock";
+import { FacebookAdapter } from "./facebook/adapter";
+import { TikTokAdapter } from "./tiktok/adapter";
 import { InstagramAdapter } from "./instagram/adapter";
 import { YouTubeAdapter } from "./youtube/adapter";
 import type { PublishingProvider } from "./types";
@@ -29,6 +31,8 @@ export function getProvider(name: string): PublishingProvider {
     return new LinkedInRestAdapter({ apiVersion: e.LINKEDIN_API_VERSION, baseUrl });
   }
   if (name === "instagram") return new InstagramAdapter();
+  if (name === "facebook") return new FacebookAdapter();
+  if (name === "tiktok") return new TikTokAdapter();
   if (name === "youtube") return new YouTubeAdapter({ dailyQuota: env().YOUTUBE_DAILY_QUOTA });
   throw new AppError("UNKNOWN_PROVIDER", `Unknown provider ${name}`, 500);
 }

@@ -5,8 +5,10 @@ import { buildAuthorizeUrl, exchangeCode, fetchUserInfo, personUrn, revokeToken,
 
 /** Shared OAuth contract for every platform. Identity is always fetched from the platform, never guessed. */
 export type OAuthTokens = { accessToken: string; expiresIn: number; refreshToken?: string; refreshExpiresIn?: number; scope?: string };
-export type OAuthIdentity = { sub: string; name?: string; picture?: string; handle?: string; authorUrn: string; tokens: OAuthTokens; scopes: string[] };
-export type OAuthPlatform = "linkedin" | "youtube" | "instagram" | "google_ads";
+export type OAuthIdentity = { sub: string; name?: string; picture?: string; handle?: string; authorUrn: string; tokens: OAuthTokens; scopes: string[];
+  /** Several accounts behind one login (e.g. Facebook Pages): the owner chooses one. */
+  choices?: OAuthIdentity[] };
+export type OAuthPlatform = "linkedin" | "youtube" | "instagram" | "facebook" | "tiktok" | "google_ads";
 
 export interface OAuthProvider {
   id: OAuthPlatform;
@@ -223,7 +225,121 @@ const instagram: OAuthProvider = {
   },
 };
 
-const registry: Partial<Record<OAuthPlatform, OAuthProvider>> = { linkedin, youtube, instagram, google_ads: googleAds };
+// ---- Facebook Pages (Facebook Login; Meta "Manual login flow", "Long-lived tokens" and Pages API docs) -------
+// dialog: www.facebook.com/{v}/dialog/oauth · code → GET graph.facebook.com/{v}/oauth/access_token · long-lived user
+// token: grant_type=fb_exchange_token (~60 days) · Pages: GET /me/accounts (Page tokens derived from a long-lived user
+// token have no expiration date). Each Page is a separate connection; with several Pages the owner chooses one.
+export const FACEBOOK_SCOPES = ["pages_show_list", "pages_manage_posts", "pages_read_engagement", "read_insights"];
+export const FACEBOOK_DEFAULT_VERSION = "v27.0";
+export const facebookGraphBase = () => nonProdOverride("FACEBOOK_API_BASE_OVERRIDE") ?? "https://graph.facebook.com";
+export const facebookVideoBase = () => nonProdOverride("FACEBOOK_API_BASE_OVERRIDE") ?? "https://graph-video.facebook.com";
+export const facebookVersion = () => env().FACEBOOK_GRAPH_VERSION || FACEBOOK_DEFAULT_VERSION;
+const PAGE_TOKEN_SECONDS = 10 * 365 * 86400; // "no expiration date": recorded as 10 years; invalidation is detected by API errors
+
+async function fbJson(url: string, what: string): Promise<Record<string, unknown>> {
+  let res: Response;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(20000), redirect: "error" });
+  } catch (e) {
+    throw new AppError("OAUTH_EXCHANGE_FAILED", `Facebook ${what} failed (network: ${(e as Error).name})`, 502);
+  }
+  const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const e = (j.error ?? {}) as { message?: string; code?: number };
+    if (e.code === 190) throw new AppError("REAUTH_REQUIRED", "Facebook rejected the authorization (expired or revoked). Reconnect Facebook.", 401);
+    throw new AppError("OAUTH_EXCHANGE_FAILED", `Facebook ${what} failed (${res.status}${e.message ? `: ${e.message.slice(0, 160)}` : ""})`, 502);
+  }
+  return j;
+}
+
+const facebook: OAuthProvider = {
+  id: "facebook", label: "Facebook Page", publishScope: "pages_manage_posts", usesPkce: false,
+  configured: () => { const e = env(); return Boolean(e.FACEBOOK_APP_ID && e.FACEBOOK_APP_SECRET && e.FACEBOOK_REDIRECT_URI); },
+  missingConfig: () => { const e = env(); return [!e.FACEBOOK_APP_ID && "FACEBOOK_APP_ID", !e.FACEBOOK_APP_SECRET && "FACEBOOK_APP_SECRET", !e.FACEBOOK_REDIRECT_URI && "FACEBOOK_REDIRECT_URI"].filter(Boolean) as string[]; },
+  redirectUri: () => env().FACEBOOK_REDIRECT_URI,
+  authorizeUrl({ state }) {
+    const e = env();
+    const u = new URL(`https://www.facebook.com/${facebookVersion()}/dialog/oauth`);
+    u.search = new URLSearchParams({ client_id: e.FACEBOOK_APP_ID, redirect_uri: e.FACEBOOK_REDIRECT_URI, state, response_type: "code", scope: FACEBOOK_SCOPES.join(",") }).toString();
+    return u.toString();
+  },
+  async identify(code) {
+    const e = env();
+    const g = `${facebookGraphBase()}/${facebookVersion()}`;
+    const short = await fbJson(`${g}/oauth/access_token?${new URLSearchParams({ client_id: e.FACEBOOK_APP_ID, redirect_uri: e.FACEBOOK_REDIRECT_URI, client_secret: e.FACEBOOK_APP_SECRET, code })}`, "code exchange");
+    const long = await fbJson(`${g}/oauth/access_token?${new URLSearchParams({ grant_type: "fb_exchange_token", client_id: e.FACEBOOK_APP_ID, client_secret: e.FACEBOOK_APP_SECRET, fb_exchange_token: String(short.access_token ?? "") })}`, "long-lived token exchange");
+    const userToken = String(long.access_token ?? "");
+    if (!userToken) throw new AppError("OAUTH_EXCHANGE_FAILED", "Facebook returned no access token", 502);
+    const perms = await fbJson(`${g}/me/permissions?${new URLSearchParams({ access_token: userToken })}`, "permission check");
+    const granted = ((perms.data ?? []) as { permission: string; status: string }[]).filter((p) => p.status === "granted").map((p) => p.permission);
+    const pages = await fbJson(`${g}/me/accounts?${new URLSearchParams({ fields: "id,name,access_token,tasks,picture{url}", limit: "100", access_token: userToken })}`, "Page list");
+    const list = ((pages.data ?? []) as { id: string; name: string; access_token?: string; tasks?: string[]; picture?: { data?: { url?: string } } }[])
+      .filter((p) => /^\d{5,25}$/.test(p.id) && p.access_token && (p.tasks ?? []).includes("CREATE_CONTENT"));
+    if (!list.length) throw new AppError("FACEBOOK_NO_PAGES", "No Facebook Page where you can create content was shared with Torch Growth. Choose at least one Page during login.", 400);
+    const choices: OAuthIdentity[] = list.map((p) => ({ sub: p.id, name: p.name, picture: p.picture?.data?.url, authorUrn: `facebook:page:${p.id}`, scopes: granted,
+      tokens: { accessToken: p.access_token!, expiresIn: PAGE_TOKEN_SECONDS } }));
+    return { ...choices[0]!, choices };
+  },
+};
+
+// ---- TikTok (Login Kit for Web + OAuth v2; TikTok for Developers "Login Kit for Web", "Get/Refresh/Revoke a User Access Token") --
+// authorize: www.tiktok.com/v2/auth/authorize/ · token: POST open.tiktokapis.com/v2/oauth/token/ (access 2 h, refresh 180 days,
+// refresh tokens ROTATE: always store the returned one) · revoke: POST /v2/oauth/revoke/ · identity: GET /v2/user/info/.
+export const TIKTOK_SCOPES = ["user.info.basic", "video.publish", "video.upload", "video.list"];
+export const tiktokApiBase = () => nonProdOverride("TIKTOK_API_BASE_OVERRIDE") ?? "https://open.tiktokapis.com";
+
+async function tiktokToken(form: Record<string, string>): Promise<OAuthTokens & { openId?: string }> {
+  let res: Response;
+  try {
+    res = await fetch(`${tiktokApiBase()}/v2/oauth/token/`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form), signal: AbortSignal.timeout(20000), redirect: "error" });
+  } catch (e) {
+    throw new AppError("OAUTH_EXCHANGE_FAILED", `TikTok token request failed (network: ${(e as Error).name})`, 502);
+  }
+  const j = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; refresh_token?: string; refresh_expires_in?: number; open_id?: string; scope?: string; error?: string; error_description?: string };
+  if (!res.ok || !j.access_token) {
+    if (j.error === "invalid_grant" || /refresh_token/i.test(j.error_description ?? "")) throw new AppError("REAUTH_REQUIRED", "TikTok rejected the stored authorization (expired, revoked or replaced). Reconnect TikTok.", 401);
+    throw new AppError("OAUTH_EXCHANGE_FAILED", `TikTok token request failed (${res.status}${j.error ? `: ${j.error}` : ""})`, 502);
+  }
+  return { accessToken: j.access_token, expiresIn: j.expires_in ?? 7200, refreshToken: j.refresh_token, refreshExpiresIn: j.refresh_expires_in, scope: j.scope, openId: j.open_id };
+}
+
+const tiktok: OAuthProvider = {
+  id: "tiktok", label: "TikTok", publishScope: "video.publish", usesPkce: false,
+  configured: () => { const e = env(); return Boolean(e.TIKTOK_CLIENT_KEY && e.TIKTOK_CLIENT_SECRET && e.TIKTOK_REDIRECT_URI); },
+  missingConfig: () => { const e = env(); return [!e.TIKTOK_CLIENT_KEY && "TIKTOK_CLIENT_KEY", !e.TIKTOK_CLIENT_SECRET && "TIKTOK_CLIENT_SECRET", !e.TIKTOK_REDIRECT_URI && "TIKTOK_REDIRECT_URI"].filter(Boolean) as string[]; },
+  redirectUri: () => env().TIKTOK_REDIRECT_URI,
+  authorizeUrl({ state }) {
+    const e = env();
+    const u = new URL("https://www.tiktok.com/v2/auth/authorize/");
+    u.search = new URLSearchParams({ client_key: e.TIKTOK_CLIENT_KEY, response_type: "code", scope: TIKTOK_SCOPES.join(","), redirect_uri: e.TIKTOK_REDIRECT_URI, state }).toString();
+    return u.toString();
+  },
+  async identify(code) {
+    const e = env();
+    const t = await tiktokToken({ client_key: e.TIKTOK_CLIENT_KEY, client_secret: e.TIKTOK_CLIENT_SECRET, code, grant_type: "authorization_code", redirect_uri: e.TIKTOK_REDIRECT_URI });
+    const res = await fetch(`${tiktokApiBase()}/v2/user/info/?fields=open_id,avatar_url,display_name`, { headers: { Authorization: `Bearer ${t.accessToken}` }, signal: AbortSignal.timeout(20000), redirect: "error" });
+    const j = (await res.json().catch(() => ({}))) as { data?: { user?: { open_id?: string; avatar_url?: string; display_name?: string } }; error?: { code?: string } };
+    const user = j.data?.user;
+    if (!res.ok || !user?.open_id || (j.error?.code && j.error.code !== "ok")) throw new AppError("TIKTOK_IDENTITY_FAILED", `TikTok user lookup failed (${res.status}${j.error?.code ? `: ${j.error.code}` : ""})`, 502);
+    if (t.openId && t.openId !== user.open_id) throw new AppError("TIKTOK_IDENTITY_FAILED", "TikTok identity mismatch between token and user info", 502);
+    return { sub: user.open_id, name: user.display_name, picture: user.avatar_url, authorUrn: `tiktok:user:${user.open_id}`, scopes: (t.scope ?? "").split(/[ ,]+/).filter(Boolean), tokens: t };
+  },
+  refresh(refreshToken) {
+    const e = env();
+    return tiktokToken({ client_key: e.TIKTOK_CLIENT_KEY, client_secret: e.TIKTOK_CLIENT_SECRET, grant_type: "refresh_token", refresh_token: refreshToken });
+  },
+  async revoke(token) {
+    const e = env();
+    try {
+      const r = await fetch(`${tiktokApiBase()}/v2/oauth/revoke/`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_key: e.TIKTOK_CLIENT_KEY, client_secret: e.TIKTOK_CLIENT_SECRET, token }), signal: AbortSignal.timeout(15000) });
+      return r.ok;
+    } catch {
+      return false;
+    }
+  },
+};
+
+const registry: Partial<Record<OAuthPlatform, OAuthProvider>> = { linkedin, youtube, instagram, facebook, tiktok, google_ads: googleAds };
 
 /** Test hook. */
 export function setOAuthProvider(p: OAuthProvider) {

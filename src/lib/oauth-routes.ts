@@ -24,7 +24,7 @@ export function oauthCallback(platform: string) {
     const sp = req.nextUrl.searchParams;
     try {
       const r = await completeConnect(platform, user.id, { state: sp.get("state"), code: sp.get("code"), error: sp.get("error") });
-      const res = NextResponse.redirect(new URL(`/connections?result=${r.outcome}&id=${r.connectionId}`, base));
+      const res = NextResponse.redirect(new URL(r.outcome === "select_account" ? `/connections/select?id=${r.choiceId}` : `/connections?result=${r.outcome}&id=${r.connectionId}`, base));
       res.cookies.set("tg_ws", r.workspaceId, { httpOnly: true, sameSite: "lax", secure: base.startsWith("https://"), path: "/" });
       return res;
     } catch (e) {

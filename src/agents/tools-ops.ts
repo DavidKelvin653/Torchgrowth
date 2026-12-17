@@ -126,7 +126,7 @@ def({
   id: "create_post_draft", title: "Create a post draft", permission: "draft",
   input: z.object({ connectionId: uuid, caption: z.string().trim().min(1).max(3000), hashtags: z.array(z.string().max(40)).max(10).default([]), productId: uuid.nullable().default(null),
     mediaAssetId: uuid.nullable().default(null), includeProductUrl: z.boolean().default(true), platformOptions: z.record(z.string(), z.unknown()).default({}) }).strict(),
-  description: "Creates a post DRAFT with text written by the agent for one connected account, validated exactly like drafts made in the app (content rules, platform options: YouTube needs title/privacyStatus/madeForKids/format; Instagram needs mediaType IMAGE|REELS|CAROUSEL). Never publishes.",
+  description: "Creates a post DRAFT with text written by the agent for one connected account, validated exactly like drafts made in the app (content rules, platform options: YouTube needs title/privacyStatus/madeForKids/format; Instagram needs mediaType IMAGE|REELS|CAROUSEL; Facebook optionally videoTitle; TikTok needs mode direct|inbox|manual, privacyLevel for direct (only if the owner chose it), allowComment/allowDuet/allowStitch, commercial/yourBrand/brandedContent and consent, which must come from the OWNER, so prefer asking the owner to finish TikTok drafts in TikTok Studio). Never publishes.",
   run: (ctx, i) => guarded(async () => {
     const revision = await resolveRevision(ctx.workspaceId, PostInput.parse({ ...i, source: "ai" }));
     const { post } = await tx((c) => createPost(c, { workspaceId: ctx.workspaceId, connectionId: i.connectionId, productId: i.productId, userId: null, actor: actor(ctx), revision: { ...revision, generator: { ...revision.generator, agent: ctx.agent } } }));

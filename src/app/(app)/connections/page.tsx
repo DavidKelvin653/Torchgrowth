@@ -7,7 +7,7 @@ import { ConnectButtons, ConnectionActions, PlatformConnect } from "./actions";
 import { oauthProvider } from "@/providers/oauth";
 
 export const metadata = { title: "Connected Accounts" };
-const PLATFORM_LABEL: Record<string, string> = { linkedin: "LinkedIn personal profile", youtube: "YouTube channel", google_ads: "Google Ads account (reporting only)", instagram: "Instagram professional account", mock: "MOCK account" };
+const PLATFORM_LABEL: Record<string, string> = { linkedin: "LinkedIn personal profile", youtube: "YouTube channel", google_ads: "Google Ads account (reporting only)", instagram: "Instagram professional account", facebook: "Facebook Page", tiktok: "TikTok account", mock: "MOCK account" };
 
 const STATUS: Record<string, { tone: "ok" | "warn" | "bad" | "muted"; label: string }> = {
   ACTIVE: { tone: "ok", label: "Connected & confirmed" },
@@ -86,9 +86,11 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
           </Card>
           <Card>
             <CardTitle title="Connect other platforms" subtitle="Official OAuth with your own developer apps. Each account must be confirmed before use." />
-            <PlatformConnect platforms={(["youtube", "instagram", "google_ads"] as const).map((id) => { const p = oauthProvider(id); return { id, label: p.label, configured: p.configured(), missing: p.missingConfig(),
+            <PlatformConnect platforms={(["youtube", "instagram", "facebook", "tiktok", "google_ads"] as const).map((id) => { const p = oauthProvider(id); return { id, label: p.label, configured: p.configured(), missing: p.missingConfig(),
               note: id === "youtube" ? "Uploads Shorts/videos and reads statistics, comments and audience analytics for your channel."
                 : id === "instagram" ? "Professional (Business or Creator) accounts only. Publishes images, Reels and carousels; reads insights and comments."
+                : id === "facebook" ? "Publishes text, image and video posts as a Facebook Page you manage; reads reactions, comments, shares and viewers."
+                : id === "tiktok" ? "Videos by direct post, TikTok inbox draft or manual export. Direct posts stay private until TikTok audits the app."
                 : "Read-only: spend, clicks and conversions for campaigns you link in the Boost Centre." }; })} />
           </Card>
           <Card>

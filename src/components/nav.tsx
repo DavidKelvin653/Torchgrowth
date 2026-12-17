@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, BrainCircuit, Cpu, Flag, Flame, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { Binoculars, Bot, BrainCircuit, Clapperboard, Globe, Cpu, Flag, Flame, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -23,6 +23,8 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
     { href: "/studio", label: "Content Studio", short: "Studio", icon: PenSquare },
     { href: "/youtube", label: "YouTube Studio", short: "YouTube", icon: MonitorPlay },
     { href: "/instagram", label: "Instagram Studio", short: "Instagram", icon: Camera },
+    { href: "/facebook", label: "Facebook Studio", short: "Facebook", icon: Globe },
+    { href: "/tiktok", label: "TikTok Studio", short: "TikTok", icon: Clapperboard },
     { href: "/library", label: "Products & Media", short: "Library", icon: BookOpen },
     { href: "/calendar", label: "Calendar", icon: CalendarDays },
     { href: "/campaigns", label: "Campaigns", icon: Megaphone },

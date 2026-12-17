@@ -13,6 +13,8 @@ export const ANALYTICS_SCOPES: Record<string, string> = {
   linkedin: ANALYTICS_SCOPE,
   youtube: "https://www.googleapis.com/auth/yt-analytics.readonly",
   instagram: "instagram_business_manage_insights",
+  facebook: "read_insights",
+  tiktok: "video.list",
 };
 const BUCKETS = [
   { key: "7d", hours: 168 },

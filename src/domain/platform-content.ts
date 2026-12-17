@@ -2,6 +2,7 @@ import { z } from "zod";
 import { q1 } from "@/lib/db";
 import { AppError, notFound } from "@/lib/errors";
 import { validateInstagramOptions } from "@/providers/instagram/adapter";
+import { validateTikTokOptions } from "@/providers/tiktok/adapter";
 import { validateYouTubeOptions } from "@/providers/youtube/adapter";
 import { checkForPlatform } from "@/providers/platforms";
 
@@ -66,6 +67,26 @@ export async function validatePlatformOptions(workspaceId: string, connectionId:
       if (!t || !t.kind.includes("image")) throw new AppError("INSTAGRAM_OPTIONS_INVALID", "The Reel cover must be an image in this workspace", 422);
     }
     return o;
+  }
+  if (conn.provider === "tiktok") {
+    const parsed = z.object({
+      mode: z.enum(["direct", "inbox", "manual"]),
+      privacyLevel: z.enum(["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"]).optional(),
+      allowComment: z.boolean(), allowDuet: z.boolean(), allowStitch: z.boolean(),
+      commercial: z.boolean(), yourBrand: z.boolean(), brandedContent: z.boolean(),
+      isAigc: z.boolean().optional(), coverTimestampMs: z.number().int().min(0).max(600_000).optional(), consent: z.boolean(),
+    }).strict().safeParse(raw);
+    if (!parsed.success) throw new AppError("TIKTOK_OPTIONS_INVALID", parsed.error.issues.map((i) => `${i.path.join(".") || "options"}: ${i.message}`).join("; "), 422);
+    const problems = validateTikTokOptions(parsed.data, media ? { kind: media.kind, durationMs: media.duration_ms } : null);
+    if (problems.length) throw new AppError("TIKTOK_OPTIONS_INVALID", problems.join("; "), 422);
+    return parsed.data;
+  }
+  if (conn.provider === "facebook") {
+    const parsed = z.object({ videoTitle: z.string().trim().min(1).max(255).optional() }).strict().safeParse(raw);
+    if (!parsed.success) throw new AppError("FACEBOOK_OPTIONS_INVALID", parsed.error.issues.map((i) => `${i.path.join(".") || "options"}: ${i.message}`).join("; "), 422);
+    if (media && !(media.kind.includes("image") || media.kind.includes("video"))) throw new AppError("PLATFORM_CONTENT_INVALID", "Facebook posts take text, one image or one video", 422);
+    if (parsed.data.videoTitle && !media?.kind.includes("video")) throw new AppError("FACEBOOK_OPTIONS_INVALID", "A video title needs a video", 422);
+    return parsed.data;
   }
   if (Object.keys(raw).length) throw new AppError("PLATFORM_OPTIONS_UNSUPPORTED", `This ${conn.provider} account takes no platform options`, 422);
   if (conn.provider === "linkedin" || conn.provider === "mock") {

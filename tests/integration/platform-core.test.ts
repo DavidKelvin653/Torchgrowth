@@ -71,7 +71,7 @@ describe("generic OAuth (YouTube via Google, PKCE)", () => {
     process.env.YOUTUBE_CLIENT_ID = "";
     resetEnvCache();
     await expect(startConnect("youtube", owner, ws)).rejects.toMatchObject({ code: "YOUTUBE_NOT_CONFIGURED" });
-    await expect(startConnect("tiktok", owner, ws)).rejects.toMatchObject({ code: "UNKNOWN_PLATFORM" });
+    await expect(startConnect("threads", owner, ws)).rejects.toMatchObject({ code: "UNKNOWN_PLATFORM" });
   });
 });
 

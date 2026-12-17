@@ -39,8 +39,8 @@ describe("budget intelligence (owner inputs only)", () => {
 });
 
 describe("platform registry", () => {
-  it("only LinkedIn, Instagram and YouTube are implemented; the rest are planned", () => {
-    expect(PLATFORMS.filter((p) => p.implemented).map((p) => p.id)).toEqual(["linkedin", "instagram", "youtube"]);
+  it("LinkedIn, Facebook, Instagram, YouTube and TikTok are implemented; the rest are planned", () => {
+    expect(PLATFORMS.filter((p) => p.implemented).map((p) => p.id)).toEqual(["linkedin", "facebook", "instagram", "youtube", "tiktok"]);
   });
   it("validates per-platform limits", () => {
     expect(checkForPlatform("x", "a".repeat(281), [], "text").ok).toBe(false);

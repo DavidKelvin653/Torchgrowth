@@ -29,6 +29,13 @@ const schema = z.object({
   GOOGLE_ADS_DEVELOPER_TOKEN: z.string().default(""),
   GOOGLE_ADS_REDIRECT_URI: z.string().default(""),
   GOOGLE_ADS_LOGIN_CUSTOMER_ID: z.string().regex(/^\d{10}$/).optional().or(z.literal("")),
+  FACEBOOK_APP_ID: z.string().default(""),
+  FACEBOOK_APP_SECRET: z.string().default(""),
+  FACEBOOK_REDIRECT_URI: z.string().default(""),
+  FACEBOOK_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/, "FACEBOOK_GRAPH_VERSION must look like v27.0").optional().or(z.literal("")),
+  TIKTOK_CLIENT_KEY: z.string().default(""),
+  TIKTOK_CLIENT_SECRET: z.string().default(""),
+  TIKTOK_REDIRECT_URI: z.string().default(""),
   INSTAGRAM_APP_ID: z.string().default(""),
   INSTAGRAM_APP_SECRET: z.string().default(""),
   INSTAGRAM_REDIRECT_URI: z.string().default(""),
@@ -71,7 +78,7 @@ export function env(): Env {
     if (e.ALLOW_MOCK_PROVIDER) problems.push("ALLOW_MOCK_PROVIDER must be false in production");
     if (e.SESSION_SECRET.includes("generate") || e.SESSION_SECRET.length < 48)
       problems.push("SESSION_SECRET must be a random value of at least 48 characters in production");
-    for (const k of ["LINKEDIN_REDIRECT_URI", "YOUTUBE_REDIRECT_URI", "INSTAGRAM_REDIRECT_URI", "GOOGLE_ADS_REDIRECT_URI"] as const)
+    for (const k of ["LINKEDIN_REDIRECT_URI", "YOUTUBE_REDIRECT_URI", "INSTAGRAM_REDIRECT_URI", "FACEBOOK_REDIRECT_URI", "TIKTOK_REDIRECT_URI", "GOOGLE_ADS_REDIRECT_URI"] as const)
       if (e[k] && !e[k].startsWith("https://")) problems.push(`${k} must use https in production`);
     if (problems.length) throw new Error(`Refusing insecure production configuration: ${problems.join("; ")}`);
   }

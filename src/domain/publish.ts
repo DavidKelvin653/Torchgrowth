@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { checkPermalink, PLATFORM_NAME } from "@/providers/permalinks";
 import { q, q1, tx } from "@/lib/db";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
@@ -395,9 +396,36 @@ export async function reconcileStaleSending(leaseMinutes = 5): Promise<number> {
     for (const p of stale) {
       await q(`UPDATE publish_attempts SET state='UNKNOWN', error_code='lease_expired', completed_at=now() WHERE post_id=$1 AND state='SENDING'`, [p.id], c);
       await transition(c, p.id, "NEEDS_RECONCILIATION", ACTOR, "Send lease expired (worker restart or crash during send)");
-      await notify({ workspaceId: p.workspace_id, severity: "danger", kind: "ambiguous_delivery", message: "A send was interrupted. Check LinkedIn before deciding; nothing was resent.", entityType: "post", entityId: p.id }, c);
+      await notify({ workspaceId: p.workspace_id, severity: "danger", kind: "ambiguous_delivery", message: "A send was interrupted. Check the platform before deciding; nothing was resent.", entityType: "post", entityId: p.id }, c);
     }
     return stale.length;
+  });
+}
+
+/**
+ * Owner published an approved post themselves (e.g. TikTok manual export) and records the link.
+ * Evidence level OWNER_VERIFIED; the link must be on the post's platform.
+ */
+export async function recordManualPublication(workspaceId: string, postId: string, userId: string, link: string) {
+  return tx(async (c) => {
+    const post = await q1<PostRow>(`SELECT * FROM posts WHERE id=$1 AND workspace_id=$2 FOR UPDATE`, [postId, workspaceId], c);
+    if (!post) throw new AppError("NOT_FOUND", "Post not found", 404);
+    if (post.status !== "APPROVED" || !post.approved_revision_id || post.approved_revision_id !== post.latest_revision_id) throw new AppError("INVALID_STATE", "Only an approved, unscheduled post can be recorded as published manually", 409);
+    const rev = await q1<{ platform_options: { mode?: string } }>(`SELECT platform_options FROM post_revisions WHERE id=$1`, [post.approved_revision_id], c);
+    if (rev?.platform_options?.mode !== "manual") throw new AppError("INVALID_STATE", "This post is not set to manual publishing", 409);
+    const conn = await q1<{ provider: string; author_urn: string }>(`SELECT provider, author_urn FROM social_connections WHERE id=$1`, [post.connection_id], c);
+    let permalink: string;
+    try {
+      permalink = checkPermalink(conn!.provider, link);
+    } catch (e) {
+      throw new AppError("BAD_PERMALINK", (e as Error).message, 422);
+    }
+    const vid = /\/video\/(\d+)/.exec(permalink)?.[1];
+    await q(`INSERT INTO publications(workspace_id, post_id, connection_id, revision_id, provider, author_urn, provider_post_id, permalink, accepted_at, evidence_level, owner_verified_at, is_mock)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now(), 'OWNER_VERIFIED', now(), false) ON CONFLICT (post_id) DO NOTHING`,
+      [workspaceId, post.id, post.connection_id, post.approved_revision_id, conn!.provider, conn!.author_urn, vid ?? `owner-confirmed:${post.id}`, permalink], c);
+    await transition(c, post.id, "VERIFIED", `user:${userId}`, `Owner published it manually on ${PLATFORM_NAME[conn!.provider] ?? conn!.provider}`);
+    await audit({ workspaceId, actor: `user:${userId}`, action: "post.manual_published", entityType: "post", entityId: post.id, metadata: { permalink } }, c);
   });
 }
 
@@ -418,9 +446,11 @@ export async function resolveReconciliation(
       const pid = resolution.providerPostId?.trim() || `owner-confirmed:${post.id}`;
       let permalink: string | null = null;
       if (resolution.permalink) {
-        const u = new URL(resolution.permalink);
-        if (u.protocol !== "https:" || !/(^|\.)linkedin\.com$/.test(u.hostname)) throw new AppError("BAD_PERMALINK", "Permalink must be an https linkedin.com URL", 422);
-        permalink = u.toString();
+        try {
+          permalink = checkPermalink(conn!.provider, resolution.permalink);
+        } catch (e) {
+          throw new AppError("BAD_PERMALINK", (e as Error).message, 422);
+        }
       }
       await q(
         `INSERT INTO publications(workspace_id, post_id, connection_id, revision_id, provider, author_urn, provider_post_id, permalink, accepted_at, evidence_level, owner_verified_at, is_mock)
@@ -428,10 +458,10 @@ export async function resolveReconciliation(
         [workspaceId, post.id, post.connection_id, post.approved_revision_id, conn!.provider, conn!.author_urn, pid, permalink, conn!.provider === "mock"],
         c,
       );
-      await transition(c, post.id, "VERIFIED", actor, "Owner confirmed the post exists on LinkedIn");
+      await transition(c, post.id, "VERIFIED", actor, `Owner confirmed the post exists on ${PLATFORM_NAME[conn!.provider] ?? conn!.provider}`);
       await q(`UPDATE occurrences SET state='DONE', updated_at=now() WHERE post_id=$1`, [post.id], c);
     } else {
-      if (!resolution.confirmDuplicateRisk) throw new AppError("CONFIRM_DUPLICATE_RISK", "Confirm you checked LinkedIn and accept the duplicate risk before resending", 422);
+      if (!resolution.confirmDuplicateRisk) throw new AppError("CONFIRM_DUPLICATE_RISK", "Confirm you checked the platform and accept the duplicate risk before resending", 422);
       await q(`UPDATE posts SET scheduled_at=now(), retry_count=0 WHERE id=$1`, [post.id], c);
       await transition(c, post.id, "SCHEDULED", actor, "Owner confirmed not published; manual resend with duplicate-risk acknowledgement");
       await enqueue(c, "publish_post", { postId: post.id, revisionId: post.approved_revision_id }, { jobKey: `publish:${post.id}` });

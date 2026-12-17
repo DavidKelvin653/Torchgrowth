@@ -167,6 +167,8 @@ export async function schedulePost(c: PoolClient, workspaceId: string, postId: s
     throw conflict("NOT_APPROVED", "Approve the latest revision before scheduling");
   if (!["APPROVED", "SCHEDULED", "FAILED", "BLOCKED", "REAUTH_REQUIRED", "MISSED"].includes(post.status))
     throw conflict("INVALID_STATE", `Post is ${post.status}`);
+  const mode = await q1<{ mode: string | null }>(`SELECT platform_options->>'mode' mode FROM post_revisions WHERE id=$1`, [post.approved_revision_id], c);
+  if (mode?.mode === "manual") throw conflict("MANUAL_PUBLISHING", "This post is set to manual export: publish it in the platform's app and record the link instead of scheduling it");
   await q(`UPDATE posts SET scheduled_at=$2, retry_count=0 WHERE id=$1`, [postId, at], c);
   await transition(c, postId, "SCHEDULED", actor, `Scheduled for ${at.toISOString()}`);
   await enqueue(c, "publish_post", { postId, revisionId: post.approved_revision_id }, { runAt: at, jobKey: `publish:${postId}` });
