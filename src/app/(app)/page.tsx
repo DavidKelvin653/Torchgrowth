@@ -4,6 +4,7 @@ import { getConversation, listConversations } from "@/agents/conversations";
 import { AGENTS, AGENT_KEYS } from "@/agents/registry";
 import { TOOLS } from "@/agents/tools";
 import "@/agents/tools-ops";
+import { catalogue } from "@/ai/gateway";
 import { Arena, type ArenaData } from "./_arena/arena";
 
 export const metadata = { title: "Torch Arena" };
@@ -28,6 +29,7 @@ export default async function ArenaPage({ searchParams }: { searchParams: Promis
     `SELECT id, original_name, kind, width, height FROM assets WHERE workspace_id=$1 AND kind IN ('image','rendered_image') AND validation_status='VALID' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 24`, [ws.id]);
   const data: ArenaData = {
     tz: ws.timezone,
+    models: (await catalogue(ws.id).catch(() => [])).map((c) => ({ ref: c.ref, label: `${c.label}${c.vision ? " · images" : ""}${c.builtin ? " · built-in" : ""}`, tier: c.tier })),
     toolLabels: Object.fromEntries(Object.values(TOOLS).map((t) => [t.id, t.title])),
     workspaceName: ws.name,
     aiReady: providers.some((p) => p.enabled),

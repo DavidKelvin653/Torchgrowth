@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { q, q1 } from "@/lib/db";
-import { createProvider } from "@/ai/config";
+import { addModel, createProvider } from "@/ai/config";
 import { setModelFactory } from "@/ai/providers";
 import { archiveConversation, completeTurn, createConversation, failTurn, getConversation, listConversations, prepareTurn } from "@/agents/conversations";
 import { streamAgent } from "@/agents/run";
@@ -91,6 +91,8 @@ describe("Torch Arena conversations", () => {
   });
   it("sends attached images to the model and validates attachments against the workspace", async () => {
     const img = await seedImageAsset(ws, 800, 800);
+    const prov = (await q1<{ id: string }>(`SELECT id FROM ai_providers LIMIT 1`))!.id;
+    await addModel(ws, owner, { providerId: prov, modelId: "vision-model", tier: "light", vision: true }); // images go only to models marked as reading them
     const conv = await createConversation(ws, owner);
     await turn(conv, "Review this graphic", { attachmentIds: [img] });
     expect(JSON.stringify(seen[0])).toContain('"type":"file"');

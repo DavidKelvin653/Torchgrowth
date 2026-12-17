@@ -365,7 +365,7 @@ test("MVP 3: AI Engine setup, Torch Arena auto-routing, streaming reply, saved h
     await page.getByLabel("Light model (routine tasks)").fill("torch-small");
     await page.getByLabel("Strong model (planning)").fill("torch-big");
     await page.getByRole("button", { name: "Save provider" }).click();
-    await expect(page.getByText("Local test model")).toBeVisible();
+    await expect(page.locator("b", { hasText: "Local test model" })).toBeVisible();
     await page.getByRole("button", { name: "Check (free)" }).click();
     await expect(page.getByText("Reachable; 2 models listed").first()).toBeVisible();
 

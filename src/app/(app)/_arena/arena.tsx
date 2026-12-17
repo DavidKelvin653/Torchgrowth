@@ -18,7 +18,7 @@ const MODES: { id: Mode; label: string; icon: typeof Flag; help: string; placeho
 type Msg = { contributions: { agent: string; kind: string; content: string }[]; id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; status: string; error: string | null; attachments: { assetId: string; name: string; sentToModel: boolean }[];
   toolEvents: { tool: string; status: string; summary?: string; error?: string; approvalId?: string; link?: string }[]; routeReason: string | null; model: string | null; providerLabel: string | null; tokens: number | null; costUsd: number | null; createdAt: string };
 export type ArenaData = {
-  tz: string; toolLabels: Record<string, string>; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
+  tz: string; toolLabels: Record<string, string>; models: { ref: string; label: string; tier: string }[]; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
   conversations: { id: string; title: string; updatedAt: string; lastAgent: string | null; messages: number }[];
   current: { id: string; title: string; mode: string; agent: string | null; messages: Msg[] } | null;
   approvals: { id: string; tool: string; input: unknown; reason: string; status: string }[];
@@ -59,6 +59,7 @@ export function Arena({ data }: { data: ArenaData }) {
   const { csrf, workspaceId } = useApp();
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<Mode>("chat");
+  const [modelRef, setModelRef] = useState("");
   const [team, setTeam] = useState<AgentKey[]>([]);
   const [choice, setChoice] = useState<"auto" | AgentKey>(data.current?.mode === "direct" && data.current.agent ? (data.current.agent as AgentKey) : "auto");
   const [attach, setAttach] = useState<string[]>([]);
@@ -91,7 +92,7 @@ export function Arena({ data }: { data: ArenaData }) {
       if (!id) id = (await api<{ id: string }>("/api/arena/conversations", { body: { agent: choice === "auto" ? null : choice } })).id;
       const headers: Record<string, string> = { "content-type": "application/json", "x-csrf-token": csrf };
       if (workspaceId) headers["x-workspace-id"] = workspaceId;
-      const res = await fetch(`/api/arena/conversations/${id}/messages`, { method: "POST", headers, credentials: "same-origin", body: JSON.stringify({ text: t, agent: mode === "chat" ? choice : "auto", attachmentIds: sentAttach, mode, team: mode === "team" || mode === "debate" ? team : [] }) });
+      const res = await fetch(`/api/arena/conversations/${id}/messages`, { method: "POST", headers, credentials: "same-origin", body: JSON.stringify({ text: t, agent: mode === "chat" ? choice : "auto", attachmentIds: sentAttach, mode, team: mode === "team" || mode === "debate" ? team : [], modelRef: modelRef || null }) });
       if (!res.ok || !res.body) {
         const j = await res.json().catch(() => ({}));
         throw new ApiError(j?.error?.code ?? `HTTP_${res.status}`, j?.error?.message ?? `Request failed (${res.status})`);
@@ -219,7 +220,11 @@ export function Arena({ data }: { data: ArenaData }) {
               <Button type="button" size="sm" onClick={() => setPicker((v) => !v)} aria-expanded={picker} disabled={busy}><Paperclip size={16} /> <span className="hidden sm:inline">Attach</span></Button>
               {picker && <ImagePicker images={data.images} selected={attach} onToggle={(id) => setAttach((a) => (a.includes(id) ? a.filter((x) => x !== id) : a.length < 4 ? [...a, id] : a))} onClose={() => setPicker(false)} />}
             </div>
-            <span className="ml-auto hidden text-[11px] text-muted md:inline">{data.preferredProvider ? `Model: ${data.preferredProvider}` : ""}</span>
+            {data.models.length > 0 && mode !== "mission" && <label className="ml-auto flex min-w-0 items-center gap-1.5 text-xs text-muted"><span className="sr-only sm:not-sr-only">Model</span>
+              <select className="input !h-9 !min-h-9 !w-auto max-w-[180px] !py-0 !text-sm" value={modelRef} onChange={(e) => setModelRef(e.target.value)} aria-label="Model">
+                <option value="">Auto (cheapest capable)</option>
+                {data.models.map((m) => <option key={m.ref} value={m.ref}>{m.label}</option>)}
+              </select></label>}
             <Button variant="primary" size="sm" disabled={busy || !input.trim() || !data.aiReady} aria-label="Send">{busy ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowUp size={16} />} <span className="hidden sm:inline">Send</span></Button>
           </div>
         </form>

@@ -28,6 +28,8 @@ export const TurnInput = z.object({
   attachmentIds: z.array(z.string().uuid()).max(4).default([]),
   mode: z.enum(["chat", "team", "debate", "mission"]).default("chat"),
   team: z.array(z.enum(AGENT_KEYS)).max(4).default([]),
+  /** Manual model from the gateway catalogue (`providerId:modelId`); omitted = automatic routing. */
+  modelRef: z.string().regex(/^[0-9a-f-]{36}:.{1,120}$/).nullable().default(null),
 }).strict();
 
 export async function createConversation(workspaceId: string, userId: string, opts: { agent?: AgentKey | null } = {}) {
@@ -97,7 +99,7 @@ function historyMessages(rows: MessageRow[]): ModelMessage[] {
   });
 }
 
-export type PreparedTurn = { conversationId: string; userMessageId: string; assistantMessageId: string; agent: AgentKey; route: Route; messages: ModelMessage[]; context: string; mode: "chat" | "team" | "debate" | "mission"; team: AgentKey[]; text: string };
+export type PreparedTurn = { conversationId: string; userMessageId: string; assistantMessageId: string; agent: AgentKey; route: Route; messages: ModelMessage[]; context: string; mode: "chat" | "team" | "debate" | "mission"; team: AgentKey[]; text: string; modelRef: string | null };
 
 /**
  * Records the user's message, chooses the agent (owner choice or deterministic routing), opens a
@@ -135,7 +137,7 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
   const current: UserContent = [{ type: "text", text: input.text + (attachments.some((a) => !a.meta.sentToModel) ? `\n${attachments.filter((a) => !a.meta.sentToModel).map((a) => describeAttachment(a.meta)).join("\n")}` : "") }];
   for (const a of attachments) if (a.data) current.push({ type: "image", image: a.data, mediaType: a.meta.mime });
   return {
-    conversationId, userMessageId: ids.u, assistantMessageId: ids.a, agent, route, mode: input.mode, team, text: input.text,
+    conversationId, userMessageId: ids.u, assistantMessageId: ids.a, agent, route, mode: input.mode, team, text: input.text, modelRef: input.modelRef,
     messages: [...historyMessages(messages.slice(-HISTORY_MESSAGES)), { role: "user", content: current }],
     context: (await buildAgentContext(workspaceId, input.text, conversationId)).context,
   };

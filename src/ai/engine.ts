@@ -4,6 +4,7 @@ import { q, q1, tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { log } from "@/lib/log";
 import { modelFor, type ProviderRow } from "./providers";
+import { classify, hasImages, route, type Candidate } from "./gateway";
 
 /**
  * Shared intelligence engine used by every agent. Deterministic safeguards around every model call:
@@ -18,6 +19,10 @@ export type EngineCall = {
   missionId?: string | null;
   userId?: string | null;
   campaignId?: string | null;
+  /** Explicit model (manual Arena choice or agent preference): `${providerId}:${modelId}`. */
+  modelRef?: string | null;
+  /** Use exactly the routed/selected model (no fallback), e.g. for model comparison. */
+  noFallback?: boolean;
   purpose: string;
   tier: Tier;
   system: string;
@@ -28,7 +33,7 @@ export type EngineCall = {
   abortSignal?: AbortSignal;
 };
 export type EngineUsage = { inputTokens: number; outputTokens: number; costUsd: number | null };
-export type EngineResult = { text: string; providerId: string; providerLabel: string; model: string; usage: EngineUsage; steps: number; fellBack: boolean };
+export type EngineResult = { text: string; providerId: string; providerLabel: string; model: string; modelRef?: string; builtin?: boolean; usage: EngineUsage; steps: number; fellBack: boolean };
 
 export type Budget = { daily_token_limit: number; monthly_token_limit: number; daily_cost_limit_usd: string | null; monthly_cost_limit_usd: string | null; max_output_tokens: number };
 
@@ -187,11 +192,11 @@ export async function releaseStaleReservations(minutes = 30) {
   return r.length;
 }
 
-/** Owner-ordered providers: the preferred one first, then only those the owner allowed as automatic fallbacks. */
-export async function providerChain(workspaceId: string): Promise<ProviderRow[]> {
-  const rows = await q<ProviderRow>(`SELECT * FROM ai_providers WHERE workspace_id=$1 AND enabled ORDER BY priority, created_at`, [workspaceId]);
-  if (!rows.length) throw new AppError("AI_NOT_CONFIGURED", "No AI provider is configured. Add your own API key or a local Ollama server in AI Engine settings; Torch Growth does not pay for AI usage.", 409);
-  return [rows[0]!, ...rows.slice(1).filter((r) => r.fallback_allowed)];
+/** Gateway routing: needs (tier, tools, images, structured output) → ordered authorised candidates. */
+async function candidatesFor(call: EngineCall, structured: boolean): Promise<Candidate[]> {
+  const toolCount = call.tools ? Object.keys(call.tools).length : 0;
+  const tier = classify({ purpose: call.purpose, tierHint: call.tier, promptTokens: conservativeTokens(call.system) + conservativeTokens(JSON.stringify(call.messages).slice(0, 200_000)), toolCount });
+  return route(call.workspaceId, { tier, tools: toolCount > 0, vision: hasImages(call.messages), structured }, call.modelRef);
 }
 
 /** Whether a failure should move on to the next authorized provider. */
@@ -252,13 +257,17 @@ const appErrorOf = (e: unknown): AppError | null =>
   e instanceof AppError ? e : (e as { cause?: unknown })?.cause instanceof AppError ? ((e as { cause: AppError }).cause) : null;
 
 async function generateWith(call: EngineCall, schema?: z.ZodType<unknown>): Promise<EngineResult & { object?: unknown }> {
-  const chain = await providerChain(call.workspaceId);
+  const routed = await candidatesFor(call, Boolean(schema));
+  const chain = call.noFallback ? routed.slice(0, 1) : routed;
   const budget = await getBudget(call.workspaceId);
   const maxOut = Math.min(call.maxOutputTokens ?? budget.max_output_tokens, budget.max_output_tokens);
   const steps = Math.min(Math.max(call.maxSteps ?? 1, 1), 8);
   const errors: string[] = [];
-  for (const [i, p] of chain.entries()) {
-    const model = call.tier === "strong" ? p.strong_model : p.light_model;
+  const downProviders = new Set<string>();
+  for (const [i, cand] of chain.entries()) {
+    if (downProviders.has(cand.provider.id)) continue; // provider-level failure: its other models would fail too
+    const p = cand.provider;
+    const model = cand.model;
     const ledger = stepLedger(call, p, model, maxOut);
     try {
       const r = await generateText({
@@ -269,12 +278,14 @@ async function generateWith(call: EngineCall, schema?: z.ZodType<unknown>): Prom
         ...(schema ? { output: Output.object({ schema }) } : {}),
       });
       const t = ledger.totals;
-      return { ...(schema ? { object: r.output } : {}), text: r.text, providerId: p.id, providerLabel: p.label, model, usage: { inputTokens: t.inputTokens, outputTokens: t.outputTokens, costUsd: t.costUsd }, steps: r.steps.length, fellBack: i > 0 };
+      return { ...(schema ? { object: r.output } : {}), text: r.text, providerId: p.id, providerLabel: p.label, model, modelRef: cand.ref, builtin: cand.builtin, usage: { inputTokens: t.inputTokens, outputTokens: t.outputTokens, costUsd: t.costUsd }, steps: r.steps.length, fellBack: i > 0 };
     } catch (e) {
       await ledger.fail(describe(e));
       const app = appErrorOf(e);
       if (app) throw app; // budget, configuration: never retried elsewhere
       errors.push(`${p.label}: ${describe(e)}`);
+      const inner = RetryError.isInstance(e) ? e.lastError : e;
+      if (!(APICallError.isInstance(inner) && inner.statusCode === 404)) downProviders.add(p.id);
       log("warn", "ai provider call failed", { provider: p.kind, err: describe(e) });
       // Never fall back once a step completed: its tool calls may already have acted.
       if (ledger.totals.steps > 0 || !shouldFallBack(e)) throw new AppError("AI_PROVIDER_FAILED", `${p.label} failed: ${describe(e)}`, 502);
@@ -288,11 +299,12 @@ async function generateWith(call: EngineCall, schema?: z.ZodType<unknown>): Prom
  * Usage is reserved and recorded per step, like engineGenerate.
  */
 export async function engineStream(call: EngineCall, hooks: { onDone?: (r: EngineResult) => Promise<void> | void; onFail?: (msg: string) => Promise<void> | void } = {}) {
-  const [p] = await providerChain(call.workspaceId);
+  const [cand] = await candidatesFor(call, false);
+  const p = cand!.provider;
   const budget = await getBudget(call.workspaceId);
   const maxOut = Math.min(call.maxOutputTokens ?? budget.max_output_tokens, budget.max_output_tokens);
   const steps = Math.min(Math.max(call.maxSteps ?? 1, 1), 8);
-  const model = call.tier === "strong" ? p!.strong_model : p!.light_model;
+  const model = cand!.model;
   const ledger = stepLedger(call, p!, model, maxOut);
   // Fail fast (before the HTTP stream starts) when even the first step cannot be afforded.
   await ledger.begin(call.messages);
@@ -311,7 +323,7 @@ export async function engineStream(call: EngineCall, hooks: { onDone?: (r: Engin
       if (settled) return;
       settled = true;
       const t = ledger.totals;
-      await hooks.onDone?.({ text: e.text, providerId: p!.id, providerLabel: p!.label, model, usage: { inputTokens: t.inputTokens, outputTokens: t.outputTokens, costUsd: t.costUsd }, steps: e.steps.length, fellBack: false });
+      await hooks.onDone?.({ text: e.text, providerId: p!.id, providerLabel: p!.label, model, modelRef: cand!.ref, builtin: cand!.builtin, usage: { inputTokens: t.inputTokens, outputTokens: t.outputTokens, costUsd: t.costUsd }, steps: e.steps.length, fellBack: false });
     },
     onError: async ({ error }) => {
       if (settled) return;

@@ -41,7 +41,7 @@ export const POST = authed<{ id: string }>(async ({ req, user, params }) => {
       if (contributions.every((c) => c.kind === "error")) throw new AppError("TEAM_FAILED", `No specialist could answer: ${contributions.map((c) => `${AGENTS[c.agent].name}: ${c.content}`).join("; ")}`, 502);
       messages = synthesisMessages(turn.messages, contributions, turn.mode);
     }
-    const { stream } = await streamAgent(ctx, { agent: turn.agent, messages, context: turn.context, purpose: turn.mode === "chat" ? "chat" : turn.mode },
+    const { stream } = await streamAgent(ctx, { agent: turn.agent, messages, context: turn.context, purpose: turn.mode === "chat" ? "chat" : turn.mode, modelRef: turn.modelRef },
       { onDone: (r, events) => completeTurn(turn.assistantMessageId, r, events), onFail: (m, events) => failTurn(turn.assistantMessageId, m, events) });
     // Keep generating if the browser disconnects, so the reply is saved and shown on reload.
     void stream.consumeStream();

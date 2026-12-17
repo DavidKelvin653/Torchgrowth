@@ -128,7 +128,7 @@ export async function setAgentSetting(workspaceId: string, userId: string, agent
 }
 
 export async function agentSettings(workspaceId: string) {
-  return q<{ agent: string; enabled: boolean; tier_override: string | null; daily_action_limit: number }>(`SELECT agent, enabled, tier_override, daily_action_limit FROM agent_settings WHERE workspace_id=$1`, [workspaceId]);
+  return q<{ agent: string; enabled: boolean; tier_override: string | null; daily_action_limit: number; model_ref: string | null }>(`SELECT agent, enabled, tier_override, daily_action_limit, model_ref FROM agent_settings WHERE workspace_id=$1`, [workspaceId]);
 }
 
 export const LimitInput = z.object({
@@ -157,4 +157,66 @@ export async function deleteLimit(workspaceId: string, userId: string, id: strin
   const r = await q1(`DELETE FROM ai_limits WHERE workspace_id=$1 AND id=$2 RETURNING id`, [workspaceId, id]);
   if (!r) throw notFound("Limit");
   await audit({ workspaceId, actor: `user:${userId}`, action: "ai_limit.delete", entityId: id });
+}
+
+// ---- Intelligence Gateway (MVP 4 Phase B) ---------------------------------------------------------
+export const ModelInput = z.object({
+  providerId: z.string().uuid(),
+  modelId: model,
+  label: z.string().trim().max(80).nullable().optional(),
+  tier: z.enum(["light", "standard", "strong"]),
+  tools: z.boolean().default(true),
+  vision: z.boolean().default(false),
+  structured: z.boolean().default(true),
+  priceInPerMTok: price.optional(),
+  priceOutPerMTok: price.optional(),
+}).strict();
+
+export async function listModels(workspaceId: string) {
+  return q<{ id: string; provider_id: string; model_id: string; label: string | null; tier: string; supports_tools: boolean; supports_vision: boolean; supports_structured: boolean; price_in_per_mtok: string | null; price_out_per_mtok: string | null; enabled: boolean }>(
+    `SELECT m.* FROM ai_models m JOIN ai_providers p ON p.id=m.provider_id WHERE p.workspace_id=$1 ORDER BY p.priority, m.created_at`, [workspaceId]);
+}
+
+export async function addModel(workspaceId: string, userId: string, raw: unknown) {
+  const b = ModelInput.parse(raw);
+  if (!(await q1(`SELECT 1 FROM ai_providers WHERE workspace_id=$1 AND id=$2 AND scope='workspace'`, [workspaceId, b.providerId]))) throw notFound("AI provider");
+  await q(`INSERT INTO ai_models(provider_id, model_id, label, tier, supports_tools, supports_vision, supports_structured, price_in_per_mtok, price_out_per_mtok) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+           ON CONFLICT (provider_id, model_id) DO UPDATE SET label=$3, tier=$4, supports_tools=$5, supports_vision=$6, supports_structured=$7, price_in_per_mtok=$8, price_out_per_mtok=$9, enabled=true`,
+    [b.providerId, b.modelId, b.label ?? null, b.tier, b.tools, b.vision, b.structured, b.priceInPerMTok ?? null, b.priceOutPerMTok ?? null]);
+  await audit({ workspaceId, actor: `user:${userId}`, action: "ai_model.set", metadata: { providerId: b.providerId, modelId: b.modelId, tier: b.tier } });
+}
+
+export async function deleteModel(workspaceId: string, userId: string, id: string) {
+  const r = await q1(`DELETE FROM ai_models m USING ai_providers p WHERE m.id=$2 AND p.id=m.provider_id AND p.workspace_id=$1 RETURNING m.id`, [workspaceId, id]);
+  if (!r) throw notFound("Model");
+  await audit({ workspaceId, actor: `user:${userId}`, action: "ai_model.delete", entityId: id });
+}
+
+/** Agent's preferred model; must exist in the workspace's catalogue at the time it is set. */
+export async function setAgentModel(workspaceId: string, userId: string, agent: string, modelRef: string | null) {
+  const key = z.enum(AGENT_KEYS).parse(agent);
+  if (modelRef !== null) {
+    const { catalogue } = await import("./gateway");
+    if (!(await catalogue(workspaceId)).some((c) => c.ref === modelRef)) throw new AppError("MODEL_UNAVAILABLE", "That model is not in this workspace's catalogue", 422);
+  }
+  await q(`INSERT INTO agent_settings(workspace_id, agent, model_ref) VALUES ($1,$2,$3) ON CONFLICT (workspace_id, agent) DO UPDATE SET model_ref=$3, updated_at=now()`, [workspaceId, key, modelRef]);
+  await audit({ workspaceId, actor: `user:${userId}`, action: "agent_setting.model", metadata: { agent: key, modelRef } });
+}
+
+/** Opt this workspace in or out of installation-funded built-in models. */
+export async function setAllowBuiltin(workspaceId: string, userId: string, allow: boolean) {
+  await q(`INSERT INTO ai_budgets(workspace_id, allow_builtin) VALUES ($1,$2) ON CONFLICT (workspace_id) DO UPDATE SET allow_builtin=$2, updated_at=now()`, [workspaceId, allow]);
+  await audit({ workspaceId, actor: `user:${userId}`, action: "ai_builtin.opt", metadata: { allow } });
+}
+
+/** Availability monitoring (hourly): free model-list checks for every enabled provider. */
+export async function checkAllProviders() {
+  const rows = await q<ProviderRow>(`SELECT * FROM ai_providers WHERE enabled AND (last_check_at IS NULL OR last_check_at < now() - interval '50 minutes') LIMIT 50`);
+  let failed = 0;
+  for (const p of rows) {
+    const r = await checkProviderRow(p).catch((e: Error) => ({ ok: false, detail: e.message }));
+    if (!r.ok) failed++;
+    await q(`UPDATE ai_providers SET last_check_at=now(), last_check_ok=$2, last_check_detail=$3 WHERE id=$1`, [p.id, r.ok, r.detail.slice(0, 300)]);
+  }
+  return { checked: rows.length, failed };
 }

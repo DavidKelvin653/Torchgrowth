@@ -1,6 +1,9 @@
 import { Cpu, ShieldCheck, Users } from "lucide-react";
 import { requireWs } from "@/lib/page";
-import { listProviders, agentSettings, listLimits } from "@/ai/config";
+import { listProviders, agentSettings, listLimits, listModels } from "@/ai/config";
+import { catalogue } from "@/ai/gateway";
+import { builtinStatus } from "@/ai/builtin";
+import { q1 } from "@/lib/db";
 import { usageReport } from "@/ai/engine";
 import { PROVIDER_META } from "@/ai/providers";
 import { AGENTS, AGENT_KEYS } from "@/agents/registry";
@@ -8,6 +11,7 @@ import { TOOLS } from "@/agents/tools";
 import "@/agents/tools-ops";
 import { Badge, Card, CardTitle, CapabilityBadge, Empty, PageHeader, fmtDate } from "@/components/ui";
 import { AddLimit, AddProvider, AgentToggle, BudgetForm, DeleteLimit, ProviderActions } from "./forms";
+import { AddModel, AgentModel, BuiltinToggle, CompareModels, DeleteModel } from "./gateway-forms";
 
 export const metadata = { title: "AI Engine" };
 
@@ -15,7 +19,9 @@ const n = (x: number) => x.toLocaleString("en-GB");
 
 export default async function AiEnginePage() {
   const { ws } = await requireWs();
-  const [providers, report, settings, limits] = await Promise.all([listProviders(ws.id), usageReport(ws.id), agentSettings(ws.id), listLimits(ws.id)]);
+  const [providers, report, settings, limits, models, cat, builtin] = await Promise.all([listProviders(ws.id), usageReport(ws.id), agentSettings(ws.id), listLimits(ws.id), listModels(ws.id), catalogue(ws.id), builtinStatus()]);
+  const allowBuiltin = (await q1<{ allow_builtin: boolean }>(`SELECT allow_builtin FROM ai_budgets WHERE workspace_id=$1`, [ws.id]))?.allow_builtin ?? false;
+  const catOptions = cat.map((c) => ({ ref: c.ref, label: `${c.label} (${c.tier}${c.vision ? ", images" : ""}${c.builtin ? ", built-in" : ""})` }));
   const { totals, budget, byAgent } = report;
   const setting = (k: string) => settings.find((s) => s.agent === k);
   const pct = (a: number, b: number) => (b > 0 ? Math.min(100, Math.round((a / b) * 100)) : 100);
@@ -39,11 +45,16 @@ export default async function AiEnginePage() {
                 {p.is_paid && (p.price_in_per_mtok === null || p.price_out_per_mtok === null) && <p className="text-xs text-warn">Add per-million-token prices to see cost estimates.</p>}
                 {p.suspended_reason && <p role="alert" className="mt-1 rounded-[8px] border border-bad/40 bg-bad/10 p-2 text-xs"><b>Suspended by Guardian:</b> {p.suspended_reason} Turn it back on only after checking the provider.</p>}
                 {p.last_check_detail && <p className="text-xs text-muted">Last check {p.last_check_at ? fmtDate(p.last_check_at, ws.timezone) : ""}: {p.last_check_detail}</p>}
+                {models.filter((m) => m.provider_id === p.id).length > 0 && <ul className="mt-1.5 flex flex-wrap gap-1.5 text-xs">{models.filter((m) => m.provider_id === p.id).map((m) => (
+                  <li key={m.id} className="flex items-center gap-1 rounded-full border border-line py-0.5 pl-2 pr-1"><code>{m.model_id}</code><span className="text-muted">{m.tier}{m.supports_vision ? " · images" : ""}{m.price_in_per_mtok ? ` · $${Number(m.price_in_per_mtok)}/${Number(m.price_out_per_mtok)}` : ""}</span><DeleteModel id={m.id} /></li>
+                ))}</ul>}
                 <ProviderActions id={p.id} enabled={p.enabled} fallbackAllowed={p.fallback_allowed} first={i === 0} isPaid={p.is_paid} />
               </li>
             ))}</ul>
           ) : <Empty title="No AI provider yet">Agents can't think until you add one. The cheapest option is a self-hosted Ollama server (no per-call cost). Tracking bots and all deterministic features keep working without AI.</Empty>}
           <div className="mt-4 border-t border-line pt-4"><AddProvider /></div>
+          {providers.length > 0 && <div className="mt-4 border-t border-line pt-4"><p className="mb-2 text-sm font-semibold">Add a model to a provider</p><AddModel providers={providers.map((p) => ({ id: p.id, label: p.label }))} />
+            <p className="mt-2 text-xs text-muted">Models are optional: without them each provider offers its light and strong model. Tier, image support and prices drive automatic routing: the cheapest authorised model that can do the task is used.</p></div>}
         </Card>
         <div className="space-y-4">
           <Card>
@@ -64,6 +75,18 @@ export default async function AiEnginePage() {
           </Card>
         </div>
       </div>
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <Card>
+          <CardTitle title="Built-in models" subtitle="Models funded by whoever runs this installation. Off unless the server enables them and sets an installation-wide monthly spending cap." />
+          <p className="text-sm"><Badge tone={builtin.enabled ? "ok" : "muted"}>{builtin.enabled ? "Available" : "Off"}</Badge> <span className="text-muted">{builtin.reason}</span></p>
+          {builtin.enabled && <BuiltinToggle allow={allowBuiltin} />}
+          <p className="mt-2 text-xs text-muted">Credentials for built-in models stay on the server and are never shown. Consumer subscriptions (e.g. a chat app plan) do not include API access; built-in models use API keys the installation owner pays for.</p>
+        </Card>
+        <Card>
+          <CardTitle title="Compare models" subtitle="Send one prompt to 2–3 models and compare answers, tokens and cost. Counts against your budgets." />
+          {cat.length >= 2 ? <CompareModels options={catOptions} /> : <p className="text-sm text-muted">Needs at least two models in the catalogue.</p>}
+        </Card>
+      </div>
       <Card className="mt-4">
         <CardTitle title="Extra limits" subtitle="Optional caps on top of the workspace budget, per agent or provider. Checked atomically before every model step, including calls already in flight." />
         {limits.length ? <ul className="mb-3 space-y-1.5 text-sm">{limits.map((l) => (
@@ -82,6 +105,7 @@ export default async function AiEnginePage() {
               <div className="flex items-center justify-between gap-2"><b>{a.name}</b><Badge tone={s?.enabled === false ? "muted" : "ok"}>{s?.enabled === false ? "Off" : "On"}</Badge></div>
               <p className="mt-1 text-sm text-muted">{a.role}</p>
               <p className="mt-2 text-xs text-muted">Tools: {a.tools.map((t) => TOOLS[t]?.title ?? t).join(" · ")}</p>
+              <AgentModel agent={k} value={s?.model_ref ?? null} options={catOptions} />
               <AgentToggle agent={k} enabled={s?.enabled !== false} tier={(s?.tier_override as "light" | "strong" | null) ?? null} defaultTier={a.tier} actionLimit={s?.daily_action_limit ?? 30} />
             </div>
           ); })}

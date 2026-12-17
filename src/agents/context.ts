@@ -39,10 +39,10 @@ const CompressSchema = z.object({
 
 /** Compresses one conversation if it has enough unsummarised history. Returns true if it compressed. */
 export async function compressConversation(workspaceId: string, conversationId: string): Promise<boolean> {
-  const conv = await q1<{ summary: string | null; summarized_through: Date | null }>(`SELECT summary, summarized_through FROM conversations WHERE workspace_id=$1 AND id=$2`, [workspaceId, conversationId]);
+  const conv = await q1<{ summary: string | null; summarized_through_seq: string | null }>(`SELECT summary, summarized_through_seq FROM conversations WHERE workspace_id=$1 AND id=$2`, [workspaceId, conversationId]);
   if (!conv) return false;
   const rows = await q<{ role: string; agent: string | null; content: string; created_at: Date; seq: string }>(
-    `SELECT role, agent, content, created_at, seq FROM messages WHERE conversation_id=$1 AND status='complete' AND ($2::timestamptz IS NULL OR created_at > $2) ORDER BY seq`, [conversationId, conv.summarized_through]);
+    `SELECT role, agent, content, created_at, seq FROM messages WHERE conversation_id=$1 AND status='complete' AND ($2::bigint IS NULL OR seq > $2) ORDER BY seq`, [conversationId, conv.summarized_through_seq]);
   if (rows.length < COMPRESS_AFTER) return false;
   const older = rows.slice(0, rows.length - KEEP_RECENT);
   const transcript = older.map((m) => `${m.role === "user" ? "Owner" : m.agent ?? "Agent"}: ${m.content.slice(0, 1500)}`).join("\n\n").slice(0, 24000);
@@ -52,14 +52,14 @@ export async function compressConversation(workspaceId: string, conversationId: 
     messages: [{ role: "user", content: `${conv.summary ? `Existing summary:\n${conv.summary}\n\n` : ""}Earlier messages to fold into the summary:\n${transcript}` }],
     maxOutputTokens: 900,
   }, CompressSchema);
-  await q(`UPDATE conversations SET summary=$3, summarized_through=$4 WHERE workspace_id=$1 AND id=$2`, [workspaceId, conversationId, r.object.summary, older[older.length - 1]!.created_at]);
+  await q(`UPDATE conversations SET summary=$3, summarized_through=$4, summarized_through_seq=$5 WHERE workspace_id=$1 AND id=$2`, [workspaceId, conversationId, r.object.summary, older[older.length - 1]!.created_at, older[older.length - 1]!.seq]);
   for (const f of r.object.facts) await remember(workspaceId, { kind: f.kind, content: f.content, source: "conversation", sourceId: conversationId, importance: 3 });
   return true;
 }
 
 /** Queue compression after a turn when a conversation has grown (runs on the worker, not in the request). */
 export async function maybeQueueCompression(workspaceId: string, conversationId: string) {
-  const n = await q1<{ n: number }>(`SELECT count(*)::int n FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.conversation_id=$1 AND m.status='complete' AND (c.summarized_through IS NULL OR m.created_at > c.summarized_through)`, [conversationId]);
+  const n = await q1<{ n: number }>(`SELECT count(*)::int n FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE m.conversation_id=$1 AND m.status='complete' AND (c.summarized_through_seq IS NULL OR m.seq > c.summarized_through_seq)`, [conversationId]);
   if ((n?.n ?? 0) >= COMPRESS_AFTER) await enqueue(pool(), "conversation_compress", { workspaceId, conversationId }, { jobKey: `compress:${conversationId}`, runAt: new Date(Date.now() + 30_000) });
 }
 

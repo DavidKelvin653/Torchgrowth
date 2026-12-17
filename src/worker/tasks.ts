@@ -12,6 +12,7 @@ import { BOT_KEYS } from "@/domain/bots/types";
 import { generateDailyReports } from "@/domain/reports";
 import { dispatchMissions, planMission, stepMission } from "@/agents/missions";
 import { releaseStaleReservations } from "@/ai/engine";
+import { checkAllProviders } from "@/ai/config";
 import { compressConversation, compressConversations, learnForAllWorkspaces } from "@/agents/context";
 
 const PublishPayload = z.object({ postId: z.string().uuid(), revisionId: z.string().uuid() });
@@ -73,6 +74,10 @@ export const taskList: TaskList = {
     const p = z.object({ workspaceId: z.string().uuid(), conversationId: z.string().uuid() }).parse(payload);
     await compressConversation(p.workspaceId, p.conversationId).catch((e: Error) => log("warn", "compression skipped", { err: e.message }));
   },
+  ai_provider_checks: async () => {
+    const r = await checkAllProviders();
+    if (r.checked) log("info", "AI provider availability checked", r);
+  },
   memory_maintenance: async () => {
     log("info", "memory maintenance", { learned: await learnForAllWorkspaces(), compressed: await compressConversations() });
   },
@@ -93,5 +98,6 @@ export const crontab = [
   "*/5 * * * * bot_dispatch ?max=1&jobKey=bot_dispatch&jobKeyMode=replace",
   "41 4 * * * daily_reports ?max=1&jobKey=daily_reports&jobKeyMode=replace",
   "*/5 * * * * mission_dispatch ?max=1&jobKey=mission_dispatch&jobKeyMode=replace",
+  "29 * * * * ai_provider_checks ?max=1&jobKey=ai_provider_checks&jobKeyMode=replace",
   "17 3 * * * memory_maintenance ?max=1&jobKey=memory_maintenance&jobKeyMode=replace",
 ].join("\n");
