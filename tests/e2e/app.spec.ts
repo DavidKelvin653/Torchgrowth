@@ -62,7 +62,7 @@ test("vertical slice: connect (mock) → product → generate → preview → pu
 
   // Connect and explicitly confirm the account.
   await page.goto("/connections");
-  await expect(page.getByText("LinkedIn app not configured on this server")).toBeVisible();
+  await expect(page.getByText("LinkedIn is not set up on this server yet")).toBeVisible();
   await page.getByRole("button", { name: /Add MOCK account/ }).click();
   await expect(page.getByText("Confirm this account")).toBeVisible();
   await page.getByRole("checkbox", { name: /is the profile the/ }).check();

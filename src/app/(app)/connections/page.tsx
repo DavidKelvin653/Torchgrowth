@@ -1,9 +1,11 @@
-import { Link2, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { Link2 } from "lucide-react";
 import { requireWs } from "@/lib/page";
 import { listConnections, publicConnection } from "@/domain/connections";
 import { env, linkedinConfigured, mockProviderAllowed } from "@/lib/env";
-import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
-import { ConnectButtons, ConnectionActions, PlatformConnect } from "./actions";
+import { Badge, Card, CardTitle, Empty, fmtDate } from "@/components/ui";
+import { ConnectionActions, GoogleAdsAndMock } from "./actions";
+import { ConnectFlow, type Platform, type PlatformId } from "./connect-flow";
 import { oauthProvider } from "@/providers/oauth";
 
 export const metadata = { title: "Connected Accounts" };
@@ -24,23 +26,50 @@ const ERRORS: Record<string, string> = {
   OAUTH_EXCHANGE_FAILED: "LinkedIn rejected the code exchange. Check client ID/secret and redirect URL.",
 };
 
+const ORDER: PlatformId[] = ["instagram", "facebook", "linkedin", "youtube", "tiktok"];
+const KIND: Record<PlatformId, string> = { linkedin: "Personal profile", youtube: "YouTube channel", instagram: "Professional account", facebook: "Facebook Page", tiktok: "TikTok account" };
+
+/** What each platform's OAuth request actually asks for (mirrors the scopes in src/providers/oauth.ts). */
+function accessFor(id: PlatformId, linkedinScopes: string): Platform["access"] {
+  switch (id) {
+    case "linkedin": {
+      const analytics = linkedinScopes.split(/\s+/).includes("r_member_postAnalytics");
+      return [{ kind: "details", label: "View profile details", requested: true }, { kind: "analytics", label: "Read analytics", requested: analytics, note: analytics ? undefined : "Requested once LinkedIn grants this app post-analytics access" },
+        { kind: "publish", label: "Publish approved posts", requested: true }];
+    }
+    case "youtube": return [{ kind: "details", label: "View channel details", requested: true }, { kind: "analytics", label: "Read analytics and comments", requested: true }, { kind: "publish", label: "Upload approved videos", requested: true }];
+    case "instagram": return [{ kind: "details", label: "View account details", requested: true }, { kind: "analytics", label: "Read insights and comments", requested: true }, { kind: "publish", label: "Publish approved posts", requested: true }];
+    case "facebook": return [{ kind: "details", label: "View Pages you manage", requested: true }, { kind: "analytics", label: "Read engagement and insights", requested: true }, { kind: "publish", label: "Publish approved posts", requested: true }];
+    case "tiktok": return [{ kind: "details", label: "View profile details", requested: true }, { kind: "analytics", label: "Read video statistics", requested: true }, { kind: "publish", label: "Publish approved videos", requested: true }];
+  }
+}
+
 export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const { ws } = await requireWs();
+  const { ws, workspaces } = await requireWs();
   const sp = await searchParams;
-  const conns = (await listConnections(ws.id)).filter((c) => c.status !== "DISCONNECTED" || sp.showAll).map(publicConnection);
+  const rows = await listConnections(ws.id);
+  const conns = rows.filter((c) => c.status !== "DISCONNECTED" || sp.showAll).map(publicConnection);
   const e = env();
-  const missing = [!e.LINKEDIN_CLIENT_ID && "LINKEDIN_CLIENT_ID", !e.LINKEDIN_CLIENT_SECRET && "LINKEDIN_CLIENT_SECRET", !e.LINKEDIN_REDIRECT_URI && "LINKEDIN_REDIRECT_URI", !e.LINKEDIN_API_VERSION && "LINKEDIN_API_VERSION"].filter(Boolean) as string[];
+  const platforms: Platform[] = ORDER.map((id) => {
+    const prov = oauthProvider(id);
+    const live = rows.filter((c) => c.provider === id && c.status !== "DISCONNECTED");
+    const c = live.find((x) => x.status === "PENDING_CONFIRMATION") ?? live.find((x) => x.status === "ACTIVE") ?? live[0];
+    return { id, label: id === "facebook" ? "Facebook" : prov.label, configured: id === "linkedin" ? linkedinConfigured() : prov.configured(), missing: prov.missingConfig(), accountKind: KIND[id], access: accessFor(id, e.LINKEDIN_SCOPES),
+      account: c ? { id: c.id, name: c.display_name ?? `${prov.label} account`, avatarUrl: c.avatar_url, kindLabel: KIND[id], status: c.status, handle: c.external_handle } : null };
+  });
+  const lastProvider = sp.p && (ORDER as string[]).includes(sp.p) ? (sp.p as PlatformId) : (platforms.find((p) => p.account?.status === "PENDING_CONFIRMATION")?.id ?? "linkedin");
   return (
     <>
-      <PageHeader title="Connected Accounts" subtitle={`Accounts bound to the “${ws.name}” workspace. Each workspace keeps its own connections.`} />
-      {sp.result === "pending_confirmation" && <p role="status" className="mb-4 rounded-[12px] border border-warn/40 bg-warn/10 p-3 text-sm">LinkedIn connected. Check the profile below and confirm it is the account you intend to publish to.</p>}
-      {sp.result === "reconnected" && <p role="status" className="mb-4 rounded-[12px] border border-ok/40 bg-ok/10 p-3 text-sm">Reconnected the same LinkedIn account. Token and permissions refreshed.</p>}
-      {sp.result === "mismatch" && <p role="alert" className="mb-4 rounded-[12px] border border-bad/40 bg-bad/10 p-3 text-sm">LinkedIn returned a <b>different account</b> than the one bound here. The original binding was kept and its campaigns were paused. Sign in to LinkedIn as the intended person and reconnect, or disconnect and add the new account separately.</p>}
-      {sp.error && <p role="alert" className="mb-4 rounded-[12px] border border-bad/40 bg-bad/10 p-3 text-sm">{ERRORS[sp.error] ?? `Connection failed (${sp.error}).`}</p>}
+      {sp.result === "pending_confirmation" && <p role="status" className="mx-auto mb-4 max-w-[560px] rounded-[12px] border border-warn/40 bg-warn/10 p-3 text-sm">Connected. Check the account below and confirm it is the one you intend to publish to.</p>}
+      {sp.result === "reconnected" && <p role="status" className="mx-auto mb-4 max-w-[560px] rounded-[12px] border border-ok/40 bg-ok/10 p-3 text-sm">Reconnected the same account. Token and permissions refreshed.</p>}
+      {sp.result === "mismatch" && <p role="alert" className="mx-auto mb-4 max-w-[560px] rounded-[12px] border border-bad/40 bg-bad/10 p-3 text-sm">The platform returned a <b>different account</b> than the one bound here. The original binding was kept and its campaigns were paused. Sign in as the intended account and reconnect, or disconnect and add the new account separately.</p>}
+      {sp.error && <p role="alert" className="mx-auto mb-4 max-w-[560px] rounded-[12px] border border-bad/40 bg-bad/10 p-3 text-sm">{ERRORS[sp.error] ?? `Connection failed (${sp.error}).`}</p>}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+      <ConnectFlow key={ws.id} workspaces={workspaces.map((w) => ({ id: w.id, name: w.name }))} current={ws.id} platforms={platforms} initial={lastProvider} />
+
+      <div className="mx-auto mt-10 max-w-[960px] space-y-4">
         <Card>
-          <CardTitle icon={<Link2 size={22} />} title="Your connected accounts" subtitle="Publishing is enabled only after you confirm the exact profile." />
+          <CardTitle icon={<Link2 size={22} />} title={`Connected to ${ws.name}`} subtitle="Publishing is enabled only after you confirm the exact account. Each brand keeps its own connections." />
           {conns.length ? (
             <ul className="space-y-3">
               {conns.map((c) => {
@@ -49,60 +78,35 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                 return (
                   <li key={c.id} className="rounded-[12px] border border-line bg-elevated/40 p-4">
                     <div className="flex flex-wrap items-start gap-3">
-                      {c.avatarUrl ? <img src={c.avatarUrl} alt="" width={48} height={48} className="size-12 rounded-full object-cover" /> : <div className="grid size-12 place-items-center rounded-full bg-[#0A66C2] text-lg font-bold">in</div>}
+                      {c.avatarUrl ? <img src={c.avatarUrl} alt="" width={48} height={48} className="size-12 rounded-full object-cover" /> : <div className="grid size-12 place-items-center rounded-full bg-white/10 text-lg font-bold">{(c.displayName ?? c.provider)[0]!.toUpperCase()}</div>}
                       <div className="min-w-0 flex-1">
-                        <p className="font-bold">{c.displayName ?? "LinkedIn member"} {c.isMock && <Badge tone="warn">MOCK, publishes nothing</Badge>}</p>
+                        <p className="font-bold">{c.displayName ?? "Account"} {c.isMock && <Badge tone="warn">MOCK, publishes nothing</Badge>}</p>
                         <p className="text-sm text-muted">{PLATFORM_LABEL[c.provider] ?? c.provider} · ref {c.accountRef}</p>
                       </div>
                       <Badge tone={st.tone}>{st.label}</Badge>
                     </div>
                     <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-                      <div><dt className="text-muted">Can publish</dt><dd className="font-semibold">{c.canPublish ? "Yes (w_member_social)" : "No: scope missing"}</dd></div>
+                      <div><dt className="text-muted">Can publish</dt><dd className="font-semibold">{c.canPublish ? "Yes" : "No: permission missing"}</dd></div>
                       <div><dt className="text-muted">Token expires</dt><dd className={`font-semibold ${days !== null && days < 7 ? "text-warn" : ""}`}>{c.tokenExpiresAt ? `${fmtDate(c.tokenExpiresAt, ws.timezone, false)} (${days}d)` : "—"}</dd></div>
                       <div><dt className="text-muted">Confirmed</dt><dd className="font-semibold">{c.confirmedAt ? fmtDate(c.confirmedAt, ws.timezone, false) : "Not yet"}</dd></div>
                       <div><dt className="text-muted">Last check</dt><dd className="font-semibold">{c.lastCheckedAt ? fmtDate(c.lastCheckedAt, ws.timezone) : "—"}</dd></div>
-                      <div className="col-span-2 sm:col-span-4"><dt className="text-muted">Granted scopes</dt><dd className="font-mono text-xs">{c.scopes.join(" ") || "—"}</dd></div>
+                      <div className="col-span-2 sm:col-span-4"><dt className="text-muted">Granted permissions</dt><dd className="break-all font-mono text-xs">{c.scopes.join(" ") || "—"}</dd></div>
                     </dl>
                     {c.statusReason && <p className="mt-2 text-sm text-warn">{c.statusReason}</p>}
                     {c.lastCheckDetail && <p className="mt-1 text-xs text-muted">Last health check: {c.lastCheckOk === false ? "✕" : c.lastCheckOk ? "✓" : "•"} {c.lastCheckDetail}</p>}
                     {c.pendingDisplayName && <p className="mt-2 text-sm text-bad">Last reconnect returned: {c.pendingDisplayName} (ref {c.pendingAccountRef}). Not bound.</p>}
-                    <ConnectionActions id={c.id} status={c.status} name={c.displayName ?? "this profile"} workspace={ws.name} isMock={c.isMock} provider={c.provider} />
+                    <ConnectionActions id={c.id} status={c.status} name={c.displayName ?? "this account"} workspace={ws.name} isMock={c.isMock} provider={c.provider} />
                   </li>
                 );
               })}
             </ul>
-          ) : <Empty title="No accounts connected">Connect the LinkedIn profile you want this workspace to publish to.</Empty>}
+          ) : <Empty title="No accounts connected yet">Choose a platform above and connect the account this brand should publish to.</Empty>}
+          {!sp.showAll && rows.some((c) => c.status === "DISCONNECTED") && <Link href="/connections?showAll=1" className="mt-3 inline-block text-sm text-ember underline">Show disconnected accounts</Link>}
         </Card>
-        <div className="space-y-4">
-          <Card className="ember-glow">
-            <CardTitle title="Connect LinkedIn" subtitle="Official OAuth. Torch Growth never asks for your LinkedIn password." />
-            <ConnectButtons linkedinReady={linkedinConfigured()} mockAllowed={mockProviderAllowed()} />
-            {missing.length > 0 && (
-              <div className="mt-3 rounded-[10px] border border-warn/40 bg-warn/10 p-3 text-sm">
-                <p className="font-semibold text-warn">LinkedIn app not configured on this server</p>
-                <p className="mt-1 text-muted">Missing: {missing.join(", ")}. Follow docs/linkedin-setup.md, set these as server environment variables, then restart.</p>
-              </div>
-            )}
-          </Card>
-          <Card>
-            <CardTitle title="Connect other platforms" subtitle="Official OAuth with your own developer apps. Each account must be confirmed before use." />
-            <PlatformConnect platforms={(["youtube", "instagram", "facebook", "tiktok", "google_ads"] as const).map((id) => { const p = oauthProvider(id); return { id, label: p.label, configured: p.configured(), missing: p.missingConfig(),
-              note: id === "youtube" ? "Uploads Shorts/videos and reads statistics, comments and audience analytics for your channel."
-                : id === "instagram" ? "Professional (Business or Creator) accounts only. Publishes images, Reels and carousels; reads insights and comments."
-                : id === "facebook" ? "Publishes text, image and video posts as a Facebook Page you manage; reads reactions, comments, shares and viewers."
-                : id === "tiktok" ? "Videos by direct post, TikTok inbox draft or manual export. Direct posts stay private until TikTok audits the app."
-                : "Read-only: spend, clicks and conversions for campaigns you link in the Boost Centre." }; })} />
-          </Card>
-          <Card>
-            <CardTitle icon={<ShieldCheck size={20} />} title="What is requested" />
-            <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
-              <li><b className="text-fg">openid profile</b>: your name, photo and stable LinkedIn ID, to bind the account.</li>
-              <li><b className="text-fg">w_member_social</b>: post on your behalf, only when you approve or authorize a campaign.</li>
-              <li>No email, messaging, connections or analytics access is requested.</li>
-              <li>Tokens are encrypted at rest and never shown in the browser.</li>
-            </ul>
-          </Card>
-        </div>
+        <Card>
+          <CardTitle title="Also available" subtitle="Official sign-in only. Torch never asks for your passwords; tokens are encrypted and never shown in the browser." />
+          <GoogleAdsAndMock configured={oauthProvider("google_ads").configured()} missing={oauthProvider("google_ads").missingConfig()} mockAllowed={mockProviderAllowed()} />
+        </Card>
       </div>
     </>
   );

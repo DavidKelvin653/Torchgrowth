@@ -3,25 +3,6 @@ import { useState } from "react";
 import { Button } from "@/components/ui";
 import { ErrorText, useAction, useApi } from "@/components/client";
 
-export function ConnectButtons({ linkedinReady, mockAllowed }: { linkedinReady: boolean; mockAllowed: boolean }) {
-  const api = useApi();
-  const { run, busy, error } = useAction();
-  return (
-    <div className="space-y-2">
-      <Button variant="primary" className="w-full" disabled={!linkedinReady || busy}
-        onClick={() => run(async () => { const r = await api<{ url: string }>("/api/connections/linkedin/start", { body: {} }); window.location.href = r.url; }, { refresh: false })}>
-        Connect LinkedIn profile
-      </Button>
-      {mockAllowed && (
-        <Button className="w-full" disabled={busy} onClick={() => run(() => api("/api/connections/mock", { method: "POST" }))}>
-          Add MOCK account (local demo, publishes nothing)
-        </Button>
-      )}
-      <ErrorText error={error} />
-    </div>
-  );
-}
-
 export function ConnectionActions({ id, status, name, workspace, isMock, provider = "linkedin" }: { id: string; status: string; name: string; workspace: string; isMock: boolean; provider?: string }) {
   const api = useApi();
   const { run, busy, error } = useAction();
@@ -68,21 +49,15 @@ function TestConnection({ id }: { id: string }) {
 }
 
 
-/** Connect buttons for the other supported platforms. Disabled with the reason when the server isn't configured. */
-export function PlatformConnect({ platforms }: { platforms: { id: string; label: string; configured: boolean; missing: string[]; note: string }[] }) {
+/** Secondary connections: Google Ads (read-only reporting) and the local-only MOCK account. */
+export function GoogleAdsAndMock({ configured, missing, mockAllowed }: { configured: boolean; missing: string[]; mockAllowed: boolean }) {
   const api = useApi();
   const { run, busy, error } = useAction();
   return (
-    <div className="space-y-3">
-      {platforms.map((p) => (
-        <div key={p.id} className="rounded-[10px] border border-line p-3">
-          <Button className="w-full" variant={p.configured ? "primary" : "secondary"} disabled={!p.configured || busy}
-            onClick={() => run(async () => { const r = await api<{ url: string }>(`/api/connections/${p.id}/start`, { body: {} }); window.location.href = r.url; }, { refresh: false })}>
-            Connect {p.label}
-          </Button>
-          <p className="mt-1.5 text-xs text-muted">{p.configured ? p.note : `Server not configured: missing ${p.missing.join(", ")}.`}</p>
-        </div>
-      ))}
+    <div className="space-y-2">
+      <Button className="w-full" disabled={!configured || busy} onClick={() => run(async () => { const r = await api<{ url: string }>("/api/connections/google_ads/start", { body: {} }); window.location.href = r.url; }, { refresh: false })}>Connect Google Ads (reporting only)</Button>
+      <p className="text-xs text-muted">{configured ? "Read-only: spend, clicks and conversions for campaigns you link in the Boost Centre. Never creates or changes ads." : `Not set up on this server: missing ${missing.join(", ")}.`}</p>
+      {mockAllowed && <Button className="w-full" disabled={busy} onClick={() => run(() => api("/api/connections/mock", { method: "POST" }))}>Add MOCK account (local demo, publishes nothing)</Button>}
       <ErrorText error={error} />
     </div>
   );
