@@ -27,6 +27,16 @@ A local-only install **cannot** publish while your laptop is off. For "devices o
 
 The app refuses to start in production with http URLs, the mock provider enabled, or a weak session secret.
 
+## Optional: Android app (APK) from the same server
+The installable web app above is the supported way to put Torch Growth on an Android phone. If you also want an app file (APK, or an AAB for Google Play), wrap the deployed site in a **Trusted Web Activity** (TWA). It shows the same site full-screen with no browser bar, so nothing is duplicated and every update on the server reaches the app immediately.
+
+1. On a computer with Node.js and a Java JDK 17: `npm i -g @bubblewrap/cli`, then `bubblewrap init --manifest https://torch.example.com/manifest.webmanifest` (it offers to download the Android SDK; package name e.g. `com.yourname.torchgrowth`; it creates a signing key: **keep the key and its password safe**).
+2. `bubblewrap build` produces `app-release-signed.apk` (install directly on your phone) and an `.aab` (Google Play).
+3. `keytool -list -v -keystore android.keystore` shows the key's **SHA-256 fingerprint**. Put the package name and fingerprint on the server: `ANDROID_TWA_PACKAGE=com.yourname.torchgrowth` and `ANDROID_TWA_CERT_SHA256=AB:CD:…` (several fingerprints comma-separated, e.g. your key plus Google Play's app-signing key), then restart. The server publishes them at `/.well-known/assetlinks.json`, which is how Android verifies the app owns the site (without it the app shows a browser address bar).
+4. Copy the APK to the phone and open it (Android asks you to allow installs from that source), or upload the AAB in the Play Console (Google charges a one-time developer registration fee; that is your decision).
+
+Not done in the build environment: no APK was built here, because a TWA must point at your real HTTPS domain, which does not exist until you deploy.
+
 ## Upgrades
 `git pull && docker compose up -d --build`. Migrations run automatically (transactional, advisory-locked). The worker drains in-flight jobs on SIGTERM (60 s grace). A send interrupted by a hard kill becomes `NEEDS_RECONCILIATION`; it is never resent blindly.
 

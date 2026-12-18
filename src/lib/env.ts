@@ -32,6 +32,9 @@ const schema = z.object({
   FACEBOOK_APP_ID: z.string().default(""),
   FACEBOOK_APP_SECRET: z.string().default(""),
   FACEBOOK_REDIRECT_URI: z.string().default(""),
+  // Android app (Trusted Web Activity) verification: package name and signing-certificate SHA-256 fingerprints (comma-separated).
+  ANDROID_TWA_PACKAGE: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/, "ANDROID_TWA_PACKAGE must look like com.example.app").optional().or(z.literal("")),
+  ANDROID_TWA_CERT_SHA256: z.string().regex(/^([0-9A-F]{2}(:[0-9A-F]{2}){31})(,[0-9A-F]{2}(:[0-9A-F]{2}){31})*$/, "ANDROID_TWA_CERT_SHA256 must be colon-separated upper-case SHA-256 fingerprints").optional().or(z.literal("")),
   FACEBOOK_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/, "FACEBOOK_GRAPH_VERSION must look like v27.0").optional().or(z.literal("")),
   TIKTOK_CLIENT_KEY: z.string().default(""),
   TIKTOK_CLIENT_SECRET: z.string().default(""),
