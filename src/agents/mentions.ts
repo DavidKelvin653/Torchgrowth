@@ -39,6 +39,11 @@ async function candidates(ctx: Ctx, query: string): Promise<MentionItem[]> {
     `SELECT id, name, handle, description, status, (approved_manifest_hash = manifest_hash) ok FROM external_agents WHERE workspace_id=$1 AND status <> 'rejected' AND (name ILIKE $2 OR handle ILIKE $2) ORDER BY name LIMIT 10`, [ctx.workspaceId, L]);
   out.push(...ext.map((x) => { const on = x.status === "active" && x.ok; return { type: "agent" as const, id: `ext:${x.id}`, label: x.name, sub: `External agent · ${x.description || x.handle}`, available: on,
     reason: on ? null : x.status === "pending_approval" ? "Waiting for your approval in Agent Connect" : x.status === "needs_review" ? "Changed since approval: review it in Agent Connect" : `External agent ${x.status.replace("_", " ")}` }; }));
+  const custom = await q<{ id: string; name: string; handle: string; status: string; role: string; mentions: boolean }>(
+    `SELECT a.id, a.name, a.handle, a.status, v.config->>'role' AS role, COALESCE((v.config->'collaboration'->>'mentions')::boolean, true) mentions FROM custom_agents a JOIN custom_agent_versions v ON v.agent_id=a.id AND v.version=a.current_version
+     WHERE a.workspace_id=$1 AND a.status <> 'archived' AND (a.name ILIKE $2 OR a.handle ILIKE $2) ORDER BY a.name LIMIT 10`, [ctx.workspaceId, L]);
+  out.push(...custom.map((x) => { const on = x.status === "active" && x.mentions; return { type: "agent" as const, id: `custom:${x.id}`, label: x.name, sub: `Custom agent @${x.handle} · ${x.role}`, available: on,
+    reason: on ? null : x.status === "draft" ? "Draft: activate it in Agent Builder" : "Mentions are off for this agent (Agent Builder)" }; }));
   const models = await catalogue(ctx.workspaceId).catch(() => []);
   out.push(...models.filter((c) => m(c.label) || m(c.model)).map((c) => ({ type: "model" as const, id: c.ref, label: c.model, sub: `${c.provider.label} · ${c.tier}${c.builtin ? " · built-in" : ""}${c.vision ? " · images" : ""}`, available: c.available, reason: c.available ? null : "Failed its last availability check" })));
   const bots = await q<{ bot: string; enabled: boolean; last_status: string | null }>(`SELECT bot, enabled, last_status FROM bots WHERE workspace_id=$1`, [ctx.workspaceId]);
@@ -71,7 +76,7 @@ export async function searchMentions(ctx: Ctx, query: string, limit = 24) {
   return items.sort((a, b) => rank(a) - rank(b)).slice(0, limit);
 }
 
-export type ResolvedMentions = { items: MentionItem[]; agents: AgentKey[]; externals: string[]; modelRef: string | null; references: string };
+export type ResolvedMentions = { items: MentionItem[]; agents: AgentKey[]; externals: string[]; customs: string[]; modelRef: string | null; references: string };
 
 /** Server-side resolution when a message is sent. Throws MENTION_UNAVAILABLE listing every refused mention. */
 export async function resolveMentions(ctx: Ctx, refs: MentionRef[]): Promise<ResolvedMentions> {
@@ -87,6 +92,10 @@ export async function resolveMentions(ctx: Ctx, refs: MentionRef[]): Promise<Res
       const x = await q1<{ name: string; status: string; ok: boolean }>(`SELECT name, status, (approved_manifest_hash = manifest_hash) ok FROM external_agents WHERE workspace_id=$1 AND id=$2`, [ctx.workspaceId, r.id.slice(4)]);
       if (x) it = { ...r, label: x.name, sub: "External agent", available: x.status === "active" && x.ok, reason: x.status === "active" && x.ok ? null : "External agent not active" };
     }
+    if (!it && r.type === "agent" && /^custom:[0-9a-f-]{36}$/.test(r.id)) {
+      const x = await q1<{ name: string; status: string }>(`SELECT name, status FROM custom_agents WHERE workspace_id=$1 AND id=$2`, [ctx.workspaceId, r.id.slice(7)]);
+      if (x) it = { ...r, label: x.name, sub: "Custom agent", available: x.status === "active", reason: x.status === "active" ? null : "Custom agent not active" };
+    }
     if (!it && ["campaign", "mission", "launch", "commercial", "product", "media", "platform", "brand"].includes(r.type)) it = (await direct(ctx, r)) ?? undefined;
     if (!it) { problems.push(`@${r.type} not found in this brand`); continue; }
     if (!it.available) { problems.push(`@${it.label}: ${it.reason ?? "unavailable"}`); continue; }
@@ -95,10 +104,11 @@ export async function resolveMentions(ctx: Ctx, refs: MentionRef[]): Promise<Res
   if (problems.length) throw new AppError("MENTION_UNAVAILABLE", `Not available: ${problems.join("; ")}`, 422);
   const models = items.filter((i) => i.type === "model");
   if (models.length > 1) throw new AppError("ONE_MODEL", "Mention at most one model per message", 422);
-  const agents = [...new Set(items.filter((i) => i.type === "agent" && !i.id.startsWith("ext:")).map((i) => i.id as AgentKey))];
+  const agents = [...new Set(items.filter((i) => i.type === "agent" && !i.id.startsWith("ext:") && !i.id.startsWith("custom:")).map((i) => i.id as AgentKey))];
   const externals = [...new Set(items.filter((i) => i.type === "agent" && i.id.startsWith("ext:")).map((i) => i.id.slice(4)))];
+  const customs = [...new Set(items.filter((i) => i.type === "agent" && i.id.startsWith("custom:")).map((i) => i.id.slice(7)))];
   const lines = items.filter((i) => !["agent", "model"].includes(i.type)).map((i) => `- ${i.type} "${i.label}" (id ${i.id}): ${i.sub}`);
-  return { items, agents, externals, modelRef: models[0]?.id ?? null,
+  return { items, agents, externals, customs, modelRef: models[0]?.id ?? null,
     references: lines.length ? `Referenced by the owner with @mentions (exact items in this brand; use these ids with your tools, do not guess others):\n${lines.join("\n")}` : "" };
 }
 

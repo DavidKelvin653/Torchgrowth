@@ -48,10 +48,25 @@ export const POST = authed<{ id: string }>(async ({ req, user, params }) => {
     }
   }
 
+  if (turn.custom) {
+    // Owner-built agent (Agent Builder) answers directly: shared engine, Guardian-checked tools, budgets apply.
+    try {
+      const { runCustom } = await import("@/agents/custom");
+      const { completeTurn: done } = await import("@/agents/conversations");
+      const r = await runCustom(ctx, turn.custom.id, { messages: turn.messages, context: turn.context, trigger: "arena", modelRef: turn.modelRef });
+      await done(turn.assistantMessageId, r, r.toolEvents);
+      await q(`UPDATE messages SET provider_label=$2 WHERE id=$1`, [turn.assistantMessageId, `${turn.custom.name} (custom) · ${r.providerLabel}`]);
+      return new Response(r.text, { headers: { "content-type": "text/plain; charset=utf-8", "x-agent": `custom:${turn.custom.handle}`, "x-message-id": turn.assistantMessageId, "x-route-reason": encodeURIComponent(turn.route.reason), "cache-control": "no-store" } });
+    } catch (e) {
+      await failTurn(turn.assistantMessageId, e instanceof AppError ? e.message : "The custom agent could not answer");
+      throw e;
+    }
+  }
+
   let messages = turn.messages;
   try {
     if (turn.mode === "team" || turn.mode === "debate") {
-      const contributions = turn.mode === "team" ? await runTeam(ctx, turn.team, turn.messages, turn.context, turn.assistantMessageId, turn.externals) : await runDebate(ctx, turn.team, turn.messages, turn.context, turn.assistantMessageId, turn.externals);
+      const contributions = turn.mode === "team" ? await runTeam(ctx, turn.team, turn.messages, turn.context, turn.assistantMessageId, turn.externals, turn.customs) : await runDebate(ctx, turn.team, turn.messages, turn.context, turn.assistantMessageId, turn.externals, turn.customs);
       if (contributions.every((c) => c.kind === "error")) throw new AppError("TEAM_FAILED", `No specialist could answer: ${contributions.map((c) => `${c.label ?? AGENTS[c.agent as keyof typeof AGENTS]?.name ?? c.agent}: ${c.content}`).join("; ")}`, 502);
       messages = synthesisMessages(turn.messages, contributions, turn.mode);
     }

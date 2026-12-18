@@ -1,0 +1,34 @@
+import { z } from "zod";
+import { authed, limit, wsOf } from "@/lib/api";
+import { AppError } from "@/lib/errors";
+import { AgentConfig, addKnowledge, createCustom, draftFromDescription, duplicate, exportCustom, importCustom, overlapReport, removeKnowledge, rollback, runCustom, setStatus, updateCustom } from "@/agents/custom";
+
+export const maxDuration = 120;
+const id = z.string().uuid();
+
+/** Agent Builder operations. Every change is audited; model calls go through the shared engine and its budgets. */
+export const POST = authed(async ({ req, user }) => {
+  const ws = await wsOf(req, user);
+  await limit(user, "builder op", 240, 3600);
+  const { op, ...b } = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const ctx = { workspaceId: ws.id, tz: ws.timezone, userId: user.id };
+  switch (op) {
+    case "draft": await limit(user, "builder draft", 30, 3600); return draftFromDescription(ctx, String(b.description ?? ""));
+    case "overlap": return { overlap: overlapReport(AgentConfig.parse(b.config)) };
+    case "create": return createCustom(ws.id, user.id, b.agent);
+    case "update": return updateCustom(ws.id, user.id, id.parse(b.id), b.patch);
+    case "status": return setStatus(ws.id, user.id, id.parse(b.id), z.enum(["draft", "active", "archived"]).parse(b.status));
+    case "rollback": return rollback(ws.id, user.id, id.parse(b.id), z.number().int().min(1).parse(b.version));
+    case "duplicate": return duplicate(ws.id, user.id, id.parse(b.id), z.string().parse(b.handle), typeof b.name === "string" ? b.name : undefined);
+    case "export": return exportCustom(ws.id, id.parse(b.id));
+    case "import": return importCustom(ws.id, user.id, b.doc, typeof b.handle === "string" && b.handle ? b.handle : undefined);
+    case "knowledge.add": return { id: await addKnowledge(ws.id, user.id, id.parse(b.id), { title: b.title, content: b.content }) };
+    case "knowledge.remove": await removeKnowledge(ws.id, user.id, id.parse(b.id), id.parse(b.docId)); return { ok: true };
+    case "test": {
+      await limit(user, "builder test", 60, 3600);
+      const r = await runCustom(ctx, id.parse(b.id), { messages: [{ role: "user", content: z.string().trim().min(1).max(4000).parse(b.message) }], trigger: "playground", version: typeof b.version === "number" ? b.version : undefined });
+      return { text: r.text, version: r.version, model: r.model, provider: r.providerLabel, usage: r.usage, tools: r.toolEvents.map((e) => ({ tool: e.tool, status: e.outcome.status })), withheldTools: r.withheldTools, knowledge: r.knowledge };
+    }
+    default: throw new AppError("UNKNOWN_OP", "Unknown operation", 400);
+  }
+});

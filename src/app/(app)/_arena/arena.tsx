@@ -34,7 +34,7 @@ export type ArenaData = {
 
 type MentionItem = { type: string; id: string; label: string; sub: string; available: boolean; reason: string | null };
 const TYPE_COLOR: Record<string, string> = { external: "#2dd4bf", model: "#3D8FD6", bot: "#FBBF24", brand: "#F26419", platform: "#34D399", campaign: "#E879F9", mission: "#A78BFA", launch: "#FF8A3D", tool: "#F472B6", commercial: "#F472B6", product: "#60A5FA", media: "#94A3B8" };
-function mentionColor(m: { type: string; id: string }) { if (m.id.startsWith("ext:")) return "#2dd4bf"; return m.type === "agent" ? (AGENT_STYLE[m.id as AgentKey]?.color ?? "#FF6A27") : TYPE_COLOR[m.type] ?? "#a6afbb"; }
+function mentionColor(m: { type: string; id: string }) { if (m.id.startsWith("ext:")) return "#2dd4bf"; if (m.id.startsWith("custom:")) return "#a78bfa"; return m.type === "agent" ? (AGENT_STYLE[m.id as AgentKey]?.color ?? "#FF6A27") : TYPE_COLOR[m.type] ?? "#a6afbb"; }
 
 export const AGENT_STYLE: Record<AgentKey, { icon: typeof Crown; color: string; short: string; starter: string }> = {
   commander: { icon: Crown, color: "#FF6A27", short: "Commander", starter: "Plan how I should grow my audience over the next 30 days with what's connected today." },
@@ -55,6 +55,7 @@ export const AGENT_STYLE: Record<AgentKey, { icon: typeof Crown; color: string; 
 };
 
 function AgentAvatar({ agent, size = 32, pulse = false }: { agent: string | null; size?: number; pulse?: boolean }) {
+  if (agent?.startsWith("custom:")) return <span className={cn("grid shrink-0 place-items-center rounded-full", pulse && "animate-pulse")} style={{ width: size, height: size, background: "#a78bfa22", color: "#a78bfa", boxShadow: "inset 0 0 0 1px #a78bfa55" }} aria-hidden><Sparkles size={Math.round(size * 0.5)} /></span>;
   if (agent?.startsWith("ext:")) return <span className={cn("grid shrink-0 place-items-center rounded-full", pulse && "animate-pulse")} style={{ width: size, height: size, background: "#2dd4bf22", color: "#2dd4bf", boxShadow: "inset 0 0 0 1px #2dd4bf55" }} aria-hidden><Bot size={Math.round(size * 0.5)} /></span>;
   const s = AGENT_STYLE[(agent ?? "commander") as AgentKey] ?? AGENT_STYLE.commander;
   const Icon = s.icon;
@@ -430,7 +431,7 @@ function MessageView({ m, approvals, labels }: { m: Msg; approvals: ArenaData["a
     <div className="flex gap-3">
       <AgentAvatar agent={m.agent} />
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">{m.agent?.startsWith("ext:") ? <><b className="text-[#2dd4bf]">{m.providerLabel ?? m.agent.slice(4)}</b><Badge tone="info">Agent Connect</Badge></> : <b style={{ color: style.color }}>Torch {style.short}</b>}{m.routeReason && <span className="text-xs text-muted">{m.routeReason}</span>}</p>
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">{m.agent?.startsWith("ext:") ? <><b className="text-[#2dd4bf]">{m.providerLabel ?? m.agent.slice(4)}</b><Badge tone="info">Agent Connect</Badge></> : m.agent?.startsWith("custom:") ? <><b className="text-[#a78bfa]">{(m.providerLabel ?? "").split(" (custom)")[0] || `@${m.agent.slice(7)}`}</b><Badge tone="info">Custom agent</Badge></> : <b style={{ color: style.color }}>Torch {style.short}</b>}{m.routeReason && <span className="text-xs text-muted">{m.routeReason}</span>}</p>
         {m.toolEvents.length > 0 && (
           <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Tools used">{m.toolEvents.filter((e) => e.status !== "needs_approval").map((e, i) => (
             <li key={i} className={cn("flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]", e.status === "ok" ? "border-ok/30 text-ok" : "border-bad/40 text-bad")} title={e.summary ?? e.error}>

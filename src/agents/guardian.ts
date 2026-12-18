@@ -39,8 +39,20 @@ async function log(ctx: ToolCtx, tool: string, input: unknown, status: string, r
     [ctx.workspaceId, ctx.agent, tool, JSON.stringify(input ?? null), status, result === undefined ? null : JSON.stringify(result), error, approvalId, ctx.conversationId ?? null, ctx.missionId ?? null, ms]);
 }
 
+/** Native agents from the registry; custom agents (`custom:<id>`) from their current version, in this brand only. */
+export async function resolveAgent(workspaceId: string, key: string): Promise<{ name: string; tools: string[] } | null> {
+  const native = AGENTS[key as AgentKey];
+  if (native) return { name: native.name, tools: native.tools };
+  const m = /^custom:([0-9a-f-]{36})$/.exec(key);
+  if (!m) return null;
+  const a = await q1<{ name: string; status: string; config: { tools?: string[] } }>(`SELECT a.name, a.status, v.config FROM custom_agents a JOIN custom_agent_versions v ON v.agent_id=a.id AND v.version=a.current_version WHERE a.workspace_id=$1 AND a.id=$2`, [workspaceId, m[1]]);
+  if (!a || a.status === "archived") return null;
+  const { allowedCustomTools } = await import("./custom-catalogue");
+  return { name: a.name, tools: (a.config.tools ?? []).filter((t) => allowedCustomTools().includes(t)) };
+}
+
 async function preconditions(ctx: ToolCtx, toolId: string): Promise<string | null> {
-  const agent = AGENTS[ctx.agent as AgentKey];
+  const agent = await resolveAgent(ctx.workspaceId, ctx.agent);
   if (!agent) return `Unknown agent "${ctx.agent}"`;
   const setting = await q1<{ enabled: boolean }>(`SELECT enabled FROM agent_settings WHERE workspace_id=$1 AND agent=$2`, [ctx.workspaceId, ctx.agent]);
   if (setting && !setting.enabled) return `${agent.name} is switched off for this workspace`;
@@ -91,7 +103,7 @@ export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknow
     const id = existing?.id ?? (await q1<{ id: string }>(
       `INSERT INTO agent_approvals(workspace_id, agent, tool, input, input_hash, reason, conversation_id, mission_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
        ON CONFLICT (workspace_id, input_hash) WHERE status IN ('pending','approved') DO UPDATE SET reason=EXCLUDED.reason RETURNING id`,
-      [ctx.workspaceId, ctx.agent, toolId, JSON.stringify(parsed.data), hash, `${AGENTS[ctx.agent as AgentKey].name} wants to: ${tool.title}`, ctx.conversationId ?? null, ctx.missionId ?? null]))!.id;
+      [ctx.workspaceId, ctx.agent, toolId, JSON.stringify(parsed.data), hash, `${(await resolveAgent(ctx.workspaceId, ctx.agent))?.name ?? ctx.agent} wants to: ${tool.title}`, ctx.conversationId ?? null, ctx.missionId ?? null]))!.id;
     await log(ctx, toolId, parsed.data, "needs_approval", undefined, null, Date.now() - started, id);
     return { status: "needs_approval", approvalId: id, message: `Approval requested from the owner (${tool.title}). It has not been done.` };
   }

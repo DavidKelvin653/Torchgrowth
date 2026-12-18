@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, GitBranch, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, Plug, Users, Mail, ShoppingBag, Search, ListChecks, ChevronRight, X } from "lucide-react";
+import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, GitBranch, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, Plug, Users, Mail, ShoppingBag, Search, ListChecks, ChevronRight, Sparkles, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -52,6 +52,7 @@ export const SECTIONS: { title: string; items: Item[]; primary?: boolean }[] = [
     { href: "/bots", label: "Tracking Bots", short: "Bots", icon: Bot },
     { href: "/budget", label: "Boost Centre", short: "Boost", icon: Calculator },
     { href: "/ai", label: "AI Engine", short: "AI", icon: Cpu },
+    { href: "/builder", label: "Agent Builder", short: "Builder", icon: Sparkles },
     { href: "/agents", label: "Agent Connect", short: "Agents", icon: Plug },
     { href: "/settings", label: "Settings", icon: Settings },
   ] },

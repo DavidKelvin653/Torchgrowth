@@ -469,6 +469,27 @@ test("T27: @mention autocomplete with keyboard selection, chips and availability
   await expect(page.getByLabel("Mentions")).toBeHidden();
 });
 
+test("T28: Agent Builder: describe, review, save, activate, then @mention it in the Arena", async ({ page }) => {
+  await login(page);
+  await page.goto("/builder");
+  await page.getByLabel("What should this agent do?").fill("Answer wholesale enquiries about our products and look up customers, friendly and brief");
+  await page.getByRole("button", { name: "Draft agent" }).click();
+  await expect(page.getByText(/Drafted (by your AI Engine|from a template)/)).toBeVisible();
+  await page.getByLabel("Name").fill("Wholesale Desk");
+  await page.getByLabel("Handle (@mention)").fill("wholesale-desk");
+  await page.getByRole("button", { name: "Save as draft" }).click();
+  await expect(page).toHaveURL(/\/builder\?a=/);
+  await expect(page.getByText("@wholesale-desk · version 1")).toBeVisible();
+  await page.getByRole("button", { name: "Activate" }).click();
+  await expect(page.getByRole("button", { name: "Move to draft" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Version history" })).toBeVisible();
+  await page.goto("/");
+  const box = page.getByLabel("Message the Torch agents");
+  await box.click();
+  await box.pressSequentially("@Wholes");
+  await expect(page.getByRole("listbox", { name: "Mention suggestions" }).getByRole("option").first()).toContainText("Wholesale Desk");
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
@@ -476,7 +497,7 @@ test("T26: worker offline is shown", async ({ page }) => {
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/agents", "/roadmap", "/search", "/settings"];
+const PAGES = ["/", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

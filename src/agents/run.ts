@@ -24,10 +24,15 @@ export function toolOutputForModel(o: ExecOutcome) {
 
 /** AI SDK tools for an agent; every execution goes through the Guardian. */
 export function agentToolSet(ctx: AgentRunCtx, agent: AgentKey, events: ToolEvent[]): ToolSet {
+  return toolSetFor(ctx, agent, AGENTS[agent].tools, events);
+}
+
+/** AI SDK tools for any agent id (native or `custom:<id>`) and tool list; execution still goes through the Guardian. */
+export function toolSetFor(ctx: AgentRunCtx, agent: string, toolIds: string[], events: ToolEvent[]): ToolSet {
   const run = { calls: 0 };
   const tctx: ToolCtx = { ...ctx, agent, consults: { n: 0 } };
   const set: ToolSet = {};
-  for (const id of AGENTS[agent].tools) {
+  for (const id of toolIds) {
     const def = TOOLS[id];
     if (!def) continue;
     set[id] = tool({
