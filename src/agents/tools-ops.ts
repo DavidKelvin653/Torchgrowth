@@ -410,3 +410,4 @@ def({
   }),
 });
 import "./tools-crm";
+import "./tools-messaging";

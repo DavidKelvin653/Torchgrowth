@@ -2,12 +2,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Archive, Bot, Contact, Handshake, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
+import { Activity, Archive, Bot, Contact, Handshake, Mail, LifeBuoy, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
 import { ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
 import { Badge, Button, cn } from "@/components/ui";
 import { Markdown } from "./markdown";
 
-type AgentKey = "commander" | "scout" | "creative" | "boost" | "tracker" | "publisher" | "guardian" | "crm" | "sales";
+type AgentKey = "commander" | "scout" | "creative" | "boost" | "tracker" | "publisher" | "guardian" | "crm" | "sales" | "mail" | "whatsapp" | "support";
 type Mode = "chat" | "team" | "debate" | "mission";
 const MODES: { id: Mode; label: string; icon: typeof Flag; help: string; placeholder: string }[] = [
   { id: "chat", label: "Direct", icon: MessageCircle, help: "One agent (auto-selected or chosen)", placeholder: "Ask Torch… e.g. “How did my YouTube Shorts do this month?”" },
@@ -45,6 +45,9 @@ export const AGENT_STYLE: Record<AgentKey, { icon: typeof Crown; color: string; 
   publisher: { icon: Send, color: "#A78BFA", short: "Publisher", starter: "Is everything ready for publishing? Check accounts and the worker." },
   crm: { icon: Contact, color: "#60A5FA", short: "CRM", starter: "Who are my highest-scoring leads, and what do I know about them?" },
   sales: { icon: Handshake, color: "#F59E0B", short: "Sales", starter: "Review my sales pipeline: what should I do next on each open deal?" },
+  mail: { icon: Mail, color: "#38BDF8", short: "Mail", starter: "Draft a welcome email for new subscribers and tell me who would receive it." },
+  whatsapp: { icon: MessageCircle, color: "#25D366", short: "WhatsApp", starter: "What WhatsApp templates do I have, and who has opted in?" },
+  support: { icon: LifeBuoy, color: "#F472B6", short: "Support", starter: "Summarise my open customer conversations and tickets." },
   guardian: { icon: ShieldCheck, color: "#94A3B8", short: "Guardian", starter: "Run a safety check: tokens, quotas, emergency stop and worker health." },
 };
 

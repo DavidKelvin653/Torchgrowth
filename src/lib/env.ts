@@ -32,6 +32,10 @@ const schema = z.object({
   FACEBOOK_APP_ID: z.string().default(""),
   FACEBOOK_APP_SECRET: z.string().default(""),
   FACEBOOK_REDIRECT_URI: z.string().default(""),
+  // Messaging (email/WhatsApp): live sending stays off unless this is explicitly enabled AND the owner authorizes each channel.
+  MESSAGING_LIVE_ENABLED: z.string().optional().transform((v) => v === "1" || v === "true"),
+  // Tests only: send live-provider requests to a fake server instead of api.resend.com / api.postmarkapp.com / graph.facebook.com.
+  MESSAGING_API_BASE_OVERRIDE: z.string().url().optional().or(z.literal("")),
   // Agent Connect: allow http://localhost external agents (local development/tests only; refused in production).
   AGENT_CONNECT_ALLOW_LOCAL: z.string().optional().transform((v) => v === "1" || v === "true"),
   // Android app (Trusted Web Activity) verification: package name and signing-certificate SHA-256 fingerprints (comma-separated).

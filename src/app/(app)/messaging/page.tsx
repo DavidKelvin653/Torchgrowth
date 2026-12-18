@@ -1,0 +1,114 @@
+import Link from "next/link";
+import { FlaskConical, Inbox, Mail, MessageCircle, Repeat, Send, Ticket } from "lucide-react";
+import { requireWs } from "@/lib/page";
+import { q } from "@/lib/db";
+import { env } from "@/lib/env";
+import { campaignReport, dnsRecords, getChannel } from "@/messaging/core";
+import { listThreads, listTickets, threadMessages } from "@/messaging/inbox";
+import { listSegments } from "@/domain/customers";
+import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
+import { CampaignControls, ChannelActions, ChannelSetup, NewCampaign, NewSequence, NewTicket, ReplyBox, ReviewTemplate, SequenceToggle, SimulateInbound, TemplateForm, ThreadActions, TicketActions } from "./forms";
+
+export const metadata = { title: "Mail & WhatsApp" };
+const TABS = [["channels", "Channels", Send], ["templates", "Templates", Mail], ["campaigns", "Campaigns", MessageCircle], ["sequences", "Sequences", Repeat], ["inbox", "Inbox", Inbox], ["tickets", "Tickets", Ticket], ["simulator", "Simulator", FlaskConical]] as const;
+const ST: Record<string, "ok" | "warn" | "bad" | "info" | "muted"> = { approved: "ok", draft: "muted", pending: "warn", rejected: "bad", scheduled: "info", sending: "info", sent: "ok", paused: "warn", cancelled: "muted", active: "ok", ready: "ok", setup: "warn", open: "warn", resolved: "ok", closed: "muted" };
+
+export default async function Messaging({ searchParams }: { searchParams: Promise<{ tab?: string; c?: string; t?: string }> }) {
+  const { ws } = await requireWs();
+  const sp = await searchParams;
+  const tab = TABS.some(([k]) => k === sp.tab) ? sp.tab! : "channels";
+  const [email, wa] = await Promise.all([getChannel(ws.id, "email"), getChannel(ws.id, "whatsapp")]);
+  const templates = await q<{ id: string; channel: string; name: string; category: string; language: string; subject: string | null; body: string; status: string; review_note: string | null; review_simulated: boolean }>(`SELECT id, channel, name, category, language, subject, body, status, review_note, review_simulated FROM message_templates WHERE workspace_id=$1 ORDER BY channel, updated_at DESC`, [ws.id]);
+  const live = env().MESSAGING_LIVE_ENABLED;
+  const simBanner = <div role="note" className="mb-4 rounded-[14px] border border-info/40 bg-info/10 p-3 text-sm"><b>Simulation mode.</b> Messages are built, consent-checked, scheduled and tracked exactly as for real, but nothing leaves this server. Delivery outcomes come from the simulator (test addresses containing “bounce” or “complaint”, WhatsApp numbers ending 0000 fail); clicks and unsubscribes count only when someone really uses the links in the Simulator tab. Live sending is {live ? "enabled on this server but needs your per-channel authorization" : "disabled on this server"}.</div>;
+  return (
+    <>
+      <PageHeader title="Mail & WhatsApp" subtitle="Consent-based email and WhatsApp for Torch Mail, Torch WhatsApp and Torch Support: templates, campaigns, sequences, a shared inbox and tickets. Every send needs your approval." />
+      <nav className="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Messaging sections">{TABS.map(([k, l, I]) => <Link key={k} href={`/messaging?tab=${k}`} aria-current={tab === k ? "page" : undefined} className={`chip shrink-0 !min-h-10 ${tab === k ? "chip-on" : ""}`}><I size={15} aria-hidden />{l}</Link>)}</nav>
+      {simBanner}
+      {tab === "channels" && <div className="grid gap-4 xl:grid-cols-2">{([["email", email], ["whatsapp", wa]] as const).map(([k, ch]) => (
+        <Card key={k}>
+          <CardTitle icon={k === "email" ? <Mail size={20} /> : <MessageCircle size={20} />} title={k === "email" ? "Email" : "WhatsApp"} action={ch ? <Badge tone={ST[ch.status]}>{ch.provider === "simulated" ? "simulation" : ch.provider} · {ch.status}</Badge> : <Badge>not set up</Badge>} />
+          <ChannelSetup channel={k} current={ch ? { provider: ch.provider, displayName: ch.display_name, fromEmail: ch.from_email, replyTo: ch.reply_to, postalAddress: ch.postal_address, phoneDisplay: ch.phone_display, phoneNumberId: ch.phone_number_id, wabaId: ch.waba_id, dailyLimit: ch.daily_limit, weeklyMarketingCap: ch.weekly_marketing_cap } : null} />
+          {ch && k === "email" && <div className="mt-3 text-sm"><p className="font-semibold">Domain authentication {ch.domain_verified_at ? <Badge tone="ok">{ch.provider === "simulated" ? "verified (simulated)" : "verified"}</Badge> : <Badge tone="warn">not verified</Badge>}</p>
+            <ul className="mt-1 space-y-1 text-xs">{dnsRecords(ch).map((r) => <li key={r.host}><code>{r.type} {r.host}</code> → <code>{r.value}</code> <span className="text-muted">({r.purpose})</span></li>)}</ul></div>}
+          {ch && k === "whatsapp" && <p className="mt-3 text-xs text-muted">Webhook URL for Meta: <code>{env().APP_BASE_URL.replace(/\/$/, "")}/api/webhooks/whatsapp/{ch.id}</code> · verify token <code>{ch.webhook_verify_token}</code></p>}
+          {ch && k === "email" && ch.provider !== "simulated" && <p className="mt-3 text-xs text-muted">Event webhook URL: <code>{env().APP_BASE_URL.replace(/\/$/, "")}/api/webhooks/email/{ch.id}</code></p>}
+          {ch && <ChannelActions channel={k} status={ch.status} simulated={ch.provider === "simulated"} verified={Boolean(ch.domain_verified_at) || k === "whatsapp"} liveEnabled={live} liveAuthorized={Boolean(ch.live_authorized_at)} />}
+        </Card>))}</div>}
+      {tab === "templates" && <div className="grid gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
+        <Card><CardTitle title="New template" subtitle="Variables: {{first_name}}, {{name}}, {{company}}, {{brand}}; fallback {{first_name|there}}." /><TemplateForm /></Card>
+        <Card>{templates.length ? <ul className="space-y-3">{templates.map((t) => <li key={t.id} className="rounded-[12px] border border-line p-3 text-sm">
+          <p className="flex flex-wrap items-center gap-2"><b>{t.name}</b><Badge>{t.channel}</Badge><Badge>{t.category}</Badge><Badge>{t.language}</Badge><Badge tone={ST[t.status]}>{t.status}{t.status === "approved" && t.channel === "whatsapp" && t.review_simulated ? " (simulated review)" : ""}</Badge></p>
+          {t.subject && <p className="mt-1"><span className="text-muted">Subject:</span> {t.subject}</p>}<p className="mt-1 whitespace-pre-wrap text-muted">{t.body.slice(0, 400)}</p>{t.review_note && <p className="mt-1 text-xs">{t.review_note}</p>}
+          {t.status === "draft" && <ReviewTemplate id={t.id} channel={t.channel} />}</li>)}</ul> : <Empty title="No templates yet">Create one, or ask Torch Mail or Torch WhatsApp in the Arena to draft it.</Empty>}</Card>
+      </div>}
+      {tab === "campaigns" && <CampaignsTab wsId={ws.id} tz={ws.timezone} templates={templates.filter((t) => t.status === "approved").map((t) => ({ id: t.id, channel: t.channel, name: t.name }))} segments={(await listSegments(ws.id)).map((s) => ({ id: s.id, name: s.name }))} />}
+      {tab === "sequences" && <SequencesTab wsId={ws.id} templates={templates.map((t) => ({ id: t.id, channel: t.channel, name: `${t.name} (${t.status})` }))} />}
+      {tab === "inbox" && <InboxTab wsId={ws.id} tz={ws.timezone} selected={sp.t} />}
+      {tab === "tickets" && <TicketsTab wsId={ws.id} tz={ws.timezone} />}
+      {tab === "simulator" && <SimulatorTab wsId={ws.id} tz={ws.timezone} />}
+    </>
+  );
+}
+
+async function CampaignsTab({ wsId, tz, templates, segments }: { wsId: string; tz: string; templates: { id: string; channel: string; name: string }[]; segments: { id: string; name: string }[] }) {
+  const camps = await q<{ id: string }>(`SELECT id FROM message_campaigns WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 30`, [wsId]);
+  const reports = await Promise.all(camps.map((c) => campaignReport(wsId, c.id)));
+  return <div className="grid gap-4 xl:grid-cols-[380px_minmax(0,1fr)]">
+    <Card><CardTitle title="New campaign" subtitle="Reaches only contacts with consent for the template's purpose, never suppressed addresses." />{templates.length ? <NewCampaign templates={templates} segments={segments} /> : <Empty title="Approve a template first" />}</Card>
+    <div className="min-w-0 space-y-3">{reports.length ? reports.map((r) => <Card key={r.campaign.id}>
+      <p className="flex flex-wrap items-center gap-2"><b>{r.campaign.name}</b><Badge>{r.campaign.channel}</Badge><Badge tone={ST[r.campaign.status]}>{r.campaign.status}</Badge>{r.simulated && <Badge tone="info">SIMULATED</Badge>}{r.campaign.scheduledAt && <span className="text-xs text-muted">{fmtDate(r.campaign.scheduledAt, tz)}</span>}</p>
+      <div className="mt-2 grid grid-cols-3 gap-2 text-sm sm:grid-cols-6">{[["Sent", r.sent], ["Delivered", r.delivered], ["Bounced", r.bounced], ["Clicked", r.clicked], ["Unsubscribed", r.unsubscribed], ["Blocked", r.blocked]].map(([k, v]) => <div key={k} className="rounded-[10px] border border-line p-2"><p className="text-xs text-muted">{k}</p><b className="tabular-nums">{v}</b></div>)}</div>
+      <p className="mt-2 text-xs text-muted">Delivery {r.deliveryRate ?? "—"}% · clicks {r.clickRate ?? "—"}% · unsubscribes {r.unsubscribeRate ?? "—"}%{r.blockedReasons.length ? ` · held: ${r.blockedReasons.map((b) => `${b.reason} (${b.n})`).join(", ")}` : ""}. {r.note}</p>
+      <CampaignControls id={r.campaign.id} status={r.campaign.status} /></Card>) : <Card><Empty title="No campaigns yet" /></Card>}</div>
+  </div>;
+}
+
+async function SequencesTab({ wsId, templates }: { wsId: string; templates: { id: string; channel: string; name: string }[] }) {
+  const seqs = await q<{ id: string; channel: string; name: string; trigger: string; trigger_value: string | null; status: string; steps: number; active: number; done: number }>(
+    `SELECT s.id, s.channel, s.name, s.trigger, s.trigger_value, s.status, (SELECT count(*)::int FROM message_sequence_steps st WHERE st.sequence_id=s.id) steps,
+       (SELECT count(*)::int FROM message_enrollments e WHERE e.sequence_id=s.id AND e.status='active') active, (SELECT count(*)::int FROM message_enrollments e WHERE e.sequence_id=s.id AND e.status='completed') done
+     FROM message_sequences s WHERE s.workspace_id=$1 ORDER BY s.created_at DESC`, [wsId]);
+  return <div className="grid gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">
+    <Card><CardTitle title="New sequence" subtitle="Starts on sign-up, a tag, becoming a customer, or inactivity. Every step re-checks consent." /><NewSequence templates={templates} /></Card>
+    <Card>{seqs.length ? <ul className="space-y-2">{seqs.map((s) => <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-[12px] border border-line p-3 text-sm"><b>{s.name}</b><Badge>{s.channel}</Badge><Badge tone={ST[s.status]}>{s.status}</Badge>
+      <span className="text-xs text-muted">on {s.trigger.replace("_", " ")}{s.trigger_value ? ` "${s.trigger_value}"` : ""} · {s.steps} step(s) · {s.active} in progress · {s.done} completed</span><SequenceToggle id={s.id} status={s.status} /></li>)}</ul> : <Empty title="No sequences yet" />}</Card>
+  </div>;
+}
+
+async function InboxTab({ wsId, tz, selected }: { wsId: string; tz: string; selected?: string }) {
+  const threads = await listThreads(wsId);
+  const sel = selected && threads.find((t) => t.id === selected);
+  const msgs = sel ? await threadMessages(wsId, sel.id) : [];
+  return <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+    <Card className="!p-2">{threads.length ? <ul>{threads.map((t) => <li key={t.id}><Link href={`/messaging?tab=inbox&t=${t.id}`} className={`block rounded-[10px] p-2.5 text-sm hover:bg-white/[.04] ${t.id === selected ? "bg-white/[.06]" : ""}`}>
+      <span className="flex items-center gap-2"><b className="min-w-0 flex-1 truncate">{t.name ?? t.email ?? t.phone}</b><Badge>{t.channel}</Badge><Badge tone={ST[t.status]}>{t.status}</Badge></span>
+      <span className="mt-0.5 block truncate text-xs text-muted">{t.assigned_to === "owner" ? "👤 You · " : ""}{t.last}</span></Link></li>)}</ul> : <Empty title="No conversations yet">Inbound email and WhatsApp messages appear here. In simulation, use the Simulator tab.</Empty>}</Card>
+    {sel ? <Card>
+      <CardTitle title={sel.name ?? sel.email ?? sel.phone ?? "Conversation"} subtitle={`${sel.channel} · assigned to ${sel.assigned_to === "owner" ? "you" : "Torch Support"}${sel.handover_reason ? ` · handover: ${sel.handover_reason}` : ""}`} />
+      <ul className="space-y-2">{msgs.map((m, k) => <li key={k} className={`max-w-[85%] rounded-[14px] px-3 py-2 text-sm ${m.direction === "in" ? "bg-white/[.05]" : "ml-auto bg-ember/15"}`}><p className="whitespace-pre-wrap break-words">{m.body}</p><p className="mt-1 text-[11px] text-muted">{m.direction === "in" ? "Customer" : m.author} · {fmtDate(m.at, tz)}{m.simulated ? " · SIMULATED" : ""}{m.status ? ` · ${m.status}` : ""}</p></li>)}</ul>
+      {sel.channel === "whatsapp" && (!sel.last_inbound_at || Date.now() - sel.last_inbound_at.getTime() > 24 * 3600_000) ? <p className="mt-3 text-sm text-warn">The 24-hour WhatsApp reply window is closed: only an approved template can be sent.</p> : <ReplyBox id={sel.id} />}
+      <ThreadActions id={sel.id} contactId={sel.contact_id} />
+    </Card> : <Card className="hidden xl:block"><Empty title="Choose a conversation" /></Card>}
+  </div>;
+}
+
+async function TicketsTab({ wsId, tz }: { wsId: string; tz: string }) {
+  const tickets = await listTickets(wsId);
+  return <Card>{tickets.length ? <ul className="divide-y divide-line">{tickets.map((t) => <li key={t.id} className="flex flex-wrap items-center gap-2 py-2 text-sm"><Badge tone={t.priority === "urgent" ? "bad" : t.priority === "high" ? "warn" : "muted"}>{t.priority}</Badge><b className="min-w-0 flex-1 truncate">{t.subject}</b><Badge tone={ST[t.status]}>{t.status}</Badge>
+    <span className="text-xs text-muted">{t.name ?? t.email ?? t.phone} · {t.assignee === "owner" ? "you" : "Torch Support"} · {fmtDate(t.updated_at, tz)}</span><TicketActions id={t.id} status={t.status} /></li>)}</ul> : <Empty title="No tickets">Tickets are opened from a conversation, or by Torch Support.</Empty>}</Card>;
+}
+
+async function SimulatorTab({ wsId, tz }: { wsId: string; tz: string }) {
+  const out = await q<{ id: string; channel: string; address: string; subject: string | null; body: string; status: string; reason: string | null; token: string; links: string[]; purpose: string; sent_at: Date | null; queued_at: Date }>(
+    `SELECT id, channel, address, subject, body, status, reason, token, links, purpose, sent_at, queued_at FROM outbound_messages WHERE workspace_id=$1 AND simulated ORDER BY queued_at DESC LIMIT 40`, [wsId]);
+  return <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+    <Card><CardTitle title="Simulate a customer message" subtitle="Stands in for someone writing to you. Type STOP on WhatsApp to test opt-out." /><SimulateInbound /><NewTicket /></Card>
+    <Card><CardTitle title="Simulated outbox" subtitle="What recipients would have received. Links and unsubscribe here are real tracked actions." />
+      {out.length ? <ul className="space-y-3">{out.map((m) => <li key={m.id} className="rounded-[12px] border border-line p-3 text-sm"><p className="flex flex-wrap items-center gap-2"><Badge>{m.channel}</Badge><Badge tone={m.status === "delivered" ? "ok" : ["bounced", "complained", "failed", "blocked"].includes(m.status) ? "bad" : "info"}>{m.status}</Badge><span className="text-xs text-muted">to {m.address} · {fmtDate(m.sent_at ?? m.queued_at, tz)}</span></p>
+        {m.reason && <p className="text-xs text-muted">{m.reason}</p>}{m.subject && <p className="mt-1 font-semibold">{m.subject}</p>}<p className="mt-1 whitespace-pre-wrap break-words text-muted">{m.body.slice(0, 600)}</p>
+        <p className="mt-1 flex flex-wrap gap-3 text-xs">{m.links.map((_, i) => <a key={i} className="text-ember underline" href={`/m/${m.token}/${i}`} target="_blank" rel="noreferrer">Open link {i + 1}</a>)}{m.purpose === "marketing" && <a className="text-ember underline" href={`/u/${m.token}`} target="_blank" rel="noreferrer">Unsubscribe page</a>}</p></li>)}</ul> : <Empty title="Nothing sent yet" />}
+    </Card>
+  </div>;
+}

@@ -92,6 +92,19 @@ export const taskList: TaskList = {
     const r = await checkExternalAgents();
     if (r.checked) log("info", "external agents checked", r);
   },
+  messaging_dispatch: async () => {
+    const m = await import("@/messaging/core");
+    const started = await m.startDueCampaigns();
+    const seq = await m.dispatchSequences();
+    const sent = await m.dispatchQueue();
+    const simulated = await m.simulateOutcomes();
+    if (started.started || seq.queued || sent.sent || sent.blocked || simulated) log("info", "messaging", { ...started, sequences: seq.queued, ...sent, simulated });
+  },
+  messaging_daily: async () => {
+    const { enrollInactive } = await import("@/messaging/core");
+    const n = await enrollInactive();
+    if (n) log("info", "inactive contacts enrolled", { n });
+  },
   memory_maintenance: async () => {
     log("info", "memory maintenance", { learned: await learnForAllWorkspaces(), compressed: await compressConversations() });
   },
@@ -118,5 +131,7 @@ export const crontab = [
   "29 * * * * ai_provider_checks ?max=1&jobKey=ai_provider_checks&jobKeyMode=replace",
   "53 * * * * growth_experiments ?max=1&jobKey=growth_experiments&jobKeyMode=replace",
   "37 * * * * agent_connect_checks ?max=1&jobKey=agent_connect_checks&jobKeyMode=replace",
+  "* * * * * messaging_dispatch ?max=1&jobKey=messaging_dispatch&jobKeyMode=replace",
+  "43 6 * * * messaging_daily ?max=1&jobKey=messaging_daily&jobKeyMode=replace",
   "17 3 * * * memory_maintenance ?max=1&jobKey=memory_maintenance&jobKeyMode=replace",
 ].join("\n");

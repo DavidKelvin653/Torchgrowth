@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { q } from "@/lib/db";
 import { actor, def, Empty, guarded, ok, uuid } from "./tools-kit";
-import { consentState, createDeal, getContact, LIFECYCLES, logInteraction, masked, moveDeal, pipeline, rescore, saveSegment, searchContacts, SegmentRules, segmentContacts, timeline } from "@/domain/customers";
+import { tagsAdded, consentState, createDeal, getContact, LIFECYCLES, logInteraction, masked, moveDeal, pipeline, rescore, saveSegment, searchContacts, SegmentRules, segmentContacts, timeline } from "@/domain/customers";
 
 // ---- Torch CRM: customer records (agents see masked contact details only) ------------------------
 def({
@@ -31,7 +31,9 @@ def({
   input: z.object({ contactIds: z.array(uuid).min(1).max(100), add: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9 _-]{0,29}$/)).max(5).default([]), remove: z.array(z.string().max(30)).max(5).default([]) }).strict(),
   description: "Adds or removes organisational tags on contacts in this brand (e.g. 'webinar-2027', 'vip').",
   async run(ctx, i) {
+    const before = await q<{ id: string; tags: string[] }>(`SELECT id, tags FROM contacts WHERE workspace_id=$1 AND id = ANY($2::uuid[])`, [ctx.workspaceId, i.contactIds]);
     const r = await q<{ id: string }>(`UPDATE contacts SET tags=ARRAY(SELECT DISTINCT t FROM unnest(tags || $3::text[]) t WHERE NOT t = ANY($4::text[])), updated_at=now() WHERE workspace_id=$1 AND id = ANY($2::uuid[]) RETURNING id`, [ctx.workspaceId, i.contactIds, i.add, i.remove]);
+    for (const b of before) await tagsAdded(ctx.workspaceId, b.id, i.add.filter((t) => !b.tags.includes(t)));
     return ok({ updated: r.length }, `${r.length} contact(s) updated`);
   },
 });

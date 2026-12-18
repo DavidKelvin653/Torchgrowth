@@ -31,6 +31,13 @@ export const maskPhone = (p: string | null) => (p ? `${p.slice(0, 4)}•••${
 /** The only contact shape AI agents receive: no full email or phone number. */
 export const masked = (c: ContactRow) => ({ id: c.id, name: c.name, company: c.company, email: maskEmail(c.email), phone: maskPhone(c.phone), lifecycle: c.lifecycle, score: c.score, tags: c.tags, lastActivityAt: c.last_activity_at });
 
+/** Starts "tag added" sequences for newly added tags. */
+export async function tagsAdded(workspaceId: string, contactId: string, tags: string[], c?: PoolClient) {
+  if (!tags.length) return;
+  const { enrollFor } = await import("@/messaging/core");
+  for (const t of tags) await enrollFor(workspaceId, contactId, "tag_added", t, c);
+}
+
 export async function upsertContact(workspaceId: string, actor: string, raw: unknown, source: "owner" | "import" | "signup" | "webhook" | "whatsapp" | "order", c?: PoolClient) {
   const i = ContactInput.parse(raw);
   const existing = await q1<ContactRow>(`SELECT * FROM contacts WHERE workspace_id=$1 AND ((email IS NOT NULL AND email=$2) OR (phone IS NOT NULL AND phone=$3)) ORDER BY created_at LIMIT 1`, [workspaceId, i.email, i.phone], c);
@@ -38,11 +45,13 @@ export async function upsertContact(workspaceId: string, actor: string, raw: unk
     const r = await q1<ContactRow>(`UPDATE contacts SET email=COALESCE(email,$2), phone=COALESCE(phone,$3), name=COALESCE($4,name), company=COALESCE($5,company), lifecycle=COALESCE($6,lifecycle),
        tags=CASE WHEN $7::text[] IS NULL THEN tags ELSE ARRAY(SELECT DISTINCT unnest(tags || $7::text[])) END, notes=COALESCE($8,notes), updated_at=now() WHERE id=$1 RETURNING *`,
       [existing.id, i.email, i.phone, i.name, i.company, i.lifecycle ?? null, i.tags ?? null, i.notes ?? null], c);
+    await tagsAdded(workspaceId, existing.id, (i.tags ?? []).filter((t) => !existing.tags.includes(t)), c);
     return { contact: r!, created: false };
   }
   const r = await q1<ContactRow>(`INSERT INTO contacts(workspace_id, email, phone, name, company, source, lifecycle, tags, notes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
     [workspaceId, i.email, i.phone, i.name, i.company, source, i.lifecycle ?? (source === "signup" ? "subscriber" : "lead"), i.tags ?? [], i.notes ?? null], c);
   await audit({ workspaceId, actor, action: "contact.create", entityType: "contact", entityId: r!.id, metadata: { source } }, c);
+  await tagsAdded(workspaceId, r!.id, i.tags ?? [], c);
   return { contact: r!, created: true };
 }
 
@@ -116,6 +125,7 @@ export async function logInteraction(workspaceId: string, contactId: string, kin
     [workspaceId, contactId, kind, summary.slice(0, 500), ref.refType ?? null, ref.refId ?? null, JSON.stringify(ref.data ?? {}), ref.at ?? new Date()], c);
   await q(`UPDATE contacts SET last_activity_at=GREATEST(COALESCE(last_activity_at, 'epoch'), $2), updated_at=now() WHERE id=$1`, [contactId, ref.at ?? new Date()], c);
   if (WEIGHTS[kind]) await rescore(contactId, c);
+  if (kind === "signup") { const { enrollFor } = await import("@/messaging/core"); await enrollFor(workspaceId, contactId, "signup", undefined, c); }
 }
 
 /** Deterministic score from the last 90 days of interactions; returns the explanation agents show. */
@@ -151,7 +161,11 @@ export async function moveDeal(workspaceId: string, actor: string, id: string, s
     if (!d) throw notFound("Deal");
     if (["won", "lost"].includes(d.stage)) throw new AppError("DEAL_CLOSED", "This deal is already closed", 409);
     await q(`UPDATE deals SET stage=$3, lost_reason=$4, closed_at=CASE WHEN $3 IN ('won','lost') THEN now() END, updated_at=now() WHERE workspace_id=$1 AND id=$2`, [workspaceId, id, stage, stage === "lost" ? lostReason ?? null : null], c);
-    if (stage === "won") await q(`UPDATE contacts SET lifecycle='customer', updated_at=now() WHERE id=$1`, [d.contact_id], c);
+    if (stage === "won") {
+      await q(`UPDATE contacts SET lifecycle='customer', updated_at=now() WHERE id=$1`, [d.contact_id], c);
+      const { enrollFor } = await import("@/messaging/core");
+      await enrollFor(workspaceId, d.contact_id, "became_customer", undefined, c);
+    }
     await logInteraction(workspaceId, d.contact_id, stage === "qualified" ? "deal_qualified" : "deal_stage", `Deal "${d.title}" moved to ${stage}`, { refType: "deal", refId: id }, c);
     await audit({ workspaceId, actor, action: "deal.stage", entityType: "deal", entityId: id, metadata: { from: d.stage, to: stage } }, c);
   });
