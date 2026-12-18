@@ -409,3 +409,4 @@ def({
     return ok({ agent: i.agent, answer: r.text.slice(0, 4000), tools: r.toolEvents.map((e) => e.tool) }, `Torch ${i.agent} answered`);
   }),
 });
+import "./tools-crm";

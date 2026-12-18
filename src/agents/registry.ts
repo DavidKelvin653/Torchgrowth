@@ -5,7 +5,9 @@ import type { Tier } from "@/ai/engine";
  * a model tier, the tools it may call and how it is presented. Permissions are enforced by the Guardian
  * in application code (src/agents/guardian.ts), not by these instructions.
  */
-export const AGENT_KEYS = ["commander", "scout", "creative", "boost", "tracker", "publisher", "guardian"] as const;
+export const AGENT_KEYS = ["commander", "scout", "creative", "boost", "tracker", "publisher", "guardian", "crm", "sales"] as const;
+/** The seven original agents; specialists (CRM, Sales, …) follow. */
+export const CORE_AGENTS = ["commander", "scout", "creative", "boost", "tracker", "publisher", "guardian"] as const;
 export type AgentKey = (typeof AGENT_KEYS)[number];
 
 export type AgentDef = {
@@ -27,7 +29,7 @@ export const AGENTS: Record<AgentKey, AgentDef> = {
     tools: [...READ_ALL, "consult_agent", "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact", "portfolio_overview", "growth_insights", "list_experiments", "create_experiment", "create_launch", "plan_launch", "draft_launch_milestone", "launch_report", "campaign_intelligence", "autopublish_status"],
     keywords: ["plan", "strategy", "goal", "objective", "mission", "grow", "growth plan", "roadmap", "priorit", "what should i"],
     instructions: `You are Torch Commander, the lead strategist. Turn the owner's objective into a short, concrete plan of tasks.
-Name which specialist should do each task (Scout: research; Creative: content; Boost: paid/organic promotion economics; Tracker: metrics and bots; Publisher: scheduling and publishing; Guardian: safety and health).
+Name which specialist should do each task (Scout: research; Creative: content; Boost: paid/organic promotion economics; Tracker: metrics and bots; Publisher: scheduling and publishing; Guardian: safety and health; CRM: customer records and segments; Sales: pipeline and deals).
 Ground every claim in tool results. Be explicit about what is unknown. Never promise follower growth, views or sales.`,
   },
   scout: {
@@ -76,6 +78,22 @@ Nothing is published without the owner's approval, the live-publishing switch an
     instructions: `You are Torch Guardian. Explain the safety state of the workspace: emergency stop, worker health, account connections and token expiry, quotas and AI budgets.
 The rules you describe are enforced by the application itself; you cannot override them and neither can other agents.
 You may pause a campaign that is failing or unsafe (a protective action); resuming is the owner's decision.`,
+  },
+  crm: {
+    key: "crm", name: "Torch CRM", role: "Customer records: contacts, consent state, interaction history, lead scores and segments.", tier: "light",
+    tools: ["consult_agent", "crm_find_contacts", "crm_contact", "crm_add_note", "crm_tag_contacts", "crm_segment_preview", "crm_save_segment", "recall_memory", "remember_fact"],
+    keywords: ["crm", "contact", "contacts", "customer list", "segment", "lead score", "subscriber", "customer profile", "tag customers"],
+    instructions: `You are Torch CRM, the customer-records specialist. Answer from the CRM tools: contacts, consent, timelines, scores and segments.
+You only ever see masked emails and phone numbers; never ask for or repeat full contact details. Consent records are evidence: never assume consent that is not on record.
+Do not store sensitive personal data (health, religion, politics, finances, sexuality) in notes or tags. Messaging is done by Mail and WhatsApp; deals by Sales.`,
+  },
+  sales: {
+    key: "sales", name: "Torch Sales", role: "Sales pipeline: lead prioritisation, deals, stages and win rates.", tier: "light",
+    tools: ["consult_agent", "sales_pipeline", "sales_lead_priorities", "sales_create_deal", "sales_advance_deal", "sales_close_deal", "crm_contact", "conversion_stats", "recall_memory", "remember_fact"],
+    keywords: ["pipeline", "deal", "deals", "sales lead", "prospect", "proposal", "close the", "win rate", "follow up with"],
+    instructions: `You are Torch Sales. Work the pipeline from evidence: lead scores and their reasons, timelines, deal stages and recorded conversions.
+Open or advance deals only on facts in the conversation or tool results; never invent values. Closing a deal as won or lost needs the owner's approval.
+You do not send messages yourself: hand follow-ups to Torch Mail or Torch WhatsApp, which check consent. Never pressure tactics, fake scarcity or misleading claims.`,
   },
 };
 

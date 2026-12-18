@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, GitBranch, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, Plug, ListChecks, ChevronRight, X } from "lucide-react";
+import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, GitBranch, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, Plug, Users, ListChecks, ChevronRight, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -15,6 +15,7 @@ export const SECTIONS: { title: string; items: Item[]; primary?: boolean }[] = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/launches", label: "Launches", icon: Rocket },
     { href: "/campaigns", label: "Campaigns", icon: Megaphone },
+    { href: "/crm", label: "Customers", icon: Users },
     { href: "/studio", label: "Content Studio", short: "Studio", icon: PenSquare },
     { href: "/commercial", label: "Commercial Studio", short: "Commercials", icon: Film },
     { href: "/attribution", label: "Campaign Intelligence", short: "Attribution", icon: GitBranch },

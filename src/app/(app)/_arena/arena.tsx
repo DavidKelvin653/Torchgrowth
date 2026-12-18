@@ -2,12 +2,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Archive, Bot, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
+import { Activity, Archive, Bot, Contact, Handshake, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
 import { ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
 import { Badge, Button, cn } from "@/components/ui";
 import { Markdown } from "./markdown";
 
-type AgentKey = "commander" | "scout" | "creative" | "boost" | "tracker" | "publisher" | "guardian";
+type AgentKey = "commander" | "scout" | "creative" | "boost" | "tracker" | "publisher" | "guardian" | "crm" | "sales";
 type Mode = "chat" | "team" | "debate" | "mission";
 const MODES: { id: Mode; label: string; icon: typeof Flag; help: string; placeholder: string }[] = [
   { id: "chat", label: "Direct", icon: MessageCircle, help: "One agent (auto-selected or chosen)", placeholder: "Ask Torch… e.g. “How did my YouTube Shorts do this month?”" },
@@ -43,6 +43,8 @@ export const AGENT_STYLE: Record<AgentKey, { icon: typeof Crown; color: string; 
   boost: { icon: TrendingUp, color: "#34D399", short: "Boost", starter: "Which of my posts are worth promoting, and what budget would you test?" },
   tracker: { icon: Activity, color: "#FBBF24", short: "Tracker", starter: "How did my posts perform in the last 30 days?" },
   publisher: { icon: Send, color: "#A78BFA", short: "Publisher", starter: "Is everything ready for publishing? Check accounts and the worker." },
+  crm: { icon: Contact, color: "#60A5FA", short: "CRM", starter: "Who are my highest-scoring leads, and what do I know about them?" },
+  sales: { icon: Handshake, color: "#F59E0B", short: "Sales", starter: "Review my sales pipeline: what should I do next on each open deal?" },
   guardian: { icon: ShieldCheck, color: "#94A3B8", short: "Guardian", starter: "Run a safety check: tokens, quotas, emergency stop and worker health." },
 };
 
