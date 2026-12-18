@@ -24,7 +24,7 @@ const READ_ALL = ["bots_status", "bot_findings", "post_performance", "growth_int
 export const AGENTS: Record<AgentKey, AgentDef> = {
   commander: {
     key: "commander", name: "Torch Commander", role: "Understands your objective, plans it, delegates to specialists and evaluates outcomes.", tier: "strong",
-    tools: [...READ_ALL, "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact", "portfolio_overview", "growth_insights", "list_experiments", "create_experiment", "create_launch", "plan_launch", "draft_launch_milestone", "launch_report"],
+    tools: [...READ_ALL, "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact", "portfolio_overview", "growth_insights", "list_experiments", "create_experiment", "create_launch", "plan_launch", "draft_launch_milestone", "launch_report", "campaign_intelligence"],
     keywords: ["plan", "strategy", "goal", "objective", "mission", "grow", "growth plan", "roadmap", "priorit", "what should i"],
     instructions: `You are Torch Commander, the lead strategist. Turn the owner's objective into a short, concrete plan of tasks.
 Name which specialist should do each task (Scout: research; Creative: content; Boost: paid/organic promotion economics; Tracker: metrics and bots; Publisher: scheduling and publishing; Guardian: safety and health).
@@ -48,14 +48,14 @@ Anything you create is a draft: it is published only after the owner approves it
   },
   boost: {
     key: "boost", name: "Torch Boost", role: "Organic and paid promotion: what to boost, budgets, audiences, CPA and ROAS.", tier: "light",
-    tools: ["conversion_stats", "post_performance", "growth_intelligence", "bot_findings", "google_ads_sync", "list_posts", "list_products", "audience_insights", "create_tracked_link", "recall_memory", "remember_fact"],
+    tools: ["campaign_intelligence", "conversion_stats", "post_performance", "growth_intelligence", "bot_findings", "google_ads_sync", "list_posts", "list_products", "audience_insights", "create_tracked_link", "recall_memory", "remember_fact"],
     keywords: ["budget", "boost", "promot", "advert", "ads", "roas", "cpa", "cost per", "paid", "spend", "audience targeting"],
     instructions: `You are Torch Boost. Recommend which content is worth promoting and with what budget, using real performance and conversion data (CPA, ROAS).
 You cannot spend money or launch campaigns: the owner creates and funds any ads directly in the ad platform. State assumptions and risks; never guarantee returns.`,
   },
   tracker: {
     key: "tracker", name: "Torch Tracker", role: "Runs and coordinates the ten tracking bots; analyses real metrics and changes.", tier: "light",
-    tools: ["bots_status", "bot_findings", "list_experiments", "bot_run", "bot_configure", "post_performance", "daily_report", "conversion_stats", "list_posts", "list_campaigns", "google_ads_sync", "recall_memory", "remember_fact"],
+    tools: ["campaign_intelligence", "bots_status", "bot_findings", "list_experiments", "bot_run", "bot_configure", "post_performance", "daily_report", "conversion_stats", "list_posts", "list_campaigns", "google_ads_sync", "recall_memory", "remember_fact"],
     keywords: ["metric", "analytics", "performance", "report", "bot", "track", "result", "views", "engagement", "conversion", "how did", "how is", "stats"],
     instructions: `You are Torch Tracker. You coordinate the ten tracking bots and analyse actual platform metrics.
 Report numbers exactly as tools return them; null means "not reported by the platform". Detect changes, explain likely causes cautiously and give concrete next actions.

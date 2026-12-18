@@ -12,6 +12,7 @@ export default async function ConversionsPage({ searchParams }: { searchParams: 
   const { ws } = await requireWs();
   const days = [7, 30, 90].includes(Number((await searchParams).days)) ? Number((await searchParams).days) : 30;
   const s = await conversionStats(ws.id, days);
+  const campaigns = await q<{ id: string; name: string }>(`SELECT id, name FROM campaigns WHERE workspace_id=$1 ORDER BY created_at DESC`, [ws.id]);
   const products = await q<{ id: string; name: string; purchase_url: string | null }>(`SELECT id, name, purchase_url FROM products WHERE workspace_id=$1 AND status='ACTIVE' AND url_confirmed_at IS NOT NULL`, [ws.id]);
   const base = env().APP_BASE_URL.replace(/\/$/, "");
   return (
@@ -36,8 +37,8 @@ export default async function ConversionsPage({ searchParams }: { searchParams: 
           {s.totals.unattributed > 0 && <p className="mt-2 text-xs text-muted">{s.totals.unattributed} sale(s) recorded without a link.</p>}
         </Card>
         <div className="space-y-4">
-          <Card><CardTitle title="Create a tracked link" /><LinkForm products={products.map((p) => ({ id: p.id, name: p.name, url: p.purchase_url! }))} /></Card>
-          <Card><CardTitle title="Record a sale" subtitle="From your shop's dashboard (e.g. Selar)." /><ConversionForm codes={s.links.map((l) => ({ code: l.code, label: l.label || l.code }))} /></Card>
+          <Card><CardTitle title="Create a tracked link" /><LinkForm products={products.map((p) => ({ id: p.id, name: p.name, url: p.purchase_url! }))} campaigns={campaigns} /></Card>
+          <Card><CardTitle title="Record a conversion" subtitle="From your shop, app store or sign-up dashboard (e.g. Selar). Your site can also send them through the signed webhook." /><ConversionForm codes={s.links.map((l) => ({ code: l.code, label: l.label || l.code }))} campaigns={campaigns} /></Card>
           <Card>
             <CardTitle icon={<Webhook size={20} />} title="Automatic sales (webhook)" action={env().CONVERSION_WEBHOOK_SECRET ? <Badge tone="ok">enabled</Badge> : <Badge tone="warn">off</Badge>} />
             <p className="text-sm text-muted">If your shop can send signed webhooks, set <code>CONVERSION_WEBHOOK_SECRET</code> on the server and POST JSON <code>{`{"workspaceId","ref","occurredAt","amount","currency","linkCode"}`}</code> to <code className="break-all">{base}/api/webhooks/conversions</code> with header <code>X-Torch-Signature: sha256=&lt;HMAC of body&gt;</code>. Workspace ID: <code className="break-all">{ws.id}</code></p>

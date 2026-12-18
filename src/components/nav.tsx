@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, Timer, X } from "lucide-react";
+import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, GitBranch, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, Timer, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -39,6 +39,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
     { href: "/experiments", label: "Growth Lab", short: "Growth Lab", icon: FlaskConical },
     { href: "/opportunities", label: "Opportunity Centre", short: "Opportunities", icon: Lightbulb },
     { href: "/competitors", label: "Competitor Intelligence", short: "Competitors", icon: Binoculars },
+    { href: "/attribution", label: "Campaign Intelligence", short: "Attribution", icon: GitBranch },
     { href: "/conversions", label: "Conversion Analytics", short: "Conversions", icon: MousePointerClick },
     { href: "/analytics", label: "Post Analytics", short: "Analytics", icon: BarChart3 },
     { href: "/reports", label: "Daily Growth Reports", short: "Reports", icon: Newspaper },

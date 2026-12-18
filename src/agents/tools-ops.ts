@@ -344,3 +344,15 @@ def({
     return ok(r, `${r.signups} sign-ups, ${r.landingClicks} landing clicks`);
   },
 });
+
+// ---- Campaign intelligence (MVP 4 Phase H) ------------------------------------------------------
+def({
+  id: "campaign_intelligence", title: "Campaign intelligence", permission: "read",
+  input: z.object({ days: z.number().int().min(1).max(365).default(30), model: z.enum(["last_touch", "first_touch", "linear", "time_decay"]).default("last_touch") }).strict(),
+  description: "Per-campaign and per-launch funnel (platform exposure and engagement, first-party clicks, registrations, app downloads, trials, purchases, subscriptions, revenue), verified vs model-estimated conversions, owner-entered costs, cost per conversion and ROAS. Null means the data is unavailable, not zero. Always say which figures are verified and which are estimated.",
+  async run(ctx, i) {
+    const { campaignIntelligence } = await import("@/domain/attribution");
+    const r = await campaignIntelligence(ctx.workspaceId, i);
+    return ok(r, `${r.totals.conversions} conversions in ${r.days} days (${r.totals.unattributed} unattributed)`);
+  },
+});
