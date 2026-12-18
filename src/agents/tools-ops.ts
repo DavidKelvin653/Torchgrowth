@@ -356,3 +356,28 @@ def({
     return ok(r, `${r.totals.conversions} conversions in ${r.days} days (${r.totals.unattributed} unattributed)`);
   },
 });
+
+// ---- Controlled autonomous publishing (MVP 4 Phase I) --------------------------------------------
+// Agents can read and pause autonomy; only the owner can grant, widen or resume it (no tool exists for that).
+def({
+  id: "autopublish_status", title: "Autonomous publishing status", permission: "read", input: Empty,
+  description: "Lists campaigns' autonomous-publishing authorizations: status, accounts, daily/weekly limits, time window, expiry, and how many posts were published under each.",
+  async run(ctx) {
+    const rows = await q<{ campaign: string; campaign_id: string; status: string; status_reason: string | null; max_daily: number; max_weekly: number; window_start: string; window_end: string; expires_at: Date; published: number }>(
+      `SELECT c.name campaign, a.campaign_id, a.status, a.status_reason, a.max_daily, a.max_weekly, a.window_start::text, a.window_end::text, a.expires_at,
+              (SELECT count(*)::int FROM posts p WHERE p.auto_authorization_id=a.id AND p.status IN ('PROVIDER_ACCEPTED','VERIFIED')) published
+         FROM publishing_authorizations a JOIN campaigns c ON c.id=a.campaign_id WHERE a.workspace_id=$1 ORDER BY a.created_at DESC LIMIT 20`, [ctx.workspaceId]);
+    return ok(rows, `${rows.filter((r) => r.status === "active").length} active authorization(s)`);
+  },
+});
+
+def({
+  id: "pause_autonomous_publishing", title: "Pause autonomous publishing", permission: "control",
+  input: z.object({ campaignId: uuid, reason: z.string().trim().min(3).max(200) }).strict(),
+  description: "Safety action: pauses a campaign's autonomous publishing and returns its unsent automatic posts to the owner's approval queue. Resuming needs the owner.",
+  run: (ctx, i) => guarded(async () => {
+    const { controlAuthorization } = await import("@/domain/autopublish");
+    const r = await controlAuthorization(ctx.workspaceId, ctx.userId ?? "", i.campaignId, "pause", `${actor(ctx)} (${i.reason})`);
+    return ok(r, `Autonomous publishing paused; ${r.returned} post(s) returned for approval`);
+  }),
+});

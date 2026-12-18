@@ -91,6 +91,9 @@ export const taskList: TaskList = {
     log("info", "memory maintenance", { learned: await learnForAllWorkspaces(), compressed: await compressConversations() });
   },
   maintenance: async () => {
+    const { expireAuthorizations } = await import("@/domain/autopublish");
+    const expired = await expireAuthorizations();
+    if (expired) log("info", "autonomous publishing authorizations expired", { count: expired });
     const released = await releaseStaleReservations();
     if (released) log("warn", "stale AI reservations released", { count: released });
     const n = await reconcileStaleSending();

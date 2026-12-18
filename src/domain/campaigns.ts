@@ -25,6 +25,7 @@ export type CampaignRow = {
   starts_on: string;
   ends_on: string | null;
   approval_mode: "MANUAL" | "AUTO";
+  auto_requires_authorization: boolean;
   content_types: string[];
   angle_rotation: string[];
   optimization_mode: "learn" | "rotate";
@@ -208,12 +209,18 @@ export async function prepareNextOccurrence(now = new Date()): Promise<"prepared
       });
       await q(`UPDATE posts SET scheduled_at=$2 WHERE id=$1`, [post.id, occ.scheduled_at], c);
       await q(`UPDATE campaigns SET rotation_index=rotation_index+1 WHERE id=$1`, [camp.id], c);
-      if (camp.approval_mode === "AUTO") {
-        await approvePost(c, camp.workspace_id, post.id, `policy:${camp.id}:v${camp.policy_version}`);
+      // Phase I: campaigns under the new model publish automatically only inside an active authorization.
+      // Legacy AUTO campaigns (authorized before Phase I, policy-level approval) keep their original behaviour.
+      const decision = camp.auto_requires_authorization
+        ? await (await import("./autopublish")).checkPost(c, camp, { id: post.id, connectionId: camp.connection_id, caption: draft.caption, hashtags: draft.hashtags, destinationUrl: draft.destinationUrl, mediaAssetId: draft.mediaAssetId, source: draft.source, generator: draft.generator }, occ.scheduled_at, "prepare")
+        : null;
+      if (decision?.ok || (!camp.auto_requires_authorization && camp.approval_mode === "AUTO")) {
+        await approvePost(c, camp.workspace_id, post.id, decision?.ok ? `authorization:${decision.authorizationId}` : `policy:${camp.id}:v${camp.policy_version}`);
+        if (decision?.ok) await q(`UPDATE posts SET auto_authorization_id=$2 WHERE id=$1`, [post.id, decision.authorizationId], c);
         await schedulePost(c, camp.workspace_id, post.id, occ.scheduled_at, "planner");
         await q(`UPDATE occurrences SET state='SCHEDULED', post_id=$2, updated_at=now() WHERE id=$1`, [occ.id, post.id], c);
       } else {
-        await transition(c, post.id, "AWAITING_APPROVAL", "planner", "Campaign requires owner approval");
+        await transition(c, post.id, "AWAITING_APPROVAL", "planner", decision && !decision.ok && decision.authorizationId ? `Needs your approval: ${decision.reason}` : "Campaign requires owner approval");
         await q(`UPDATE occurrences SET state='AWAITING_APPROVAL', post_id=$2, updated_at=now() WHERE id=$1`, [occ.id, post.id], c);
         await notify({ workspaceId: camp.workspace_id, severity: "info", kind: "approval_needed", message: `A post for "${camp.name}" on ${occ.intended_local_date} is ready for your approval.`, entityType: "post", entityId: post.id }, c);
       }

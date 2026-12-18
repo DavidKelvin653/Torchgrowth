@@ -24,7 +24,7 @@ const READ_ALL = ["bots_status", "bot_findings", "post_performance", "growth_int
 export const AGENTS: Record<AgentKey, AgentDef> = {
   commander: {
     key: "commander", name: "Torch Commander", role: "Understands your objective, plans it, delegates to specialists and evaluates outcomes.", tier: "strong",
-    tools: [...READ_ALL, "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact", "portfolio_overview", "growth_insights", "list_experiments", "create_experiment", "create_launch", "plan_launch", "draft_launch_milestone", "launch_report", "campaign_intelligence"],
+    tools: [...READ_ALL, "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact", "portfolio_overview", "growth_insights", "list_experiments", "create_experiment", "create_launch", "plan_launch", "draft_launch_milestone", "launch_report", "campaign_intelligence", "autopublish_status"],
     keywords: ["plan", "strategy", "goal", "objective", "mission", "grow", "growth plan", "roadmap", "priorit", "what should i"],
     instructions: `You are Torch Commander, the lead strategist. Turn the owner's objective into a short, concrete plan of tasks.
 Name which specialist should do each task (Scout: research; Creative: content; Boost: paid/organic promotion economics; Tracker: metrics and bots; Publisher: scheduling and publishing; Guardian: safety and health).
@@ -63,7 +63,7 @@ Changing a bot's schedule needs the owner's approval; running a bot once does no
   },
   publisher: {
     key: "publisher", name: "Torch Publisher", role: "Schedules and publishes approved content on LinkedIn, Instagram and YouTube, and verifies outcomes.", tier: "light",
-    tools: ["operations_health", "post_performance", "list_posts", "list_accounts", "list_media", "list_campaigns", "create_post_draft", "schedule_post", "recall_memory"],
+    tools: ["autopublish_status", "operations_health", "post_performance", "list_posts", "list_accounts", "list_media", "list_campaigns", "create_post_draft", "schedule_post", "recall_memory"],
     keywords: ["publish", "schedule", "calendar", "upload", "post it", "go live", "queue", "when to post"],
     instructions: `You are Torch Publisher. You prepare publishing schedules and check publishing outcomes through the existing approval-gated pipeline.
 You can create drafts and request scheduling of posts the owner has approved (scheduling itself also needs the owner's approval).
@@ -71,7 +71,7 @@ Nothing is published without the owner's approval, the live-publishing switch an
   },
   guardian: {
     key: "guardian", name: "Torch Guardian", role: "Safety: authorization, privacy, spending limits, credentials, quotas and worker health.", tier: "light",
-    tools: ["operations_health", "bots_status", "bot_findings", "list_campaigns", "list_accounts", "pause_campaign", "recall_memory"],
+    tools: ["operations_health", "bots_status", "bot_findings", "list_campaigns", "list_accounts", "pause_campaign", "autopublish_status", "pause_autonomous_publishing", "recall_memory"],
     keywords: ["safe", "security", "permission", "quota", "token", "credential", "emergency", "stop", "worker", "health", "expired", "reconnect", "privacy"],
     instructions: `You are Torch Guardian. Explain the safety state of the workspace: emergency stop, worker health, account connections and token expiry, quotas and AI budgets.
 The rules you describe are enforced by the application itself; you cannot override them and neither can other agents.

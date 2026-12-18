@@ -78,6 +78,14 @@ async function gate(c: PoolClient, post: PostRow, revisionId: string, now: Date)
       c,
     );
     if ((sentToday?.n ?? 0) >= camp.max_daily_posts) return { block: { to: "BLOCKED", reason: "CAMPAIGN_DAILY_LIMIT" } };
+    // Phase I: posts approved by an autonomous-publishing authorization are re-checked against it right before sending.
+    const autoAuth = (post as PostRow & { auto_authorization_id?: string | null }).auto_authorization_id;
+    if (autoAuth) {
+      const { checkPost } = await import("./autopublish");
+      const d = await checkPost(c as PoolClient, { id: post.campaign_id, workspace_id: post.workspace_id, connection_id: post.connection_id, timezone: ws.timezone },
+        { id: post.id, connectionId: post.connection_id, caption: rev.caption, hashtags: rev.hashtags, destinationUrl: rev.destination_url, mediaAssetId: rev.media_asset_id, source: rev.source, generator: rev.generator as Record<string, unknown> }, post.scheduled_at ?? now, "send");
+      if (!d.ok || d.authorizationId !== autoAuth) return { block: { to: "BLOCKED", reason: `AUTHORIZATION_CHECK_FAILED: ${d.ok ? "approved under a different authorization" : d.reason}` } };
+    }
   }
 
   if (post.product_id) {

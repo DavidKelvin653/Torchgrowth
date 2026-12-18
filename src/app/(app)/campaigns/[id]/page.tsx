@@ -6,6 +6,8 @@ import { env } from "@/lib/env";
 import { computeOccurrences, type CampaignRow } from "@/domain/campaigns";
 import { Badge, Card, CardTitle, PageHeader, StatusBadge, fmtDate } from "@/components/ui";
 import { CampaignControls, OptimizationMode } from "./controls";
+import { AutopublishPanel } from "./autopublish";
+import { listAuthorizations } from "@/domain/autopublish";
 import { optimizerStats } from "@/domain/optimizer";
 import { ANGLES } from "@/content/types";
 
@@ -26,11 +28,14 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const authorized = c.authorized_policy_version === c.policy_version;
   const allowedAngles = c.angle_rotation.filter((a) => (ANGLES as readonly string[]).includes(a));
   const opt = await optimizerStats(ws.id, allowedAngles.length ? allowedAngles : [...ANGLES]);
+  const auths = await listAuthorizations(ws.id, c.id);
+  const conns = await q<{ id: string; name: string; provider: string; status: string; confirmed_at: Date | null }>(`SELECT id, COALESCE(display_name, provider) || ' (' || provider || ')' AS name, provider, status, confirmed_at FROM social_connections WHERE workspace_id=$1 AND provider <> 'google_ads' ORDER BY provider`, [ws.id]);
+  const autoEvents = await q<{ action: string; actor: string; created_at: Date }>(`SELECT action, actor, created_at FROM audit_events WHERE workspace_id=$1 AND entity_id=$2 AND action LIKE 'autopublish.%' ORDER BY created_at DESC LIMIT 15`, [ws.id, c.id]);
   return (
     <>
       <PageHeader title={c.name} subtitle={c.goal || "Organic recurring campaign"} action={<Badge tone={c.status === "ACTIVE" ? "ok" : c.status === "NEEDS_REAUTHORIZATION" ? "bad" : "warn"}>{c.status.replace("_", " ").toLowerCase()}</Badge>} />
-      <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
-        <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 space-y-4">
           <Card>
             <CardTitle title="Authorized policy" subtitle={`Version ${c.policy_version}${authorized ? ` · authorized ${fmtDate(c.authorized_at, ws.timezone)}` : " · not authorized"}`} />
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
@@ -83,6 +88,21 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
           </Card>
         </div>
         <CampaignControls id={c.id} status={c.status} authorized={authorized} approvalMode={c.approval_mode} accountName={conn.display_name ?? "LinkedIn member"} isMock={conn.provider === "mock"} liveAllowed={conn.provider === "mock" || env().ALLOW_LIVE_PUBLISH} />
+      </div>
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <Card>
+          <CardTitle title="Controlled autonomous publishing" subtitle="Let this campaign publish without approving each post, only inside limits you set. Checked when each post is prepared and again just before it is sent; any change to accounts, facts, links or campaign settings stops it until you renew." />
+          <AutopublishPanel campaignId={c.id} campaignActive={c.status === "ACTIVE" && authorized} tz={c.timezone} maxPerDay={c.max_daily_posts}
+            current={auths[0] ? { ...auths[0], expires_at: auths[0].expires_at.toISOString(), created_at: auths[0].created_at.toISOString() } : null}
+            history={auths.map((a) => ({ ...a, expires_at: a.expires_at.toISOString(), created_at: a.created_at.toISOString() }))}
+            connections={conns.map((x) => ({ id: x.id, name: x.name, provider: x.provider, isCampaign: x.id === c.connection_id,
+              eligible: x.status === "ACTIVE" && Boolean(x.confirmed_at) && x.provider !== "tiktok", reason: x.provider === "tiktok" ? "TikTok needs per-post consent" : x.status !== "ACTIVE" || !x.confirmed_at ? "not ready" : null }))}
+            angles={allowedAngles.length ? allowedAngles : [...ANGLES]} contentTypes={c.content_types} />
+        </Card>
+        <Card>
+          <CardTitle title="Autonomy audit trail" />
+          {autoEvents.length ? <ul className="space-y-1.5 text-sm">{autoEvents.map((e, k) => <li key={k}><b>{e.action.replace("autopublish.", "")}</b> <span className="text-muted">· {e.actor.startsWith("user:") ? "you" : "system"} · {fmtDate(e.created_at, ws.timezone)}</span></li>)}</ul> : <p className="text-sm text-muted">No autonomy events yet.</p>}
+        </Card>
       </div>
     </>
   );
