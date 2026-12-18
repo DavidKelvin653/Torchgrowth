@@ -299,3 +299,48 @@ def({
     return ok({ experimentId: r.id, url: "/experiments" }, `Experiment "${i.name}" set up with ${i.posts.length} posts`);
   }),
 });
+
+// ---- Pre-launch campaigns (MVP 4 Phase G) -------------------------------------------------------
+def({
+  id: "create_launch", title: "Create a pre-launch campaign", permission: "draft",
+  input: z.object({ productId: uuid, name: z.string().trim().min(1).max(120), slug: z.string().regex(/^[a-z0-9][a-z0-9-]{2,48}$/), launchAt: z.string().datetime({ offset: true }),
+    objective: z.enum(["waitlist", "beta", "sales", "awareness"]).default("waitlist"), betaEnabled: z.boolean().default(false) }).strict(),
+  description: "Creates a launch for a product (uses only its approved description and facts) with a waiting-list page that stays OFFLINE until the owner adds a privacy link and publishes it. Then call plan_launch.",
+  run: (ctx, i) => guarded(async () => {
+    const { createLaunch } = await import("@/domain/launches");
+    const r = await createLaunch(ctx.workspaceId, actor(ctx), i);
+    return ok({ launchId: r.id, url: `/launches?l=${r.id}` }, `Launch "${i.name}" created; its page is offline until the owner publishes it`);
+  }),
+});
+
+def({
+  id: "plan_launch", title: "Build a launch schedule", permission: "draft", input: z.object({ launchId: uuid }).strict(),
+  description: "Creates dated milestones (teaser, announcement, beta recruitment, feature demos from approved facts, countdown, launch day, follow-up), each with a tracked link to the waiting-list page. Nothing is posted.",
+  run: (ctx, i) => guarded(async () => {
+    const { planLaunch } = await import("@/domain/launches");
+    const r = await planLaunch(ctx.workspaceId, actor(ctx), i.launchId, ctx.tz);
+    return ok(r, `${r.milestones} milestone(s) planned`);
+  }),
+});
+
+def({
+  id: "draft_launch_milestone", title: "Draft posts for a launch milestone", permission: "draft",
+  input: z.object({ milestoneId: uuid, connectionIds: z.array(uuid).min(1).max(5) }).strict(),
+  description: "Creates the milestone's post (fact-only template caption + tracked link) for LinkedIn/Facebook accounts as drafts awaiting the owner's approval. Never schedules or publishes.",
+  run: (ctx, i) => guarded(async () => {
+    const { draftMilestone } = await import("@/domain/launches");
+    const r = await draftMilestone(ctx.workspaceId, actor(ctx), ctx.userId, i.milestoneId, i.connectionIds);
+    return ok(r, `${r.postIds.length} draft(s) awaiting approval`);
+  }),
+});
+
+def({
+  id: "launch_report", title: "Launch performance", permission: "read", input: z.object({ launchId: uuid.optional() }).strict(),
+  description: "Lists launches, or reports one: sign-ups (total, by day, by source), beta testers, referrals (masked), landing-page clicks per milestone, click-to-sign-up rate and launch post results. E-mail addresses are never returned.",
+  async run(ctx, i) {
+    const { launchReport, listLaunches } = await import("@/domain/launches");
+    if (!i.launchId) { const l = await listLaunches(ctx.workspaceId); return ok(l.map((x) => ({ id: x.id, name: x.name, product: x.product_name, launchAt: x.launch_at, published: x.published, status: x.status, signups: x.signups })), `${l.length} launch(es)`); }
+    const r = await launchReport(ctx.workspaceId, i.launchId, ctx.tz);
+    return ok(r, `${r.signups} sign-ups, ${r.landingClicks} landing clicks`);
+  },
+});

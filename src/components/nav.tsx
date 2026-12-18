@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, Timer, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -21,6 +21,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
   ] },
   { title: "Publish", items: [
     { href: "/launch", label: "Go Live Checklist", short: "Go live", icon: Rocket },
+    { href: "/launches", label: "Launches", icon: Timer },
     { href: "/connections", label: "Connected Accounts", short: "Accounts", icon: Link2 },
     { href: "/studio", label: "Content Studio", short: "Studio", icon: PenSquare },
     { href: "/youtube", label: "YouTube Studio", short: "YouTube", icon: MonitorPlay },
