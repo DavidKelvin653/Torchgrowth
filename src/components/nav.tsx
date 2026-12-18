@@ -129,7 +129,7 @@ export function ProfileMenu({ email }: { email: string }) {
   );
 }
 
-const BOTTOM = ["/", "/dashboard", "/launches", "/campaigns"];
+const BOTTOM = ["/", "/dashboard", "/launches", "/missions", "/campaigns"];
 
 export function BottomNav() {
   const path = usePathname();
@@ -137,15 +137,15 @@ export function BottomNav() {
   const items = BOTTOM.map((h) => NAV.find((n) => n.href === h)!);
   return (
     <>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 rounded-t-[20px] border-t border-ember/25 bg-[#0c0d10]/95 shadow-[0_-10px_30px_-12px_rgba(255,106,39,.35)] pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 rounded-t-[20px] border-t border-ember/25 bg-[#0c0d10]/95 shadow-[0_-10px_30px_-12px_rgba(255,106,39,.35)] pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {items.map((n) => (
           <Link key={n.href} href={n.href} aria-current={isActive(path, n.href) ? "page" : undefined}
-            className={cn("relative flex min-h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted", isActive(path, n.href) && "text-ember after:absolute after:inset-x-4 after:top-0 after:h-0.5 after:rounded-full after:bg-ember after:shadow-[0_0_12px_rgba(255,106,39,.9)]")}>
+            className={cn("relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 text-[10.5px] font-medium text-muted sm:text-[11px]", isActive(path, n.href) && "text-ember after:absolute after:inset-x-4 after:top-0 after:h-0.5 after:rounded-full after:bg-ember after:shadow-[0_0_12px_rgba(255,106,39,.9)]")}>
             <n.icon size={20} aria-hidden />
             {n.short ?? n.label}
           </Link>
         ))}
-        <button onClick={() => setOpen(true)} className="flex min-h-16 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted" aria-haspopup="dialog">
+        <button onClick={() => setOpen(true)} className="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 text-[10.5px] font-medium text-muted sm:text-[11px]" aria-haspopup="dialog">
           <MoreHorizontal size={20} aria-hidden /> More
         </button>
       </nav>
