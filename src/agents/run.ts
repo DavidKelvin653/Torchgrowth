@@ -8,7 +8,7 @@ import { TOOLS, type ToolCtx } from "./tools";
 
 const MAX_TOOL_RESULT_CHARS = 8000;
 
-export type AgentRunCtx = { workspaceId: string; tz: string; userId: string | null; conversationId?: string | null; missionId?: string | null };
+export type AgentRunCtx = { workspaceId: string; tz: string; userId: string | null; conversationId?: string | null; missionId?: string | null; consultDepth?: number };
 export type ToolEvent = { tool: string; input: unknown; outcome: ExecOutcome };
 
 /** What the model sees from a tool: structured, size-limited, clearly marked as data. */
@@ -25,7 +25,7 @@ export function toolOutputForModel(o: ExecOutcome) {
 /** AI SDK tools for an agent; every execution goes through the Guardian. */
 export function agentToolSet(ctx: AgentRunCtx, agent: AgentKey, events: ToolEvent[]): ToolSet {
   const run = { calls: 0 };
-  const tctx: ToolCtx = { ...ctx, agent };
+  const tctx: ToolCtx = { ...ctx, agent, consults: { n: 0 } };
   const set: ToolSet = {};
   for (const id of AGENTS[agent].tools) {
     const def = TOOLS[id];

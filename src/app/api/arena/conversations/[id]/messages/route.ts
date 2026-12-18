@@ -19,12 +19,12 @@ export const POST = authed<{ id: string }>(async ({ req, user, params }) => {
   const ws = await wsOf(req, user);
   await limit(user, "arena message", 120, 3600);
   const raw = await req.json().catch(() => { throw new AppError("BAD_JSON", "Request body must be JSON", 400); });
-  const turn = await prepareTurn(ws.id, z.string().uuid().parse(params.id), raw);
+  const turn = await prepareTurn(ws.id, z.string().uuid().parse(params.id), raw, user.id);
   const ctx = { workspaceId: ws.id, tz: ws.timezone, userId: user.id, conversationId: turn.conversationId };
 
   if (turn.mode === "mission") {
     try {
-      const missionId = await createMission(ws.id, user.id, { objective: turn.text, conversationId: turn.conversationId });
+      const missionId = await createMission(ws.id, user.id, { objective: turn.text, conversationId: turn.conversationId, agents: turn.missionAgents });
       await q(`UPDATE messages SET status='complete', mission_id=$2, content=$3 WHERE id=$1`, [turn.assistantMessageId, missionId,
         `**Mission created.** I'll plan this objective and the specialists will work on it on the server, even when your phone is off. Drafts and anything sensitive wait for your approval; I never spend money. Follow progress in [Missions](/missions?m=${missionId}).`]);
       return { missionId };

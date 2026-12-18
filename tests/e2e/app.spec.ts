@@ -448,6 +448,27 @@ test("MVP 3: Team Arena, a worker-run mission, Approval Centre and Business Memo
   }
 });
 
+test("T27: @mention autocomplete with keyboard selection, chips and availability", async ({ page }) => {
+  await login(page);
+  await page.goto("/");
+  const box = page.getByLabel("Message the Torch agents");
+  await box.click();
+  await box.pressSequentially("Ask @sco");
+  const list = page.getByRole("listbox", { name: "Mention suggestions" });
+  await expect(list).toBeVisible();
+  await expect(list.getByRole("option").first()).toContainText("@Scout");
+  await box.press("Enter");
+  await expect(page.getByLabel("Mentions").getByText("@Scout")).toBeVisible();
+  await expect(box).toHaveValue("Ask @Scout ");
+  await page.getByRole("button", { name: "Mention an agent, model or item" }).click();
+  await box.pressSequentially("Brand");
+  await expect(list.getByRole("option", { name: /Brand/ }).first()).toBeVisible();
+  await box.press("Escape");
+  await expect(list).toBeHidden();
+  await page.getByRole("button", { name: "Remove mention Scout" }).click();
+  await expect(page.getByLabel("Mentions")).toBeHidden();
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);

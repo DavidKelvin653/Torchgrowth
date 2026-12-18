@@ -51,7 +51,7 @@ export default async function ArenaPage({ searchParams }: { searchParams: Promis
     conversations: conversations.map((c) => ({ id: c.id, title: c.title, updatedAt: c.updated_at.toISOString(), lastAgent: c.last_agent, messages: c.messages })),
     current: current ? {
       id: current.conversation.id, title: current.conversation.title, mode: current.conversation.mode, agent: current.conversation.agent,
-      messages: current.messages.map((m) => ({ contributions: (m.contributions ?? []) as { agent: string; kind: string; content: string }[], id: m.id, role: m.role, agent: m.agent, content: m.content, status: m.status, error: m.error, attachments: m.attachments, toolEvents: m.tool_events,
+      messages: current.messages.map((m) => ({ mentions: m.mentions ?? [], contributions: (m.contributions ?? []) as { agent: string; kind: string; content: string }[], id: m.id, role: m.role, agent: m.agent, content: m.content, status: m.status, error: m.error, attachments: m.attachments, toolEvents: m.tool_events,
         routeReason: m.route?.reason ?? null, model: m.model, providerLabel: m.provider_label, tokens: m.input_tokens === null ? null : (m.input_tokens ?? 0) + (m.output_tokens ?? 0), costUsd: m.cost_usd === null ? null : Number(m.cost_usd), createdAt: m.created_at.toISOString() })),
     } : null,
     approvals: approvals.map((a) => ({ id: a.id, tool: a.tool, input: a.input, reason: a.reason, status: a.status })),

@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Archive, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
+import { Activity, Archive, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
 import { ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
 import { Badge, Button, cn } from "@/components/ui";
 import { Markdown } from "./markdown";
@@ -15,7 +15,8 @@ const MODES: { id: Mode; label: string; icon: typeof Flag; help: string; placeho
   { id: "debate", label: "Debate", icon: Scale, help: "Specialists propose competing strategies and critique each other; Commander gives a verdict", placeholder: "Pose a decision… e.g. “Should I boost my best Reel or post more Shorts?”" },
   { id: "mission", label: "Mission", icon: Flag, help: "A persistent objective that runs on the server", placeholder: "Describe the objective… e.g. “Grow my Instagram and YouTube audience for 30 days and increase book sales”" },
 ];
-type Msg = { contributions: { agent: string; kind: string; content: string }[]; id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; status: string; error: string | null; attachments: { assetId: string; name: string; sentToModel: boolean }[];
+type MentionChip = { type: string; id: string; label: string };
+type Msg = { mentions: MentionChip[]; contributions: { agent: string; kind: string; content: string }[]; id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; status: string; error: string | null; attachments: { assetId: string; name: string; sentToModel: boolean }[];
   toolEvents: { tool: string; status: string; summary?: string; error?: string; approvalId?: string; link?: string }[]; routeReason: string | null; model: string | null; providerLabel: string | null; tokens: number | null; costUsd: number | null; createdAt: string };
 export type ArenaData = {
   tz: string; toolLabels: Record<string, string>; models: { ref: string; label: string; tier: string }[]; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
@@ -30,6 +31,10 @@ export type ArenaData = {
   usage: { tokens: number; costUsd: number; tokenLimit: number | null; costLimitUsd: number | null };
   intel: { clicks7: number; conversions7: number };
 };
+
+type MentionItem = { type: string; id: string; label: string; sub: string; available: boolean; reason: string | null };
+const TYPE_COLOR: Record<string, string> = { model: "#3D8FD6", bot: "#FBBF24", brand: "#F26419", platform: "#34D399", campaign: "#E879F9", mission: "#A78BFA", launch: "#FF8A3D", tool: "#F472B6", commercial: "#F472B6", product: "#60A5FA", media: "#94A3B8" };
+function mentionColor(m: { type: string; id: string }) { return m.type === "agent" ? (AGENT_STYLE[m.id as AgentKey]?.color ?? "#FF6A27") : TYPE_COLOR[m.type] ?? "#a6afbb"; }
 
 export const AGENT_STYLE: Record<AgentKey, { icon: typeof Crown; color: string; short: string; starter: string }> = {
   commander: { icon: Crown, color: "#FF6A27", short: "Commander", starter: "Plan how I should grow my audience over the next 30 days with what's connected today." },
@@ -66,6 +71,28 @@ export function Arena({ data }: { data: ArenaData }) {
   const [team, setTeam] = useState<AgentKey[]>([]);
   const [choice, setChoice] = useState<"auto" | AgentKey>(data.current?.mode === "direct" && data.current.agent ? (data.current.agent as AgentKey) : "auto");
   const [attach, setAttach] = useState<string[]>([]);
+  const [mentions, setMentions] = useState<MentionChip[]>([]);
+  const [mq, setMq] = useState<{ query: string; start: number } | null>(null);
+  const [mItems, setMItems] = useState<MentionItem[]>([]);
+  const [mIndex, setMIndex] = useState(0);
+  useEffect(() => {
+    if (!mq) return;
+    const h = setTimeout(() => { void api<{ items: MentionItem[] }>(`/api/mentions?q=${encodeURIComponent(mq.query)}`).then((r) => { setMItems(r.items); setMIndex(Math.max(0, r.items.findIndex((i) => i.available))); }).catch(() => setMItems([])); }, 120);
+    return () => clearTimeout(h);
+  }, [mq, api]);
+  const detectMention = (value: string, caret: number) => {
+    const m = /(^|\s)@([^\s@]{0,30})$/.exec(value.slice(0, caret));
+    setMq(m ? { query: m[2]!, start: caret - m[2]!.length - 1 } : null);
+  };
+  const pickMention = (it: MentionItem) => {
+    if (!it.available || !mq) return;
+    const before = input.slice(0, mq.start), after = input.slice(mq.start + 1 + mq.query.length);
+    setInput(`${before}@${it.label} ${after.replace(/^\s/, "")}`);
+    setMentions((x) => (x.some((y) => y.type === it.type && y.id === it.id) ? x : [...x, { type: it.type, id: it.id, label: it.label }].slice(0, 12)));
+    setMq(null); setMItems([]);
+    setTimeout(() => taRef.current?.focus(), 0);
+  };
+  const removeMention = (c: MentionChip) => { setMentions((x) => x.filter((y) => !(y.type === c.type && y.id === c.id))); setInput((t) => t.replace(`@${c.label} `, "").replace(`@${c.label}`, "")); };
   const [picker, setPicker] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [pending, setPending] = useState<{ user: string; attachments: string[]; agent: string | null; reason: string | null; text: string; done?: boolean; baseCount: number } | null>(null);
@@ -90,12 +117,14 @@ export function Arena({ data }: { data: ArenaData }) {
     setInput("");
     const sentAttach = attach;
     setAttach([]);
+    const sentMentions = mentions;
+    setMentions([]); setMq(null);
     try {
       let id = data.current?.id;
       if (!id) id = (await api<{ id: string }>("/api/arena/conversations", { body: { agent: choice === "auto" ? null : choice } })).id;
       const headers: Record<string, string> = { "content-type": "application/json", "x-csrf-token": csrf };
       if (workspaceId) headers["x-workspace-id"] = workspaceId;
-      const res = await fetch(`/api/arena/conversations/${id}/messages`, { method: "POST", headers, credentials: "same-origin", body: JSON.stringify({ text: t, agent: mode === "chat" ? choice : "auto", attachmentIds: sentAttach, mode, team: mode === "team" || mode === "debate" ? team : [], modelRef: modelRef || null }) });
+      const res = await fetch(`/api/arena/conversations/${id}/messages`, { method: "POST", headers, credentials: "same-origin", body: JSON.stringify({ mentions: sentMentions.map((m) => ({ type: m.type, id: m.id })), text: t, agent: mode === "chat" ? choice : "auto", attachmentIds: sentAttach, mode, team: mode === "team" || mode === "debate" ? team : [], modelRef: modelRef || null }) });
       if (!res.ok || !res.body) {
         const j = await res.json().catch(() => ({}));
         throw new ApiError(j?.error?.code ?? `HTTP_${res.status}`, j?.error?.message ?? `Request failed (${res.status})`);
@@ -224,13 +253,44 @@ export function Arena({ data }: { data: ArenaData }) {
                 <button type="button" aria-label={`Remove ${im?.name ?? "image"}`} className="grid size-6 place-items-center rounded-full hover:bg-surface" onClick={() => setAttach((a) => a.filter((x) => x !== id))}><X size={12} /></button>
               </span>); })}</div>
           )}
+          {mq && mItems.length > 0 && (
+            <ul id="mention-list" role="listbox" aria-label="Mention suggestions" className="absolute inset-x-2 bottom-full z-30 mb-2 max-h-72 overflow-y-auto rounded-[14px] border border-white/12 bg-[#0d0e11] p-1.5 shadow-2xl">
+              {mItems.map((it, k) => (
+                <li key={`${it.type}:${it.id}`} id={`mention-${k}`} role="option" aria-selected={k === mIndex} aria-disabled={!it.available}
+                  onMouseDown={(e) => { e.preventDefault(); pickMention(it); }} onMouseEnter={() => setMIndex(k)}
+                  className={cn("flex min-h-11 cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-sm", k === mIndex && "bg-white/[.06]", !it.available && "cursor-not-allowed opacity-55")}>
+                  <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: mentionColor(it) }} />
+                  <span className="min-w-0 flex-1"><b className="block truncate">@{it.label}</b><span className="block truncate text-xs text-muted">{it.available ? it.sub : it.reason}</span></span>
+                  <span className="shrink-0 rounded-full border border-white/10 px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted">{it.type}</span>
+                  <span aria-label={it.available ? "available" : "unavailable"} className={cn("size-2 shrink-0 rounded-full", it.available ? "bg-ok shadow-[0_0_6px_#3ddc84]" : "bg-white/25")} />
+                </li>))}
+            </ul>
+          )}
+          {mentions.length > 0 && (
+            <div className="mb-1.5 flex flex-wrap gap-1.5" aria-label="Mentions">{mentions.map((c) => (
+              <span key={`${c.type}:${c.id}`} className="inline-flex max-w-full items-center gap-1 rounded-full border py-0.5 pl-2.5 pr-1 text-xs font-semibold" style={{ borderColor: mentionColor(c), background: `${mentionColor(c)}1f` }}>
+                <span className="truncate">@{c.label}</span><span className="text-[10px] font-normal text-muted">{c.type}</span>
+                <button type="button" aria-label={`Remove mention ${c.label}`} onClick={() => removeMention(c)} className="grid size-6 place-items-center rounded-full hover:bg-white/10"><X size={12} /></button>
+              </span>))}</div>
+          )}
           <label htmlFor="arena-input" className="sr-only">Message the Torch agents</label>
           <textarea id="arena-input" ref={taRef} rows={2} value={input} maxLength={8000} disabled={busy}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
+            onChange={(e) => { setInput(e.target.value); detectMention(e.target.value, e.target.selectionStart ?? e.target.value.length); }}
+            aria-autocomplete="list" aria-controls={mq ? "mention-list" : undefined} aria-expanded={Boolean(mq && mItems.length)}
+            aria-activedescendant={mq && mItems[mIndex] ? `mention-${mIndex}` : undefined}
+            onKeyDown={(e) => {
+              if (mq && mItems.length) {
+                if (e.key === "ArrowDown") { e.preventDefault(); setMIndex((i) => (i + 1) % mItems.length); return; }
+                if (e.key === "ArrowUp") { e.preventDefault(); setMIndex((i) => (i - 1 + mItems.length) % mItems.length); return; }
+                if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pickMention(mItems[mIndex]!); return; }
+                if (e.key === "Escape") { e.preventDefault(); setMq(null); return; }
+              }
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
+            }}
             placeholder={!data.aiReady ? "Connect an AI model in AI Engine to start" : MODES.find((x) => x.id === mode)!.placeholder}
             className="block max-h-48 min-h-[52px] w-full resize-y bg-transparent px-2 py-1.5 text-[15px] outline-none placeholder:text-muted" />
           <div className="mt-1 flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" aria-label="Mention an agent, model or item" disabled={busy} onClick={() => { const t = input && !/\s$/.test(input) ? `${input} @` : `${input}@`; setInput(t); detectMention(t, t.length); setTimeout(() => { taRef.current?.focus(); taRef.current?.setSelectionRange(t.length, t.length); }, 0); }}><AtSign size={16} /></Button>
             <div className="relative">
               <Button type="button" size="sm" onClick={() => setPicker((v) => !v)} aria-expanded={picker} disabled={busy}><Paperclip size={16} /> <span className="hidden sm:inline">Attach</span></Button>
               {picker && <ImagePicker images={data.images} selected={attach} onToggle={(id) => setAttach((a) => (a.includes(id) ? a.filter((x) => x !== id) : a.length < 4 ? [...a, id] : a))} onClose={() => setPicker(false)} />}
@@ -342,10 +402,11 @@ function RightRail({ data }: { data: ArenaData }) {
   );
 }
 
-function UserBubble({ text, attachments }: { text: string; attachments: string[] }) {
+function UserBubble({ text, attachments, mentions = [] }: { text: string; attachments: string[]; mentions?: MentionChip[] }) {
   return (
     <div className="flex justify-end">
       <div className="max-w-[85%] rounded-[16px] rounded-br-[6px] border border-ember/30 bg-ember/10 px-3.5 py-2.5 text-[15px]">
+        {mentions.length > 0 && <p className="mb-1 flex flex-wrap gap-1" aria-label="Mentions">{mentions.map((c) => <span key={`${c.type}:${c.id}`} className="rounded-full border px-2 py-0.5 text-[11px] font-semibold" style={{ borderColor: mentionColor(c), background: `${mentionColor(c)}1f` }}>@{c.label}</span>)}</p>}
         <p className="whitespace-pre-wrap break-words">{text}</p>
         {attachments.length > 0 && <p className="mt-1.5 flex flex-wrap gap-1 text-xs text-muted">{attachments.map((a, i) => <span key={i} className="flex items-center gap-1"><ImagePlus size={12} />{a}</span>)}</p>}
       </div>
@@ -354,7 +415,7 @@ function UserBubble({ text, attachments }: { text: string; attachments: string[]
 }
 
 function MessageView({ m, approvals, labels }: { m: Msg; approvals: ArenaData["approvals"]; labels: Record<string, string> }) {
-  if (m.role === "user") return <UserBubble text={m.content} attachments={m.attachments.map((a) => `${a.name}${a.sentToModel ? "" : " (reference only)"}`)} />;
+  if (m.role === "user") return <UserBubble mentions={m.mentions} text={m.content} attachments={m.attachments.map((a) => `${a.name}${a.sentToModel ? "" : " (reference only)"}`)} />;
   const style = AGENT_STYLE[(m.agent ?? "commander") as AgentKey] ?? AGENT_STYLE.commander;
   return (
     <div className="flex gap-3">

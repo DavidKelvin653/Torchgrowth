@@ -19,7 +19,9 @@ import { buildDailyReport } from "@/domain/reports";
  *   spend   – would commit money (always refused: users fund and launch ads themselves)
  */
 export type Permission = "read" | "draft" | "control" | "publish" | "spend";
-export type ToolCtx = { workspaceId: string; tz: string; userId: string | null; agent: string; conversationId?: string | null; missionId?: string | null };
+export type ToolCtx = { workspaceId: string; tz: string; userId: string | null; agent: string; conversationId?: string | null; missionId?: string | null;
+  /** Agent-to-agent delegation: 0 for the agent the owner addressed, 1 inside a consultation (which cannot consult again). */
+  consultDepth?: number; consults?: { n: number } };
 export type ToolOk = { ok: true; data: unknown; summary: string };
 export type ToolFail = { ok: false; code: string; message: string };
 export type ToolResult = ToolOk | ToolFail;

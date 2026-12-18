@@ -5,6 +5,7 @@ import { q, q1, tx } from "@/lib/db";
 import { AppError, notFound } from "@/lib/errors";
 import { assetPath } from "@/media/storage";
 import type { EngineResult } from "@/ai/engine";
+import { Mention, MENTION_LIMIT, resolveMentions } from "./mentions";
 import { AGENTS, AGENT_KEYS, routeMessage, type AgentKey, type Route } from "./registry";
 import type { ToolEvent } from "./run";
 import { buildAgentContext, maybeQueueCompression } from "./context";
@@ -19,6 +20,7 @@ export type ConversationRow = { id: string; title: string; mode: string; agent: 
 export type MessageRow = {
   id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; attachments: Attachment[]; tool_events: StoredToolEvent[]; route: Route | null;
   status: "streaming" | "complete" | "error"; error: string | null; contributions: unknown[]; mission_id: string | null; model: string | null; provider_label: string | null; input_tokens: number | null; output_tokens: number | null; cost_usd: string | null; created_at: Date;
+  mentions?: { type: string; id: string; label: string }[];
 };
 export type Attachment = { assetId: string; name: string; kind: string; mime: string; width: number | null; height: number | null; sentToModel: boolean };
 export type StoredToolEvent = { tool: string; status: string; summary?: string; error?: string; approvalId?: string; link?: string };
@@ -31,6 +33,8 @@ export const TurnInput = z.object({
   team: z.array(z.enum(AGENT_KEYS)).max(4).default([]),
   /** Manual model from the gateway catalogue (`providerId:modelId`); omitted = automatic routing. */
   modelRef: z.string().regex(/^[0-9a-f-]{36}:.{1,120}$/).nullable().default(null),
+  /** Structured @mentions picked from the autocomplete; re-resolved and checked on the server. */
+  mentions: z.array(Mention).max(MENTION_LIMIT).default([]),
 }).strict();
 
 export async function createConversation(workspaceId: string, userId: string, opts: { agent?: AgentKey | null } = {}) {
@@ -101,14 +105,24 @@ function historyMessages(rows: MessageRow[]): ModelMessage[] {
   });
 }
 
-export type PreparedTurn = { conversationId: string; userMessageId: string; assistantMessageId: string; agent: AgentKey; route: Route; messages: ModelMessage[]; context: string; mode: "chat" | "team" | "debate" | "mission"; team: AgentKey[]; text: string; modelRef: string | null };
+export type PreparedTurn = { conversationId: string; userMessageId: string; assistantMessageId: string; agent: AgentKey; route: Route; messages: ModelMessage[]; context: string; mode: "chat" | "team" | "debate" | "mission"; team: AgentKey[]; text: string; modelRef: string | null; missionAgents: AgentKey[] };
 
 /**
  * Records the user's message, chooses the agent (owner choice or deterministic routing), opens a
  * "streaming" assistant message and builds the model input from recent history.
  */
-export async function prepareTurn(workspaceId: string, conversationId: string, raw: unknown): Promise<PreparedTurn> {
+export async function prepareTurn(workspaceId: string, conversationId: string, raw: unknown, userId = ""): Promise<PreparedTurn> {
   const input = TurnInput.parse(raw);
+  // @mentions: resolved inside this brand; unavailable ones refuse the whole message before anything is stored.
+  const resolved = input.mentions.length ? await resolveMentions({ workspaceId, userId }, input.mentions) : null;
+  if (resolved) {
+    const specialists = resolved.agents.filter((a) => a !== "commander");
+    if (input.mode === "chat" && resolved.agents.length === 1) input.agent = resolved.agents[0]!;
+    else if (input.mode === "chat" && specialists.length >= 2) { input.mode = "team"; input.team = specialists; }
+    else if (input.mode === "chat" && resolved.agents.length > 1) input.agent = specialists[0] ?? "commander";
+    else if (input.mode === "team" || input.mode === "debate") { if (specialists.length) input.team = specialists; }
+    if (!input.modelRef && resolved.modelRef) input.modelRef = resolved.modelRef;
+  }
   const { conversation, messages } = await getConversation(workspaceId, conversationId);
   if (conversation.archived_at) throw new AppError("CONVERSATION_ARCHIVED", "This conversation is archived", 409);
   if (messages.some((m) => m.status === "streaming")) throw new AppError("TURN_IN_PROGRESS", "An agent is still answering in this conversation", 409);
@@ -127,8 +141,8 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
   }
 
   const ids = await tx(async (c) => {
-    const u = await q1<{ id: string }>(`INSERT INTO messages(conversation_id, workspace_id, role, content, attachments) VALUES ($1,$2,'user',$3,$4) RETURNING id`,
-      [conversationId, workspaceId, input.text, JSON.stringify(attachments.map((a) => a.meta))], c);
+    const u = await q1<{ id: string }>(`INSERT INTO messages(conversation_id, workspace_id, role, content, attachments, mentions) VALUES ($1,$2,'user',$3,$4,$5) RETURNING id`,
+      [conversationId, workspaceId, input.text, JSON.stringify(attachments.map((a) => a.meta)), JSON.stringify((resolved?.items ?? []).map((i) => ({ type: i.type, id: i.id, label: i.label })))], c);
     const a = await q1<{ id: string }>(`INSERT INTO messages(conversation_id, workspace_id, role, agent, status, route) VALUES ($1,$2,'assistant',$3,'streaming',$4) RETURNING id`,
       [conversationId, workspaceId, agent, JSON.stringify(route)], c);
     await q(`UPDATE conversations SET updated_at=now(), title=CASE WHEN title='New conversation' THEN $3 ELSE title END WHERE id=$1 AND workspace_id=$2`,
@@ -140,8 +154,9 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
   for (const a of attachments) if (a.data) current.push({ type: "image", image: a.data, mediaType: a.meta.mime });
   return {
     conversationId, userMessageId: ids.u, assistantMessageId: ids.a, agent, route, mode: input.mode, team, text: input.text, modelRef: input.modelRef,
+    missionAgents: (resolved?.agents ?? []).filter((a) => a !== "commander"),
     messages: [...historyMessages(messages.slice(-HISTORY_MESSAGES)), { role: "user", content: current }],
-    context: (await buildAgentContext(workspaceId, input.text, conversationId)).context,
+    context: [(await buildAgentContext(workspaceId, input.text, conversationId)).context, resolved?.references ?? ""].filter(Boolean).join("\n\n"),
   };
 }
 

@@ -381,3 +381,23 @@ def({
     return ok(r, `Autonomous publishing paused; ${r.returned} post(s) returned for approval`);
   }),
 });
+
+// ---- @Mention Engine: agents consulting agents ---------------------------------------------------
+export const CONSULTS_PER_TURN = 2;
+def({
+  id: "consult_agent", title: "Consult another Torch agent", permission: "read",
+  input: z.object({ agent: z.enum(["commander", "scout", "creative", "boost", "tracker", "publisher", "guardian"]), question: z.string().trim().min(5).max(1500) }).strict(),
+  description: `Asks another specialist (e.g. @Scout for research, @Creative for copy, @Guardian for a safety check) one focused question and returns its answer. The consulted agent uses only its own tools and permissions; anything sensitive still needs the owner's approval. Limits: ${CONSULTS_PER_TURN} consultations per answer, and a consulted agent cannot consult others.`,
+  run: (ctx, i) => guarded(async () => {
+    if ((ctx.consultDepth ?? 0) >= 1) return fail("DELEGATION_LIMIT", "A consulted agent cannot consult other agents");
+    if (i.agent === ctx.agent) return fail("SELF_CONSULT", "An agent cannot consult itself");
+    const counter = ctx.consults ?? { n: 0 };
+    if (counter.n >= CONSULTS_PER_TURN) return fail("DELEGATION_LIMIT", `At most ${CONSULTS_PER_TURN} consultations per answer`);
+    if (await q1(`SELECT 1 FROM agent_settings WHERE workspace_id=$1 AND agent=$2 AND NOT enabled`, [ctx.workspaceId, i.agent])) return fail("AGENT_DISABLED", "That agent is switched off by the owner");
+    counter.n++;
+    const { runAgent } = await import("./run");
+    const r = await runAgent({ workspaceId: ctx.workspaceId, tz: ctx.tz, userId: ctx.userId, conversationId: ctx.conversationId, missionId: ctx.missionId, consultDepth: 1 },
+      { agent: i.agent, messages: [{ role: "user", content: `${i.question}\n\n(Asked by Torch ${ctx.agent} on the owner's behalf. Answer concisely from real data; say plainly what is unavailable.)` }], maxSteps: 3, purpose: "consult" });
+    return ok({ agent: i.agent, answer: r.text.slice(0, 4000), tools: r.toolEvents.map((e) => e.tool) }, `Torch ${i.agent} answered`);
+  }),
+});
