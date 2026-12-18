@@ -27,7 +27,21 @@ export default async function ArenaPage({ searchParams }: { searchParams: Promis
   const disabled = await q<{ agent: string }>(`SELECT agent FROM agent_settings WHERE workspace_id=$1 AND NOT enabled`, [ws.id]);
   const images = await q<{ id: string; original_name: string | null; kind: string; width: number | null; height: number | null }>(
     `SELECT id, original_name, kind, width, height FROM assets WHERE workspace_id=$1 AND kind IN ('image','rendered_image') AND validation_status='VALID' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 24`, [ws.id]);
+  const activeMission = await q1<{ id: string; title: string; status: string; done: number; total: number }>(
+    `SELECT m.id, m.title, m.status, (SELECT count(*)::int FROM mission_tasks t WHERE t.mission_id=m.id AND t.run_no=m.run_no AND t.status IN ('done','skipped')) done,
+            (SELECT count(*)::int FROM mission_tasks t WHERE t.mission_id=m.id AND t.run_no=m.run_no) total
+       FROM missions m WHERE m.workspace_id=$1 AND m.status IN ('planning','active','paused') ORDER BY (m.status='paused'), m.updated_at DESC LIMIT 1`, [ws.id]);
+  const usage = await q1<{ tokens: number; cost: string | null; daily_token_limit: number | null; daily_cost_limit_usd: string | null }>(
+    `SELECT COALESCE((SELECT sum(input_tokens + output_tokens) FROM ai_usage WHERE workspace_id=$1 AND created_at >= date_trunc('day', now())), 0)::int tokens,
+            (SELECT sum(cost_usd)::text FROM ai_usage WHERE workspace_id=$1 AND created_at >= date_trunc('day', now())) cost,
+            b.daily_token_limit, b.daily_cost_limit_usd::text FROM (SELECT 1) x LEFT JOIN ai_budgets b ON b.workspace_id=$1`, [ws.id]);
+  const intel = await q1<{ clicks: number; conversions: number }>(
+    `SELECT (SELECT count(*)::int FROM link_clicks c JOIN tracked_links l ON l.id=c.link_id WHERE l.workspace_id=$1 AND c.device <> 'bot' AND c.clicked_at > now() - interval '7 days') clicks,
+            (SELECT count(*)::int FROM conversions WHERE workspace_id=$1 AND occurred_at > now() - interval '7 days') conversions`, [ws.id]);
   const data: ArenaData = {
+    activeMission: activeMission ?? null,
+    usage: { tokens: usage?.tokens ?? 0, costUsd: usage?.cost ? Number(usage.cost) : 0, tokenLimit: usage?.daily_token_limit ?? null, costLimitUsd: usage?.daily_cost_limit_usd ? Number(usage.daily_cost_limit_usd) : null },
+    intel: { clicks7: intel?.clicks ?? 0, conversions7: intel?.conversions ?? 0 },
     tz: ws.timezone,
     models: (await catalogue(ws.id).catch(() => [])).map((c) => ({ ref: c.ref, label: `${c.label}${c.vision ? " · images" : ""}${c.builtin ? " · built-in" : ""}`, tier: c.tier })),
     toolLabels: Object.fromEntries(Object.values(TOOLS).map((t) => [t.id, t.title])),

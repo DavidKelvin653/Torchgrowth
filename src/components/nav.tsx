@@ -2,36 +2,35 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, GitBranch, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, Timer, X } from "lucide-react";
+import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, GitBranch, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, ListChecks, ChevronRight, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
 type Item = { href: string; label: string; short?: string; icon: typeof Home };
 
-/** Grouped navigation. Every item is a working page; "Later" items are labelled. */
-export const SECTIONS: { title: string; items: Item[] }[] = [
-  { title: "Torch Arena", items: [
+/** Grouped navigation. Every item is a working page; "Later" items are labelled. The first group is always visible. */
+export const SECTIONS: { title: string; items: Item[]; primary?: boolean }[] = [
+  { title: "Main", primary: true, items: [
     { href: "/", label: "Torch Arena", short: "Arena", icon: Flame },
-    { href: "/missions", label: "Missions", icon: Flag },
-    { href: "/approvals", label: "Approval Centre", short: "Approvals", icon: ShieldCheck },
-    { href: "/memory", label: "Business Memory", short: "Memory", icon: BrainCircuit },
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/portfolio", label: "Brand Portfolio", short: "Portfolio", icon: Layers },
-    { href: "/brand", label: "Brand", icon: Palette },
+    { href: "/launches", label: "Launches", icon: Rocket },
+    { href: "/campaigns", label: "Campaigns", icon: Megaphone },
+    { href: "/studio", label: "Content Studio", short: "Studio", icon: PenSquare },
+    { href: "/commercial", label: "Commercial Studio", short: "Commercials", icon: Film },
+    { href: "/attribution", label: "Campaign Intelligence", short: "Attribution", icon: GitBranch },
+    { href: "/approvals", label: "Approval Centre", short: "Approvals", icon: ShieldCheck },
+    { href: "/missions", label: "Missions", icon: Flag },
+    { href: "/memory", label: "Business Memory", short: "Memory", icon: BrainCircuit },
   ] },
   { title: "Publish", items: [
-    { href: "/launch", label: "Go Live Checklist", short: "Go live", icon: Rocket },
-    { href: "/launches", label: "Launches", icon: Timer },
+    { href: "/launch", label: "Go Live Checklist", short: "Go live", icon: ListChecks },
     { href: "/connections", label: "Connected Accounts", short: "Accounts", icon: Link2 },
-    { href: "/studio", label: "Content Studio", short: "Studio", icon: PenSquare },
     { href: "/youtube", label: "YouTube Studio", short: "YouTube", icon: MonitorPlay },
     { href: "/instagram", label: "Instagram Studio", short: "Instagram", icon: Camera },
     { href: "/facebook", label: "Facebook Studio", short: "Facebook", icon: Globe },
     { href: "/tiktok", label: "TikTok Studio", short: "TikTok", icon: Clapperboard },
-    { href: "/commercial", label: "Commercial Studio", short: "Commercials", icon: Film },
     { href: "/library", label: "Products & Media", short: "Library", icon: BookOpen },
     { href: "/calendar", label: "Calendar", icon: CalendarDays },
-    { href: "/campaigns", label: "Campaigns", icon: Megaphone },
     { href: "/history", label: "Publication History", short: "History", icon: ScrollText },
   ] },
   { title: "Grow", items: [
@@ -39,12 +38,13 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
     { href: "/experiments", label: "Growth Lab", short: "Growth Lab", icon: FlaskConical },
     { href: "/opportunities", label: "Opportunity Centre", short: "Opportunities", icon: Lightbulb },
     { href: "/competitors", label: "Competitor Intelligence", short: "Competitors", icon: Binoculars },
-    { href: "/attribution", label: "Campaign Intelligence", short: "Attribution", icon: GitBranch },
     { href: "/conversions", label: "Conversion Analytics", short: "Conversions", icon: MousePointerClick },
     { href: "/analytics", label: "Post Analytics", short: "Analytics", icon: BarChart3 },
     { href: "/reports", label: "Daily Growth Reports", short: "Reports", icon: Newspaper },
   ] },
-  { title: "Automate & boost", items: [
+  { title: "Brands & automation", items: [
+    { href: "/portfolio", label: "Brand Portfolio", short: "Portfolio", icon: Layers },
+    { href: "/brand", label: "Brand", icon: Palette },
     { href: "/bots", label: "Tracking Bots", short: "Bots", icon: Bot },
     { href: "/budget", label: "Boost Centre", short: "Boost", icon: Calculator },
     { href: "/ai", label: "AI Engine", short: "AI", icon: Cpu },
@@ -58,27 +58,37 @@ export const ROADMAP = { href: "/roadmap", label: "Ads Manager", short: "Roadmap
 
 const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
+function NavLink({ n, path }: { n: Item; path: string }) {
+  const on = isActive(path, n.href);
+  return (
+    <Link href={n.href} aria-current={on ? "page" : undefined} title={n.label}
+      className={cn("flex min-h-10 items-center gap-3 rounded-[12px] px-3 text-[14.5px] font-medium text-muted hover:bg-white/[.04] hover:text-fg",
+        on && "bg-gradient-to-b from-[#f26419] to-[#c2410c] text-white shadow-[0_8px_22px_-10px_rgba(255,106,39,.9)] hover:bg-none hover:text-white")}>
+      <n.icon size={18} aria-hidden />
+      <span className="md:hidden lg:inline">{n.label}</span>
+    </Link>
+  );
+}
+
 export function SideNav() {
   const path = usePathname();
   return (
     <nav aria-label="Main" className="flex flex-col gap-0.5">
-      {SECTIONS.map((sec) => (
-        <div key={sec.title} className="mb-2">
-          <p className="mb-1 hidden px-3 text-[11px] font-semibold uppercase tracking-wider text-muted/70 lg:block">{sec.title}</p>
-          {sec.items.map((n) => (
-            <Link key={n.href} href={n.href} aria-current={isActive(path, n.href) ? "page" : undefined} title={n.label}
-              className={cn("flex min-h-10 items-center gap-3 rounded-[10px] px-3 text-[14.5px] font-medium text-muted hover:bg-elevated hover:text-fg",
-                isActive(path, n.href) && "bg-gradient-to-r from-ember/25 to-ember/5 text-fg ring-1 ring-ember/40")}>
-              <n.icon size={18} className={isActive(path, n.href) ? "text-ember" : ""} aria-hidden />
-              <span className="lg:inline md:hidden">{n.label}</span>
-            </Link>
-          ))}
-        </div>
+      {SECTIONS.map((sec) => sec.primary ? (
+        <div key={sec.title} className="mb-2 flex flex-col gap-0.5">{sec.items.map((n) => <NavLink key={n.href} n={n} path={path} />)}</div>
+      ) : (
+        <details key={sec.title} className="group mb-1" open={sec.items.some((n) => isActive(path, n.href)) || undefined}>
+          <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-[10px] px-3 text-[11px] font-semibold uppercase tracking-wider text-muted/80 hover:text-fg [&::-webkit-details-marker]:hidden">
+            <span className="md:hidden lg:inline">{sec.title}</span><span className="hidden md:inline lg:hidden">···</span>
+            <ChevronRight size={14} className="ml-auto transition-transform group-open:rotate-90" aria-hidden />
+          </summary>
+          <div className="mt-0.5 flex flex-col gap-0.5">{sec.items.map((n) => <NavLink key={n.href} n={n} path={path} />)}</div>
+        </details>
       ))}
       <Link href={ROADMAP.href} aria-current={isActive(path, ROADMAP.href) ? "page" : undefined}
-        className={cn("flex min-h-10 items-center gap-3 rounded-[10px] px-3 text-[14.5px] font-medium text-muted/80 hover:bg-elevated hover:text-fg", isActive(path, ROADMAP.href) && "bg-elevated text-fg")}>
+        className={cn("flex min-h-10 items-center gap-3 rounded-[12px] px-3 text-[14.5px] font-medium text-muted/80 hover:bg-white/[.04] hover:text-fg", isActive(path, ROADMAP.href) && "bg-elevated text-fg")}>
         <ROADMAP.icon size={18} aria-hidden />
-        <span className="lg:inline md:hidden">{ROADMAP.label}</span>
+        <span className="md:hidden lg:inline">{ROADMAP.label}</span>
         <span className="ml-auto hidden rounded-full border border-line px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted lg:inline">Later</span>
       </Link>
     </nav>
@@ -98,11 +108,12 @@ export function ProfileMenu({ email }: { email: string }) {
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
   }, []);
   const initial = email.slice(0, 1).toUpperCase();
+  const name = email.split("@")[0]!.replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 24);
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Account menu"
-        className="grid size-11 place-items-center rounded-full border border-ember/40 bg-gradient-to-br from-ember/30 to-ember/5 text-sm font-bold text-fg hover:border-ember">
-        {initial}
+      <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Account menu" className="flex items-center gap-2.5 rounded-full">
+        <span className="grid size-11 place-items-center rounded-full border-2 border-ember/70 bg-gradient-to-br from-ember/40 to-ember/5 text-sm font-bold text-fg shadow-[0_0_16px_-4px_rgba(255,106,39,.7)]">{initial}</span>
+        <span className="hidden text-left leading-tight xl:block"><span className="block max-w-[160px] truncate text-sm font-semibold">{name}</span><span className="block text-xs text-muted">Owner</span></span>
       </button>
       {open && (
         <div role="menu" className="card absolute right-0 top-12 z-50 w-64 p-2">
@@ -118,23 +129,23 @@ export function ProfileMenu({ email }: { email: string }) {
   );
 }
 
-const BOTTOM = ["/", "/dashboard", "/studio", "/calendar"];
+const BOTTOM = ["/", "/dashboard", "/launches", "/campaigns"];
 
 export function BottomNav() {
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const items = NAV.filter((n) => BOTTOM.includes(n.href));
+  const items = BOTTOM.map((h) => NAV.find((n) => n.href === h)!);
   return (
     <>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 rounded-t-[20px] border-t border-ember/25 bg-[#0c0d10]/95 shadow-[0_-10px_30px_-12px_rgba(255,106,39,.35)] pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {items.map((n) => (
           <Link key={n.href} href={n.href} aria-current={isActive(path, n.href) ? "page" : undefined}
-            className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted", isActive(path, n.href) && "text-ember")}>
+            className={cn("relative flex min-h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted", isActive(path, n.href) && "text-ember after:absolute after:inset-x-4 after:top-0 after:h-0.5 after:rounded-full after:bg-ember after:shadow-[0_0_12px_rgba(255,106,39,.9)]")}>
             <n.icon size={20} aria-hidden />
             {n.short ?? n.label}
           </Link>
         ))}
-        <button onClick={() => setOpen(true)} className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted" aria-haspopup="dialog">
+        <button onClick={() => setOpen(true)} className="flex min-h-16 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted" aria-haspopup="dialog">
           <MoreHorizontal size={20} aria-hidden /> More
         </button>
       </nav>
@@ -157,13 +168,13 @@ export function BottomNav() {
   );
 }
 
-export function WorkspaceSwitcher({ workspaces, current }: { workspaces: { id: string; name: string }[]; current: string | null }) {
+export function WorkspaceSwitcher({ workspaces, current, wide = false }: { workspaces: { id: string; name: string }[]; current: string | null; wide?: boolean }) {
   const api = useApi();
   const router = useRouter();
   return (
     <label className="flex min-w-0 items-center gap-2">
       <span className="sr-only">Workspace</span>
-      <select className="input !min-h-10 max-w-[200px] truncate !py-1.5 text-sm font-semibold" value={current ?? ""}
+      <select className={cn("input !min-h-10 truncate !py-1.5 text-sm font-semibold", wide ? "w-full !min-h-12 !rounded-[14px] !bg-white/[.04]" : "max-w-[200px]")} value={current ?? ""}
         onChange={async (e) => { await api("/api/workspaces/select", { body: { workspaceId: e.target.value } }); router.refresh(); }}>
         {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
       </select>

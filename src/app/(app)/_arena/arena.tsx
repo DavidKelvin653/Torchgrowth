@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Archive, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X } from "lucide-react";
+import { Activity, Archive, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
 import { ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
 import { Badge, Button, cn } from "@/components/ui";
 import { Markdown } from "./markdown";
@@ -10,7 +10,7 @@ import { Markdown } from "./markdown";
 type AgentKey = "commander" | "scout" | "creative" | "boost" | "tracker" | "publisher" | "guardian";
 type Mode = "chat" | "team" | "debate" | "mission";
 const MODES: { id: Mode; label: string; icon: typeof Flag; help: string; placeholder: string }[] = [
-  { id: "chat", label: "Chat", icon: MessageCircle, help: "One agent (auto-selected or chosen)", placeholder: "Ask Torch… e.g. “How did my YouTube Shorts do this month?”" },
+  { id: "chat", label: "Direct", icon: MessageCircle, help: "One agent (auto-selected or chosen)", placeholder: "Ask Torch… e.g. “How did my YouTube Shorts do this month?”" },
   { id: "team", label: "Team", icon: Users, help: "Several specialists work in parallel; Commander combines their findings", placeholder: "Ask the team… e.g. “Plan next week's content across Instagram and YouTube”" },
   { id: "debate", label: "Debate", icon: Scale, help: "Specialists propose competing strategies and critique each other; Commander gives a verdict", placeholder: "Pose a decision… e.g. “Should I boost my best Reel or post more Shorts?”" },
   { id: "mission", label: "Mission", icon: Flag, help: "A persistent objective that runs on the server", placeholder: "Describe the objective… e.g. “Grow my Instagram and YouTube audience for 30 days and increase book sales”" },
@@ -26,6 +26,9 @@ export type ArenaData = {
   missions: { active: number; paused: number };
   agents: { key: AgentKey; name: string; role: string; enabled: boolean; lastActive: string | null; calls24h: number; working: boolean }[];
   images: { id: string; name: string; width: number | null; height: number | null }[];
+  activeMission: { id: string; title: string; status: string; done: number; total: number } | null;
+  usage: { tokens: number; costUsd: number; tokenLimit: number | null; costLimitUsd: number | null };
+  intel: { clicks7: number; conversions7: number };
 };
 
 export const AGENT_STYLE: Record<AgentKey, { icon: typeof Crown; color: string; short: string; starter: string }> = {
@@ -131,7 +134,7 @@ export function Arena({ data }: { data: ArenaData }) {
   const newChat = () => { setPending(null); setError(null); setInput(""); router.push("/"); setTimeout(() => taRef.current?.focus(), 50); };
 
   return (
-    <div className="-mx-1 grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_250px]">
+    <div className="-mx-1 grid gap-4 lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[230px_minmax(0,1fr)_300px]">
       {/* Conversations */}
       <aside className={cn("min-w-0 lg:block", historyOpen ? "block" : "hidden")} aria-label="Conversations">
         <div className="rounded-[16px] border border-line bg-surface p-3 lg:sticky lg:top-20">
@@ -149,7 +152,10 @@ export function Arena({ data }: { data: ArenaData }) {
       <section className="flex min-h-[calc(100dvh-170px)] min-w-0 flex-col" aria-label="Torch Arena conversation">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Button size="sm" className="lg:hidden" onClick={() => setHistoryOpen((v) => !v)} aria-expanded={historyOpen}><PanelLeft size={16} /> History</Button>
-          <h1 className="min-w-0 flex-1 truncate text-lg font-extrabold">{data.current?.title ?? <>Torch <span className="text-ember">Arena</span></>}</h1>
+          <div className="order-first min-w-0 basis-full sm:order-none sm:basis-0 sm:flex-1">
+            <h1 className="truncate text-2xl font-extrabold tracking-tight sm:text-[34px]">{data.current?.title ?? <>Torch <span className="bg-gradient-to-r from-ember to-[#ffb36b] bg-clip-text text-transparent">Arena</span></>}</h1>
+            {!data.current && <p className="mt-0.5 text-sm text-muted">Your AI marketing control centre. Plan, create, launch and grow with a team of specialist agents.</p>}
+          </div>
           {data.current && <ArchiveButton id={data.current.id} />}
           {(data.missions.active > 0 || data.missions.paused > 0) && <Link href="/missions"><Badge tone={data.missions.paused ? "warn" : "ember"}>{data.missions.active ? `${data.missions.active} mission${data.missions.active > 1 ? "s" : ""} running` : ""}{data.missions.active && data.missions.paused ? " · " : ""}{data.missions.paused ? `${data.missions.paused} paused` : ""}</Badge></Link>}
           {data.pendingApprovals > 0 && <Link href="/approvals"><Badge tone="warn">{data.pendingApprovals} approval{data.pendingApprovals > 1 ? "s" : ""} waiting</Badge></Link>}
@@ -158,6 +164,34 @@ export function Arena({ data }: { data: ArenaData }) {
         {!data.aiReady && (
           <div role="status" className="mb-3 rounded-[14px] border border-warn/40 bg-warn/10 p-3 text-sm">
             <b>No AI model connected yet.</b> The agents need a model you provide: your own API key or a free self-hosted Ollama server. <Link href="/ai" className="font-semibold text-ember underline">Set up the AI Engine</Link>. Dashboards, bots and publishing work without it.
+          </div>
+        )}
+
+        <div className="mb-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" role="radiogroup" aria-label="Mode">
+          {MODES.map((x) => { const Icon = x.icon; return (
+            <button key={x.id} type="button" role="radio" aria-checked={mode === x.id} disabled={busy} onClick={() => setMode(x.id)} title={x.help}
+              className={cn("flex min-h-11 items-center justify-center gap-2 rounded-[12px] border px-4 text-sm font-semibold transition", mode === x.id ? "border-[#ff8a3d] bg-gradient-to-b from-[#f26419] to-[#c2410c] text-white shadow-[0_8px_22px_-10px_rgba(255,106,39,.9)]" : "border-white/12 bg-white/[.03] text-fg/85 hover:border-ember/50")}>
+              <Icon size={17} />{x.label}</button>); })}
+        </div>
+        <div className="mb-2 flex gap-2 overflow-x-auto pb-1" role={mode === "chat" ? "radiogroup" : "group"} aria-label={mode === "chat" ? "Agent" : "Specialists"}>
+          {mode === "chat" && <button type="button" role="radio" aria-checked={choice === "auto"} disabled={busy} onClick={() => setChoice("auto")} className={cn("chip shrink-0", choice === "auto" && "chip-on")}><Sparkles size={15} className="text-ember" /> Auto</button>}
+          {data.agents.filter((a) => a.enabled && (mode === "chat" || a.key !== "commander")).map((a) => {
+            const on = mode === "chat" ? choice === a.key : team.includes(a.key);
+            const st = AGENT_STYLE[a.key]; const Icon = st.icon;
+            return <button key={a.key} type="button" role={mode === "chat" ? "radio" : undefined} aria-checked={mode === "chat" ? on : undefined} aria-pressed={mode === "chat" ? undefined : on}
+              disabled={busy || (mode !== "chat" && !on && team.length >= (mode === "team" ? 4 : 3))}
+              onClick={() => mode === "chat" ? setChoice(a.key) : setTeam((t) => (on ? t.filter((x) => x !== a.key) : [...t, a.key]))}
+              className="chip shrink-0 disabled:opacity-40" style={on ? { borderColor: st.color, background: `${st.color}26`, color: "#fff" } : { borderColor: `${st.color}55` }}>
+              <Icon size={15} style={{ color: st.color }} />{st.short}</button>;
+          })}
+        </div>
+        {(mode === "team" || mode === "debate") && <p className="-mt-1 mb-2 text-xs text-muted">{team.length ? "Commander coordinates the specialists you picked." : "Commander picks the specialists, or choose up to " + (mode === "team" ? 4 : 3) + "."}</p>}
+        {mode !== "mission" && (
+          <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Model">
+            <span className="shrink-0 text-xs font-semibold text-muted">Intelligence Gateway</span>
+            <button type="button" role="radio" aria-checked={modelRef === ""} onClick={() => setModelRef("")} className={cn("chip shrink-0", modelRef === "" && "chip-on")}>Auto</button>
+            {data.models.map((m) => <button key={m.ref} type="button" role="radio" aria-checked={modelRef === m.ref} onClick={() => setModelRef(m.ref)} className={cn("chip shrink-0", modelRef === m.ref && "chip-on")} title={m.label}><span className="max-w-[180px] truncate">{m.label}</span></button>)}
+            {!data.models.length && <Link href="/ai" className="shrink-0 text-xs text-ember underline">Connect a model</Link>}
           </div>
         )}
 
@@ -182,7 +216,7 @@ export function Arena({ data }: { data: ArenaData }) {
         </div>
 
         {/* Composer */}
-        <form className="sticky bottom-[76px] z-10 mt-auto rounded-[18px] border border-line bg-surface/95 p-2.5 shadow-[0_-12px_40px_rgba(0,0,0,.45)] backdrop-blur md:bottom-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <form className="sticky bottom-[84px] z-10 mt-auto rounded-[18px] border border-ember/60 bg-surface/95 p-2.5 shadow-[0_0_0_1px_rgba(255,106,39,.15),0_0_28px_-10px_rgba(255,106,39,.6),0_-12px_40px_rgba(0,0,0,.45)] backdrop-blur md:bottom-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           {attach.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5">{attach.map((id) => { const im = data.images.find((i) => i.id === id); return (
               <span key={id} className="flex max-w-full items-center gap-1.5 rounded-full border border-line bg-elevated py-1 pl-1 pr-2 text-xs">
@@ -196,43 +230,21 @@ export function Arena({ data }: { data: ArenaData }) {
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
             placeholder={!data.aiReady ? "Connect an AI model in AI Engine to start" : MODES.find((x) => x.id === mode)!.placeholder}
             className="block max-h-48 min-h-[52px] w-full resize-y bg-transparent px-2 py-1.5 text-[15px] outline-none placeholder:text-muted" />
-          <div className="mb-1.5 flex gap-1 overflow-x-auto" role="radiogroup" aria-label="Mode">
-            {MODES.map((x) => { const Icon = x.icon; return (
-              <button key={x.id} type="button" role="radio" aria-checked={mode === x.id} disabled={busy} onClick={() => setMode(x.id)} title={x.help}
-                className={cn("flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold", mode === x.id ? "border-ember bg-ember/15 text-ember" : "border-line text-muted hover:text-fg")}>
-                <Icon size={14} />{x.label}</button>); })}
-          </div>
-          {(mode === "team" || mode === "debate") && (
-            <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-xs" aria-label="Specialists">
-              <span className="text-muted">{team.length ? "With:" : "Auto-pick specialists, or choose:"}</span>
-              {data.agents.filter((a) => a.enabled && a.key !== "commander").map((a) => { const on = team.includes(a.key); return (
-                <button key={a.key} type="button" aria-pressed={on} disabled={busy || (!on && team.length >= (mode === "team" ? 4 : 3))} onClick={() => setTeam((t) => (on ? t.filter((x) => x !== a.key) : [...t, a.key]))}
-                  className={cn("flex min-h-8 items-center gap-1 rounded-full border px-2 disabled:opacity-40", on ? "border-ember/60 text-fg" : "border-line text-muted")}><AgentAvatar agent={a.key} size={18} />{AGENT_STYLE[a.key].short}</button>); })}
-            </div>
-          )}
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            {mode === "chat" && <label className="flex items-center gap-1.5 text-xs text-muted"><span className="sr-only sm:not-sr-only">Agent</span>
-              <select className="input !h-9 !min-h-9 !w-auto !py-0 !text-sm" value={choice} onChange={(e) => setChoice(e.target.value as "auto" | AgentKey)} aria-label="Agent">
-                <option value="auto">Auto-select agent</option>
-                {data.agents.filter((a) => a.enabled).map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
-              </select></label>}
             <div className="relative">
               <Button type="button" size="sm" onClick={() => setPicker((v) => !v)} aria-expanded={picker} disabled={busy}><Paperclip size={16} /> <span className="hidden sm:inline">Attach</span></Button>
               {picker && <ImagePicker images={data.images} selected={attach} onToggle={(id) => setAttach((a) => (a.includes(id) ? a.filter((x) => x !== id) : a.length < 4 ? [...a, id] : a))} onClose={() => setPicker(false)} />}
             </div>
-            {data.models.length > 0 && mode !== "mission" && <label className="ml-auto flex min-w-0 items-center gap-1.5 text-xs text-muted"><span className="sr-only sm:not-sr-only">Model</span>
-              <select className="input !h-9 !min-h-9 !w-auto max-w-[180px] !py-0 !text-sm" value={modelRef} onChange={(e) => setModelRef(e.target.value)} aria-label="Model">
-                <option value="">Auto (cheapest capable)</option>
-                {data.models.map((m) => <option key={m.ref} value={m.ref}>{m.label}</option>)}
-              </select></label>}
-            <Button variant="primary" size="sm" disabled={busy || !input.trim() || !data.aiReady} aria-label="Send">{busy ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowUp size={16} />} <span className="hidden sm:inline">Send</span></Button>
+            <span className="ml-auto hidden text-xs text-muted sm:inline">{mode === "chat" ? (choice === "auto" ? "Torch picks the agent" : `To ${AGENT_STYLE[choice].short}`) : MODES.find((x) => x.id === mode)!.help}</span>
+            <Button variant="primary" size="sm" className="ml-auto sm:ml-0" disabled={busy || !input.trim() || !data.aiReady} aria-label="Send">{busy ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowUp size={16} />} <span className="hidden sm:inline">Send</span></Button>
           </div>
         </form>
       </section>
 
       {/* Agent roster */}
-      <aside className="hidden min-w-0 xl:block" aria-label="Agents">
-        <div className="rounded-[16px] border border-line bg-surface p-3 xl:sticky xl:top-20">
+      <aside className="hidden min-w-0 space-y-3 xl:block" aria-label="Operations">
+        <RightRail data={data} />
+        <div className="rounded-[16px] border border-line bg-surface p-3">
           <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-muted">Agents</p>
           <ul className="mt-2 space-y-1">{data.agents.map((a) => (
             <li key={a.key}><button type="button" disabled={!a.enabled || busy} onClick={() => { setChoice(a.key); taRef.current?.focus(); }}
@@ -282,7 +294,51 @@ function Welcome({ name, agents, onPick }: { name: string; agents: ArenaData["ag
           </button>
         ))}
       </div>
+      <div className="mt-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        {[[Users, "Team mode", "Specialists work in parallel; Commander combines the result."], [Scale, "Debate mode", "Agents argue competing strategies; Commander gives a verdict."], [Flag, "Mission mode", "A goal becomes a persistent plan run by the server."]].map(([Icon, t, d]) => {
+          const I = Icon as typeof Users;
+          return <div key={t as string} className="tile p-3"><I size={22} className="text-ember" aria-hidden /><b className="mt-1.5 block text-sm">{t as string}</b><span className="mt-0.5 block text-xs text-muted">{d as string}</span></div>;
+        })}
+        <Link href="/missions?new=1" className="tile p-3"><InfinityIcon size={22} className="text-ember" aria-hidden /><b className="mt-1.5 block text-sm">Recurring missions</b><span className="mt-0.5 block text-xs text-muted">Let Torch repeat a mission on a schedule within your limits.</span></Link>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+        {([["/facebook", Globe, "Facebook Studio"], ["/tiktok", Music2, "TikTok Studio"], ["/commercial", Clapperboard, "Commercial Studio"], ["/experiments", FlaskConical, "Growth Lab"], ["/launches", Rocket, "Pre-launch campaigns"], ["/attribution", GitBranch, "Conversion tracking"]] as const).map(([href, I, t]) => (
+          <Link key={href} href={href} className="tile flex min-h-[72px] items-center gap-2 p-3 text-sm font-semibold"><I size={20} className="shrink-0 text-ember" aria-hidden /><span className="min-w-0 flex-1">{t}</span><ChevronRight size={16} className="shrink-0 text-muted" aria-hidden /></Link>
+        ))}
+      </div>
     </div>
+  );
+}
+
+function RightRail({ data }: { data: ArenaData }) {
+  const m = data.activeMission;
+  const pct = (a: number, b: number | null) => (b ? Math.min(100, Math.round((a / b) * 100)) : null);
+  const tokPct = pct(data.usage.tokens, data.usage.tokenLimit);
+  return (
+    <>
+      <div className="panel-hot p-4">
+        <p className="flex items-center gap-2 text-sm font-semibold"><Flag size={16} className="text-ember-2" /> {m ? (m.status === "paused" ? "Paused mission" : "Active mission") : "Missions"}
+          <Link href={m ? `/missions?m=${m.id}` : "/missions?new=1"} className="ml-auto text-xs text-ember-2 hover:underline">{m ? "View →" : "Start →"}</Link></p>
+        {m ? <>
+          <p className="mt-1.5 line-clamp-2 font-bold">{m.title}</p>
+          <div className="progress mt-2" role="progressbar" aria-valuemin={0} aria-valuemax={m.total || 1} aria-valuenow={m.done} aria-label="Mission tasks done"><span style={{ width: `${m.total ? (m.done / m.total) * 100 : 0}%` }} /></div>
+          <p className="mt-1 text-xs text-fg/80">{m.total ? `${m.done} of ${m.total} tasks done` : "Planning…"}</p>
+        </> : <p className="mt-1.5 text-sm text-fg/80">No mission running. Describe a goal in Mission mode.</p>}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Link href="/approvals" className="card p-3 hover:border-ember/50"><ShieldCheck size={18} className="text-ember" aria-hidden /><p className="mt-1 text-xs text-muted">Pending approvals</p><p className="text-2xl font-extrabold tabular-nums">{data.pendingApprovals}</p></Link>
+        <Link href="/ai" className="card p-3 hover:border-ember/50"><Coins size={18} className="text-ember" aria-hidden /><p className="mt-1 text-xs text-muted">AI use today</p>
+          <p className="text-lg font-extrabold tabular-nums">{data.usage.tokens.toLocaleString("en")}<span className="text-xs font-normal text-muted"> tok</span></p>
+          <p className="text-[11px] text-muted">{tokPct !== null ? `${tokPct}% of daily limit` : "No daily limit set"}{data.usage.costUsd ? ` · $${data.usage.costUsd.toFixed(2)}` : ""}</p></Link>
+      </div>
+      <Link href="/attribution" className="card block p-3 hover:border-ember/50">
+        <p className="flex items-center gap-2 text-sm font-semibold"><GitBranch size={16} className="text-ember" aria-hidden /> Campaign intelligence <span className="ml-auto text-[11px] font-normal text-muted">7 days</span></p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <div className="rounded-[12px] border border-white/10 p-2"><MousePointerClick size={15} className="text-ember" aria-hidden /><p className="text-[11px] text-muted">Link clicks</p><p className="text-xl font-extrabold tabular-nums">{data.intel.clicks7}</p></div>
+          <div className="rounded-[12px] border border-white/10 p-2"><Check size={15} className="text-ember" aria-hidden /><p className="text-[11px] text-muted">Conversions</p><p className="text-xl font-extrabold tabular-nums">{data.intel.conversions7}</p></div>
+        </div>
+      </Link>
+    </>
   );
 }
 

@@ -1,20 +1,20 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg: #0b0d10;
-  --color-surface: #14171c;
-  --color-elevated: #1b2027;
+  --color-bg: #08090b;
+  --color-surface: #111317;
+  --color-elevated: #191c22;
   --color-ember: #ff6a27;
   --color-ember-2: #ff8a3d;
   --color-fg: #f5f6f8;
   --color-muted: #a6afbb;
-  --color-line: #2b3038;
+  --color-line: #262a31;
   --color-ok: #3ddc84;
   --color-warn: #f5b942;
   --color-bad: #ff5d5d;
   --color-info: #6cb4ff;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --radius-card: 14px;
+  --radius-card: 18px;
   --radius-ctl: 10px;
 }
 
@@ -59,3 +59,42 @@ textarea.input { min-height: 120px; line-height: 1.5; }
 
 /* Long identifiers (permission names, URLs, IDs) must wrap on narrow phones. */
 code { overflow-wrap: anywhere; }
+
+/* ---- Redesign (owner mockups): warm ember atmosphere, glowing stat tiles, gradient actions ---- */
+body {
+  background:
+    radial-gradient(60rem 30rem at 100% -10%, rgba(255,106,39,.10), transparent 60%),
+    radial-gradient(40rem 30rem at -10% 110%, rgba(255,106,39,.06), transparent 60%),
+    var(--color-bg);
+  background-attachment: fixed;
+}
+.card {
+  background: linear-gradient(160deg, rgba(255,140,70,.045), rgba(255,255,255,0) 35%), var(--color-surface);
+  border-color: rgba(255,255,255,.07);
+}
+/* Section title with the orange accent bar used across the mockups. */
+.title-bar { position: relative; padding-left: 14px; }
+.title-bar::before { content: ""; position: absolute; left: 0; top: .2em; bottom: .2em; width: 4px; border-radius: 4px; background: linear-gradient(180deg, var(--color-ember-2), var(--color-ember)); }
+/* Glowing metric tile. */
+.stat-tile {
+  position: relative; border-radius: 16px; border: 1px solid rgba(255,106,39,.55);
+  background: radial-gradient(120% 140% at 0% 0%, rgba(255,106,39,.16), transparent 55%), linear-gradient(180deg, #17120f, #100f10);
+  box-shadow: 0 0 0 1px rgba(255,106,39,.08) inset, 0 0 22px -6px rgba(255,106,39,.45);
+}
+.stat-icon { display: grid; place-items: center; border-radius: 999px; color: var(--color-ember-2);
+  background: radial-gradient(70% 70% at 50% 30%, rgba(255,106,39,.35), rgba(255,106,39,.10)); box-shadow: 0 0 18px -4px rgba(255,106,39,.6); }
+/* Outlined tile used by quick actions and countdown units. */
+.tile { border-radius: 14px; border: 1px solid rgba(255,255,255,.10); background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.01)); transition: border-color .15s, background .15s; }
+.tile:hover { border-color: rgba(255,106,39,.55); background: linear-gradient(180deg, rgba(255,106,39,.10), rgba(255,106,39,.02)); }
+.tile-hot { border-color: rgba(255,138,61,.9); background: linear-gradient(180deg, #ff7a2f, #e2521a); color: #fff; box-shadow: 0 8px 24px -10px rgba(255,106,39,.8); }
+.tile-hot:hover { background: linear-gradient(180deg, #ff8a3d, #ee5a1f); }
+/* Hero panel with a warm gradient (countdown, active mission). */
+.panel-hot {
+  position: relative; overflow: hidden; border-radius: 18px; border: 1px solid rgba(255,106,39,.55);
+  background: radial-gradient(80% 140% at 100% 100%, rgba(255,106,39,.45), transparent 60%), radial-gradient(60% 100% at 0% 0%, rgba(255,106,39,.14), transparent 60%), #140e0b;
+  box-shadow: 0 0 30px -10px rgba(255,106,39,.55);
+}
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.03); font-size: 13px; }
+.chip-on { border-color: var(--color-ember); background: linear-gradient(180deg, rgba(255,106,39,.28), rgba(255,106,39,.10)); color: #fff; }
+.sidebar { background: radial-gradient(30rem 40rem at 120% 30%, rgba(255,106,39,.10), transparent 60%), #0b0c0f; }
+

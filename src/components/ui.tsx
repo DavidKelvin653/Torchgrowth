@@ -8,12 +8,12 @@ export const cn = (...v: ClassValue[]) => twMerge(clsx(v));
 
 // shadcn/ui-style primitives (pattern: cva variants + Slot), themed with Torch tokens.
 const button = cva(
-  "inline-flex items-center justify-center gap-2 text-center rounded-[10px] text-[15px] font-semibold min-h-11 px-4 transition-colors disabled:opacity-50 disabled:pointer-events-none",
+  "inline-flex items-center justify-center gap-2 text-center rounded-[12px] text-[15px] font-semibold min-h-11 px-4 transition-colors disabled:opacity-50 disabled:pointer-events-none",
   {
     variants: {
       variant: {
-        primary: "bg-gradient-to-r from-ember to-ember-2 text-[#120a05] hover:brightness-110",
-        secondary: "bg-elevated border border-line text-fg hover:border-muted",
+        primary: "bg-gradient-to-b from-[#f26419] to-[#c2410c] text-white shadow-[0_10px_26px_-12px_rgba(255,106,39,.9)] ring-1 ring-inset ring-[#ff8a3d]/60 hover:brightness-110",
+        secondary: "bg-white/[.04] border border-white/12 text-fg hover:border-ember/60 hover:bg-ember/10",
         ghost: "text-muted hover:text-fg hover:bg-elevated",
         danger: "bg-bad/15 border border-bad/50 text-bad hover:bg-bad/25",
       },
@@ -37,7 +37,7 @@ export function CardTitle({ icon, title, subtitle, action }: { icon?: ReactNode;
     <div className="mb-4 flex items-start gap-3">
       {icon && <div className="mt-0.5 text-ember">{icon}</div>}
       <div className="min-w-0 flex-1">
-        <h2 className="text-[17px] font-bold leading-tight">{title}</h2>
+        <h2 className={cn("text-[17px] font-bold leading-tight", !icon && "title-bar")}>{title}</h2>
         {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
       </div>
       {action}
