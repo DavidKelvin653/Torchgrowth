@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Archive, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
+import { Activity, Archive, Bot, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
 import { ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
 import { Badge, Button, cn } from "@/components/ui";
 import { Markdown } from "./markdown";
@@ -33,8 +33,8 @@ export type ArenaData = {
 };
 
 type MentionItem = { type: string; id: string; label: string; sub: string; available: boolean; reason: string | null };
-const TYPE_COLOR: Record<string, string> = { model: "#3D8FD6", bot: "#FBBF24", brand: "#F26419", platform: "#34D399", campaign: "#E879F9", mission: "#A78BFA", launch: "#FF8A3D", tool: "#F472B6", commercial: "#F472B6", product: "#60A5FA", media: "#94A3B8" };
-function mentionColor(m: { type: string; id: string }) { return m.type === "agent" ? (AGENT_STYLE[m.id as AgentKey]?.color ?? "#FF6A27") : TYPE_COLOR[m.type] ?? "#a6afbb"; }
+const TYPE_COLOR: Record<string, string> = { external: "#2dd4bf", model: "#3D8FD6", bot: "#FBBF24", brand: "#F26419", platform: "#34D399", campaign: "#E879F9", mission: "#A78BFA", launch: "#FF8A3D", tool: "#F472B6", commercial: "#F472B6", product: "#60A5FA", media: "#94A3B8" };
+function mentionColor(m: { type: string; id: string }) { if (m.id.startsWith("ext:")) return "#2dd4bf"; return m.type === "agent" ? (AGENT_STYLE[m.id as AgentKey]?.color ?? "#FF6A27") : TYPE_COLOR[m.type] ?? "#a6afbb"; }
 
 export const AGENT_STYLE: Record<AgentKey, { icon: typeof Crown; color: string; short: string; starter: string }> = {
   commander: { icon: Crown, color: "#FF6A27", short: "Commander", starter: "Plan how I should grow my audience over the next 30 days with what's connected today." },
@@ -47,6 +47,7 @@ export const AGENT_STYLE: Record<AgentKey, { icon: typeof Crown; color: string; 
 };
 
 function AgentAvatar({ agent, size = 32, pulse = false }: { agent: string | null; size?: number; pulse?: boolean }) {
+  if (agent?.startsWith("ext:")) return <span className={cn("grid shrink-0 place-items-center rounded-full", pulse && "animate-pulse")} style={{ width: size, height: size, background: "#2dd4bf22", color: "#2dd4bf", boxShadow: "inset 0 0 0 1px #2dd4bf55" }} aria-hidden><Bot size={Math.round(size * 0.5)} /></span>;
   const s = AGENT_STYLE[(agent ?? "commander") as AgentKey] ?? AGENT_STYLE.commander;
   const Icon = s.icon;
   return (
@@ -421,7 +422,7 @@ function MessageView({ m, approvals, labels }: { m: Msg; approvals: ArenaData["a
     <div className="flex gap-3">
       <AgentAvatar agent={m.agent} />
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><b style={{ color: style.color }}>Torch {style.short}</b>{m.routeReason && <span className="text-xs text-muted">{m.routeReason}</span>}</p>
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">{m.agent?.startsWith("ext:") ? <><b className="text-[#2dd4bf]">{m.providerLabel ?? m.agent.slice(4)}</b><Badge tone="info">Agent Connect</Badge></> : <b style={{ color: style.color }}>Torch {style.short}</b>}{m.routeReason && <span className="text-xs text-muted">{m.routeReason}</span>}</p>
         {m.toolEvents.length > 0 && (
           <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Tools used">{m.toolEvents.filter((e) => e.status !== "needs_approval").map((e, i) => (
             <li key={i} className={cn("flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]", e.status === "ok" ? "border-ok/30 text-ok" : "border-bad/40 text-bad")} title={e.summary ?? e.error}>
@@ -432,7 +433,7 @@ function MessageView({ m, approvals, labels }: { m: Msg; approvals: ArenaData["a
         {m.contributions.length > 0 && (
           <div className="mt-2 space-y-1.5" aria-label="Specialist contributions">{m.contributions.map((c, i) => (
             <details key={i} className="group rounded-[12px] border border-line bg-surface/60 px-3 py-2">
-              <summary className="flex cursor-pointer list-none items-center gap-2 text-sm"><AgentAvatar agent={c.agent} size={22} /><b>{AGENT_STYLE[c.agent as AgentKey]?.short ?? c.agent}</b>
+              <summary className="flex cursor-pointer list-none items-center gap-2 text-sm"><AgentAvatar agent={c.agent} size={22} /><b>{AGENT_STYLE[c.agent as AgentKey]?.short ?? (c as { label?: string }).label ?? c.agent}</b>
                 <span className="text-xs text-muted">{c.kind === "finding" ? "findings" : c.kind}</span>{c.kind === "error" && <Badge tone="bad">unavailable</Badge>}<span className="ml-auto text-xs text-muted group-open:hidden">Show</span></summary>
               <div className="mt-2 text-sm"><Markdown text={c.content} /></div>
             </details>

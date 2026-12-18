@@ -34,11 +34,25 @@ export const POST = authed<{ id: string }>(async ({ req, user, params }) => {
     }
   }
 
+  if (turn.external) {
+    // Approved external agent answers directly (Agent Connect: HTTPS call under Guardian limits, output stored as-is).
+    try {
+      const { callExternal } = await import("@/agents/connect");
+      const r = await callExternal(ws.id, { id: turn.external.id }, { task: turn.text, purpose: "chat", conversationId: turn.conversationId });
+      const text = r.output || `${turn.external.name} accepted the task; the result will be recorded when it arrives.`;
+      await q(`UPDATE messages SET status='complete', content=$2, model='external', provider_label=$3 WHERE id=$1`, [turn.assistantMessageId, text, `${turn.external.name} (external)`]);
+      return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8", "x-agent": `ext:${turn.external.handle}`, "x-message-id": turn.assistantMessageId, "x-route-reason": encodeURIComponent(turn.route.reason), "cache-control": "no-store" } });
+    } catch (e) {
+      await failTurn(turn.assistantMessageId, e instanceof AppError ? e.message : "The external agent could not answer");
+      throw e;
+    }
+  }
+
   let messages = turn.messages;
   try {
     if (turn.mode === "team" || turn.mode === "debate") {
-      const contributions = turn.mode === "team" ? await runTeam(ctx, turn.team, turn.messages, turn.context, turn.assistantMessageId) : await runDebate(ctx, turn.team, turn.messages, turn.context, turn.assistantMessageId);
-      if (contributions.every((c) => c.kind === "error")) throw new AppError("TEAM_FAILED", `No specialist could answer: ${contributions.map((c) => `${AGENTS[c.agent].name}: ${c.content}`).join("; ")}`, 502);
+      const contributions = turn.mode === "team" ? await runTeam(ctx, turn.team, turn.messages, turn.context, turn.assistantMessageId, turn.externals) : await runDebate(ctx, turn.team, turn.messages, turn.context, turn.assistantMessageId, turn.externals);
+      if (contributions.every((c) => c.kind === "error")) throw new AppError("TEAM_FAILED", `No specialist could answer: ${contributions.map((c) => `${c.label ?? AGENTS[c.agent as keyof typeof AGENTS]?.name ?? c.agent}: ${c.content}`).join("; ")}`, 502);
       messages = synthesisMessages(turn.messages, contributions, turn.mode);
     }
     const { stream } = await streamAgent(ctx, { agent: turn.agent, messages, context: turn.context, purpose: turn.mode === "chat" ? "chat" : turn.mode, modelRef: turn.modelRef },

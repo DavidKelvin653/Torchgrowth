@@ -32,6 +32,8 @@ const schema = z.object({
   FACEBOOK_APP_ID: z.string().default(""),
   FACEBOOK_APP_SECRET: z.string().default(""),
   FACEBOOK_REDIRECT_URI: z.string().default(""),
+  // Agent Connect: allow http://localhost external agents (local development/tests only; refused in production).
+  AGENT_CONNECT_ALLOW_LOCAL: z.string().optional().transform((v) => v === "1" || v === "true"),
   // Android app (Trusted Web Activity) verification: package name and signing-certificate SHA-256 fingerprints (comma-separated).
   ANDROID_TWA_PACKAGE: z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/, "ANDROID_TWA_PACKAGE must look like com.example.app").optional().or(z.literal("")),
   ANDROID_TWA_CERT_SHA256: z.string().regex(/^([0-9A-F]{2}(:[0-9A-F]{2}){31})(,[0-9A-F]{2}(:[0-9A-F]{2}){31})*$/, "ANDROID_TWA_CERT_SHA256 must be colon-separated upper-case SHA-256 fingerprints").optional().or(z.literal("")),
@@ -79,6 +81,7 @@ export function env(): Env {
     const problems: string[] = [];
     if (!e.APP_BASE_URL.startsWith("https://")) problems.push("APP_BASE_URL must use https in production");
     if (e.ALLOW_MOCK_PROVIDER) problems.push("ALLOW_MOCK_PROVIDER must be false in production");
+    if (e.AGENT_CONNECT_ALLOW_LOCAL) problems.push("AGENT_CONNECT_ALLOW_LOCAL must be off in production");
     if (e.SESSION_SECRET.includes("generate") || e.SESSION_SECRET.length < 48)
       problems.push("SESSION_SECRET must be a random value of at least 48 characters in production");
     for (const k of ["LINKEDIN_REDIRECT_URI", "YOUTUBE_REDIRECT_URI", "INSTAGRAM_REDIRECT_URI", "FACEBOOK_REDIRECT_URI", "TIKTOK_REDIRECT_URI", "GOOGLE_ADS_REDIRECT_URI"] as const)

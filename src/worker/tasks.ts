@@ -87,6 +87,11 @@ export const taskList: TaskList = {
     const r = await evaluateOpenExperiments();
     if (r.evaluated) log("info", "growth experiments evaluated", r);
   },
+  agent_connect_checks: async () => {
+    const { checkExternalAgents } = await import("@/agents/connect");
+    const r = await checkExternalAgents();
+    if (r.checked) log("info", "external agents checked", r);
+  },
   memory_maintenance: async () => {
     log("info", "memory maintenance", { learned: await learnForAllWorkspaces(), compressed: await compressConversations() });
   },
@@ -112,5 +117,6 @@ export const crontab = [
   "*/5 * * * * mission_dispatch ?max=1&jobKey=mission_dispatch&jobKeyMode=replace",
   "29 * * * * ai_provider_checks ?max=1&jobKey=ai_provider_checks&jobKeyMode=replace",
   "53 * * * * growth_experiments ?max=1&jobKey=growth_experiments&jobKeyMode=replace",
+  "37 * * * * agent_connect_checks ?max=1&jobKey=agent_connect_checks&jobKeyMode=replace",
   "17 3 * * * memory_maintenance ?max=1&jobKey=memory_maintenance&jobKeyMode=replace",
 ].join("\n");

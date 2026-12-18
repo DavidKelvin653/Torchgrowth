@@ -6,6 +6,8 @@ import { AppError, notFound } from "@/lib/errors";
 import { assetPath } from "@/media/storage";
 import type { EngineResult } from "@/ai/engine";
 import { Mention, MENTION_LIMIT, resolveMentions } from "./mentions";
+import { externalMembers, routeExternal } from "./connect";
+import type { ExternalMember } from "./collab";
 import { AGENTS, AGENT_KEYS, routeMessage, type AgentKey, type Route } from "./registry";
 import type { ToolEvent } from "./run";
 import { buildAgentContext, maybeQueueCompression } from "./context";
@@ -105,7 +107,9 @@ function historyMessages(rows: MessageRow[]): ModelMessage[] {
   });
 }
 
-export type PreparedTurn = { conversationId: string; userMessageId: string; assistantMessageId: string; agent: AgentKey; route: Route; messages: ModelMessage[]; context: string; mode: "chat" | "team" | "debate" | "mission"; team: AgentKey[]; text: string; modelRef: string | null; missionAgents: AgentKey[] };
+export type PreparedTurn = { conversationId: string; userMessageId: string; assistantMessageId: string; agent: AgentKey; route: Route; messages: ModelMessage[]; context: string; mode: "chat" | "team" | "debate" | "mission"; team: AgentKey[]; text: string; modelRef: string | null; missionAgents: AgentKey[];
+  /** Approved external agents: one answering directly, or members contributing in Team/Debate. */
+  external: ExternalMember | null; externals: ExternalMember[] };
 
 /**
  * Records the user's message, chooses the agent (owner choice or deterministic routing), opens a
@@ -115,8 +119,12 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
   const input = TurnInput.parse(raw);
   // @mentions: resolved inside this brand; unavailable ones refuse the whole message before anything is stored.
   const resolved = input.mentions.length ? await resolveMentions({ workspaceId, userId }, input.mentions) : null;
+  let externals: ExternalMember[] = resolved?.externals.length ? await externalMembers(workspaceId, resolved.externals) : [];
+  let external: ExternalMember | null = null;
   if (resolved) {
     const specialists = resolved.agents.filter((a) => a !== "commander");
+    if (input.mode === "chat" && externals.length === 1 && !resolved.agents.length) { external = externals[0]!; externals = []; }
+    else if (input.mode === "chat" && externals.length && (resolved.agents.length || externals.length > 1)) { input.mode = "team"; input.team = specialists; }
     if (input.mode === "chat" && resolved.agents.length === 1) input.agent = resolved.agents[0]!;
     else if (input.mode === "chat" && specialists.length >= 2) { input.mode = "team"; input.team = specialists; }
     else if (input.mode === "chat" && resolved.agents.length > 1) input.agent = specialists[0] ?? "commander";
@@ -132,9 +140,15 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
   const team = collab ? pickTeam(input.text, input.team, input.mode as "team" | "debate") : [];
   let agent: AgentKey = input.agent !== "auto" ? input.agent : conversation.mode === "direct" && conversation.agent ? (conversation.agent as AgentKey) : auto.agent;
   let route: Route = input.agent !== "auto" || (conversation.mode === "direct" && conversation.agent) ? { agent, score: 0, reason: `You chose ${AGENTS[agent].name}.`, alternatives: [] } : auto;
+  // Capability-aware routing may hand an unaddressed request to an approved external agent.
+  if (!external && input.mode === "chat" && input.agent === "auto" && !(conversation.mode === "direct" && conversation.agent) && !resolved?.items.length) {
+    const ex = await routeExternal(workspaceId, input.text);
+    if (ex && ex.score > auto.score) { const m = (await externalMembers(workspaceId, [ex.id]))[0]; if (m) external = m; }
+  }
+  if (external) route = { agent, score: 0, reason: `External agent ${external.name} (via Agent Connect).`, alternatives: [] };
   if (collab) {
     agent = "commander";
-    route = { agent, score: 0, reason: `${input.mode === "team" ? "Team Arena" : "Debate Arena"}: ${team.map((a) => AGENTS[a].name).join(", ")}; Commander ${input.mode === "team" ? "synthesises" : "judges"}.`, alternatives: team };
+    route = { agent, score: 0, reason: `${input.mode === "team" ? "Team Arena" : "Debate Arena"}: ${[...team.map((a) => AGENTS[a].name), ...externals.map((x) => `${x.name} (external)`)].join(", ")}; Commander ${input.mode === "team" ? "synthesises" : "judges"}.`, alternatives: team };
   } else if (input.mode === "mission") {
     agent = "commander";
     route = { agent, score: 0, reason: "Mission Mode: Commander plans and runs this objective on the server.", alternatives: [] };
@@ -144,7 +158,7 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
     const u = await q1<{ id: string }>(`INSERT INTO messages(conversation_id, workspace_id, role, content, attachments, mentions) VALUES ($1,$2,'user',$3,$4,$5) RETURNING id`,
       [conversationId, workspaceId, input.text, JSON.stringify(attachments.map((a) => a.meta)), JSON.stringify((resolved?.items ?? []).map((i) => ({ type: i.type, id: i.id, label: i.label })))], c);
     const a = await q1<{ id: string }>(`INSERT INTO messages(conversation_id, workspace_id, role, agent, status, route) VALUES ($1,$2,'assistant',$3,'streaming',$4) RETURNING id`,
-      [conversationId, workspaceId, agent, JSON.stringify(route)], c);
+      [conversationId, workspaceId, external ? `ext:${external.handle}` : agent, JSON.stringify(route)], c);
     await q(`UPDATE conversations SET updated_at=now(), title=CASE WHEN title='New conversation' THEN $3 ELSE title END WHERE id=$1 AND workspace_id=$2`,
       [conversationId, workspaceId, input.text.replace(/\s+/g, " ").slice(0, 80)], c);
     return { u: u!.id, a: a!.id };
@@ -154,7 +168,7 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
   for (const a of attachments) if (a.data) current.push({ type: "image", image: a.data, mediaType: a.meta.mime });
   return {
     conversationId, userMessageId: ids.u, assistantMessageId: ids.a, agent, route, mode: input.mode, team, text: input.text, modelRef: input.modelRef,
-    missionAgents: (resolved?.agents ?? []).filter((a) => a !== "commander"),
+    missionAgents: (resolved?.agents ?? []).filter((a) => a !== "commander"), external, externals,
     messages: [...historyMessages(messages.slice(-HISTORY_MESSAGES)), { role: "user", content: current }],
     context: [(await buildAgentContext(workspaceId, input.text, conversationId)).context, resolved?.references ?? ""].filter(Boolean).join("\n\n"),
   };

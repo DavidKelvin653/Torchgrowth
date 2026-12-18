@@ -35,6 +35,10 @@ async function candidates(ctx: Ctx, query: string): Promise<MentionItem[]> {
   const L = like(t);
   const disabled = new Set((await q<{ agent: string }>(`SELECT agent FROM agent_settings WHERE workspace_id=$1 AND NOT enabled`, [ctx.workspaceId])).map((r) => r.agent));
   const out: MentionItem[] = AGENT_KEYS.filter((k) => m(AGENTS[k].name) || m(k)).map((k) => ({ type: "agent", id: k, label: AGENTS[k].name.replace(/^Torch /, ""), sub: AGENTS[k].role, available: !disabled.has(k), reason: disabled.has(k) ? "Switched off in AI Engine" : null }));
+  const ext = await q<{ id: string; name: string; handle: string; description: string; status: string; ok: boolean }>(
+    `SELECT id, name, handle, description, status, (approved_manifest_hash = manifest_hash) ok FROM external_agents WHERE workspace_id=$1 AND status <> 'rejected' AND (name ILIKE $2 OR handle ILIKE $2) ORDER BY name LIMIT 10`, [ctx.workspaceId, L]);
+  out.push(...ext.map((x) => { const on = x.status === "active" && x.ok; return { type: "agent" as const, id: `ext:${x.id}`, label: x.name, sub: `External agent · ${x.description || x.handle}`, available: on,
+    reason: on ? null : x.status === "pending_approval" ? "Waiting for your approval in Agent Connect" : x.status === "needs_review" ? "Changed since approval: review it in Agent Connect" : `External agent ${x.status.replace("_", " ")}` }; }));
   const models = await catalogue(ctx.workspaceId).catch(() => []);
   out.push(...models.filter((c) => m(c.label) || m(c.model)).map((c) => ({ type: "model" as const, id: c.ref, label: c.model, sub: `${c.provider.label} · ${c.tier}${c.builtin ? " · built-in" : ""}${c.vision ? " · images" : ""}`, available: c.available, reason: c.available ? null : "Failed its last availability check" })));
   const bots = await q<{ bot: string; enabled: boolean; last_status: string | null }>(`SELECT bot, enabled, last_status FROM bots WHERE workspace_id=$1`, [ctx.workspaceId]);
@@ -67,7 +71,7 @@ export async function searchMentions(ctx: Ctx, query: string, limit = 24) {
   return items.sort((a, b) => rank(a) - rank(b)).slice(0, limit);
 }
 
-export type ResolvedMentions = { items: MentionItem[]; agents: AgentKey[]; modelRef: string | null; references: string };
+export type ResolvedMentions = { items: MentionItem[]; agents: AgentKey[]; externals: string[]; modelRef: string | null; references: string };
 
 /** Server-side resolution when a message is sent. Throws MENTION_UNAVAILABLE listing every refused mention. */
 export async function resolveMentions(ctx: Ctx, refs: MentionRef[]): Promise<ResolvedMentions> {
@@ -79,6 +83,10 @@ export async function resolveMentions(ctx: Ctx, refs: MentionRef[]): Promise<Res
   const problems: string[] = [];
   for (const r of unique) {
     let it = all.find((x) => x.type === r.type && x.id === r.id);
+    if (!it && r.type === "agent" && r.id.startsWith("ext:") && /^ext:[0-9a-f-]{36}$/.test(r.id)) {
+      const x = await q1<{ name: string; status: string; ok: boolean }>(`SELECT name, status, (approved_manifest_hash = manifest_hash) ok FROM external_agents WHERE workspace_id=$1 AND id=$2`, [ctx.workspaceId, r.id.slice(4)]);
+      if (x) it = { ...r, label: x.name, sub: "External agent", available: x.status === "active" && x.ok, reason: x.status === "active" && x.ok ? null : "External agent not active" };
+    }
     if (!it && ["campaign", "mission", "launch", "commercial", "product", "media", "platform", "brand"].includes(r.type)) it = (await direct(ctx, r)) ?? undefined;
     if (!it) { problems.push(`@${r.type} not found in this brand`); continue; }
     if (!it.available) { problems.push(`@${it.label}: ${it.reason ?? "unavailable"}`); continue; }
@@ -87,9 +95,10 @@ export async function resolveMentions(ctx: Ctx, refs: MentionRef[]): Promise<Res
   if (problems.length) throw new AppError("MENTION_UNAVAILABLE", `Not available: ${problems.join("; ")}`, 422);
   const models = items.filter((i) => i.type === "model");
   if (models.length > 1) throw new AppError("ONE_MODEL", "Mention at most one model per message", 422);
-  const agents = [...new Set(items.filter((i) => i.type === "agent").map((i) => i.id as AgentKey))];
+  const agents = [...new Set(items.filter((i) => i.type === "agent" && !i.id.startsWith("ext:")).map((i) => i.id as AgentKey))];
+  const externals = [...new Set(items.filter((i) => i.type === "agent" && i.id.startsWith("ext:")).map((i) => i.id.slice(4)))];
   const lines = items.filter((i) => !["agent", "model"].includes(i.type)).map((i) => `- ${i.type} "${i.label}" (id ${i.id}): ${i.sub}`);
-  return { items, agents, modelRef: models[0]?.id ?? null,
+  return { items, agents, externals, modelRef: models[0]?.id ?? null,
     references: lines.length ? `Referenced by the owner with @mentions (exact items in this brand; use these ids with your tools, do not guess others):\n${lines.join("\n")}` : "" };
 }
 
