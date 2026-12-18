@@ -16,7 +16,7 @@ import { recallMemory, rememberMissionOutcome } from "./memory";
  * run in parallel, dependent tasks after their inputs → Commander reviews against the success metrics.
  * Agents cannot create tasks or missions, so delegation cannot loop; every run has task and token limits.
  */
-export const SPECIALISTS = ["scout", "creative", "boost", "tracker", "publisher", "guardian", "crm", "sales", "mail", "whatsapp", "support"] as const;
+export const SPECIALISTS = ["scout", "creative", "boost", "tracker", "publisher", "guardian", "crm", "sales", "mail", "whatsapp", "support", "seo", "commerce", "affiliate"] as const;
 const PARALLEL = 3;
 const STALE_RUNNING_MIN = 15;
 const MAX_TASK_ATTEMPTS = 2;

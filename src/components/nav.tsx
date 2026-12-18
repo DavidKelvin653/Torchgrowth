@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, GitBranch, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, Plug, Users, Mail, ListChecks, ChevronRight, X } from "lucide-react";
+import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, GitBranch, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, Plug, Users, Mail, ShoppingBag, Search, ListChecks, ChevronRight, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -17,6 +17,7 @@ export const SECTIONS: { title: string; items: Item[]; primary?: boolean }[] = [
     { href: "/campaigns", label: "Campaigns", icon: Megaphone },
     { href: "/crm", label: "Customers", icon: Users },
     { href: "/messaging", label: "Mail & WhatsApp", short: "Messaging", icon: Mail },
+    { href: "/commerce", label: "Store & Partners", short: "Store", icon: ShoppingBag },
     { href: "/studio", label: "Content Studio", short: "Studio", icon: PenSquare },
     { href: "/commercial", label: "Commercial Studio", short: "Commercials", icon: Film },
     { href: "/attribution", label: "Campaign Intelligence", short: "Attribution", icon: GitBranch },
@@ -37,6 +38,7 @@ export const SECTIONS: { title: string; items: Item[]; primary?: boolean }[] = [
   ] },
   { title: "Grow", items: [
     { href: "/intelligence", label: "Growth Intelligence", short: "Intelligence", icon: Brain },
+    { href: "/seo", label: "SEO", icon: Search },
     { href: "/experiments", label: "Growth Lab", short: "Growth Lab", icon: FlaskConical },
     { href: "/opportunities", label: "Opportunity Centre", short: "Opportunities", icon: Lightbulb },
     { href: "/competitors", label: "Competitor Intelligence", short: "Competitors", icon: Binoculars },

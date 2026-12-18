@@ -2,12 +2,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Archive, Bot, Contact, Handshake, Mail, LifeBuoy, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
+import { Activity, Archive, Bot, Contact, Handshake, Mail, LifeBuoy, Search, ShoppingBag, Share2, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
 import { ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
 import { Badge, Button, cn } from "@/components/ui";
 import { Markdown } from "./markdown";
 
-type AgentKey = "commander" | "scout" | "creative" | "boost" | "tracker" | "publisher" | "guardian" | "crm" | "sales" | "mail" | "whatsapp" | "support";
+type AgentKey = "commander" | "scout" | "creative" | "boost" | "tracker" | "publisher" | "guardian" | "crm" | "sales" | "mail" | "whatsapp" | "support" | "seo" | "commerce" | "affiliate";
 type Mode = "chat" | "team" | "debate" | "mission";
 const MODES: { id: Mode; label: string; icon: typeof Flag; help: string; placeholder: string }[] = [
   { id: "chat", label: "Direct", icon: MessageCircle, help: "One agent (auto-selected or chosen)", placeholder: "Ask Torch… e.g. “How did my YouTube Shorts do this month?”" },
@@ -48,6 +48,9 @@ export const AGENT_STYLE: Record<AgentKey, { icon: typeof Crown; color: string; 
   mail: { icon: Mail, color: "#38BDF8", short: "Mail", starter: "Draft a welcome email for new subscribers and tell me who would receive it." },
   whatsapp: { icon: MessageCircle, color: "#25D366", short: "WhatsApp", starter: "What WhatsApp templates do I have, and who has opted in?" },
   support: { icon: LifeBuoy, color: "#F472B6", short: "Support", starter: "Summarise my open customer conversations and tickets." },
+  seo: { icon: Search, color: "#A3E635", short: "SEO", starter: "Audit my website's home page and list the three most important fixes." },
+  commerce: { icon: ShoppingBag, color: "#FB923C", short: "Commerce", starter: "How is my store doing this month, and which products sell best?" },
+  affiliate: { icon: Share2, color: "#C084FC", short: "Affiliate", starter: "How is my partner programme performing, and are there applications to review?" },
   guardian: { icon: ShieldCheck, color: "#94A3B8", short: "Guardian", starter: "Run a safety check: tokens, quotas, emergency stop and worker health." },
 };
 

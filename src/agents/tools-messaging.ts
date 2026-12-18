@@ -43,7 +43,7 @@ for (const [p, channel, label] of [["mail", "email", "email"], ["wa", "whatsapp"
   });
   def({
     id: `${p}_draft_sequence`, title: `Draft a ${label} sequence`, permission: "draft",
-    input: z.object({ name: z.string().trim().min(1).max(120), trigger: z.enum(["signup", "tag_added", "became_customer", "inactive"]), triggerValue: z.string().trim().max(40).nullable().default(null), steps: z.array(z.object({ delayHours: z.number().int().min(0).max(2160), templateId: uuid }).strict()).min(1).max(10) }).strict(),
+    input: z.object({ name: z.string().trim().min(1).max(120), trigger: z.enum(["signup", "tag_added", "became_customer", "inactive", "cart_abandoned"]), triggerValue: z.string().trim().max(40).nullable().default(null), steps: z.array(z.object({ delayHours: z.number().int().min(0).max(2160), templateId: uuid }).strict()).min(1).max(10) }).strict(),
     description: `Drafts an automated ${label} sequence (paused). The owner activates it; each step re-checks consent before sending.`,
     run: (ctx, i) => guarded(async () => ok(await saveSequence(ctx.workspaceId, actor(ctx), { ...i, channel }), "Sequence drafted (paused)")),
   });

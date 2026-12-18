@@ -391,7 +391,7 @@ export async function campaignReport(workspaceId: string, id: string) {
 // ---- sequences ------------------------------------------------------------------------------------
 export const SequenceInput = z.object({
   channel: z.enum(["email", "whatsapp"]), name: z.string().trim().min(1).max(120),
-  trigger: z.enum(["signup", "tag_added", "became_customer", "inactive"]), triggerValue: z.string().trim().max(40).nullable().default(null),
+  trigger: z.enum(["signup", "tag_added", "became_customer", "inactive", "cart_abandoned"]), triggerValue: z.string().trim().max(40).nullable().default(null),
   steps: z.array(z.object({ delayHours: z.number().int().min(0).max(2160), templateId: z.string().uuid() }).strict()).min(1).max(10),
 }).strict();
 
@@ -423,7 +423,7 @@ export async function setSequenceStatus(workspaceId: string, userId: string, id:
 }
 
 /** Called from CRM events: enrols the contact in matching active sequences (once per sequence). */
-export async function enrollFor(workspaceId: string, contactId: string, trigger: "signup" | "tag_added" | "became_customer" | "inactive", value?: string, c?: PoolClient) {
+export async function enrollFor(workspaceId: string, contactId: string, trigger: "signup" | "tag_added" | "became_customer" | "inactive" | "cart_abandoned", value?: string, c?: PoolClient) {
   const seqs = await q<{ id: string; delay: number }>(`SELECT s.id, st.delay_hours delay FROM message_sequences s JOIN message_sequence_steps st ON st.sequence_id=s.id AND st.position=1
       WHERE s.workspace_id=$1 AND s.status='active' AND s.trigger=$2 AND ($3::text IS NULL OR s.trigger_value=$3)`, [workspaceId, trigger, trigger === "tag_added" ? value ?? null : null], c);
   for (const s of seqs) await q(`INSERT INTO message_enrollments(sequence_id, contact_id, next_at) VALUES ($1,$2, now() + make_interval(hours => $3)) ON CONFLICT DO NOTHING`, [s.id, contactId, s.delay], c);

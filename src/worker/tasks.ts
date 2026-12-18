@@ -100,6 +100,11 @@ export const taskList: TaskList = {
     const simulated = await m.simulateOutcomes();
     if (started.started || seq.queued || sent.sent || sent.blocked || simulated) log("info", "messaging", { ...started, sequences: seq.queued, ...sent, simulated });
   },
+  affiliate_accrual: async () => {
+    const { accrueReferralCommissions } = await import("@/domain/commerce");
+    const n = await accrueReferralCommissions();
+    if (n) log("info", "affiliate commissions accrued", { n });
+  },
   messaging_daily: async () => {
     const { enrollInactive } = await import("@/messaging/core");
     const n = await enrollInactive();
@@ -132,6 +137,7 @@ export const crontab = [
   "53 * * * * growth_experiments ?max=1&jobKey=growth_experiments&jobKeyMode=replace",
   "37 * * * * agent_connect_checks ?max=1&jobKey=agent_connect_checks&jobKeyMode=replace",
   "* * * * * messaging_dispatch ?max=1&jobKey=messaging_dispatch&jobKeyMode=replace",
+  "13 * * * * affiliate_accrual ?max=1&jobKey=affiliate_accrual&jobKeyMode=replace",
   "43 6 * * * messaging_daily ?max=1&jobKey=messaging_daily&jobKeyMode=replace",
   "17 3 * * * memory_maintenance ?max=1&jobKey=memory_maintenance&jobKeyMode=replace",
 ].join("\n");

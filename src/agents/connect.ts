@@ -46,9 +46,10 @@ const canonical = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typ
 const sign = (secret: string, ts: string, body: string) => `sha256=${createHmac("sha256", secret).update(`${ts}.${body}`).digest("hex")}`;
 
 // ---- capability comparison -------------------------------------------------------------------------
-function nativeDocs(extra: { name: string; caps: ManifestT["capabilities"] }[]) {
+function nativeDocs(extra: { name: string; caps: ManifestT["capabilities"] }[], exclude?: string) {
   const docs: { name: string; tokens: Set<string> }[] = [];
   for (const k of AGENT_KEYS) {
+    if (k === exclude) continue;
     const a = AGENTS[k];
     const toolText = a.tools.map((t) => `${TOOLS[t]?.title ?? ""} ${TOOLS[t]?.description ?? ""}`).join(" ");
     docs.push({ name: a.name, tokens: new Set(tokenize(`${a.role} ${a.keywords.join(" ")} ${toolText}`)) });
@@ -58,8 +59,8 @@ function nativeDocs(extra: { name: string; caps: ManifestT["capabilities"] }[]) 
 }
 
 /** Containment of a capability's vocabulary in the closest existing agent/capability (0..1). */
-export function compareCapabilities(caps: ManifestT["capabilities"], others: { name: string; caps: ManifestT["capabilities"] }[]): CapabilityResult[] {
-  const docs = nativeDocs(others);
+export function compareCapabilities(caps: ManifestT["capabilities"], others: { name: string; caps: ManifestT["capabilities"] }[], excludeNative?: string): CapabilityResult[] {
+  const docs = nativeDocs(others, excludeNative);
   return caps.map((c) => {
     const t = new Set(tokenize(`${c.title} ${c.description} ${c.keywords.join(" ")}`));
     let best = 0, closest: string | null = null;
