@@ -232,3 +232,33 @@ def({
     return ok(p, `${p.brands.length} brand(s)`);
   },
 });
+
+// ---- Commercial Studio (MVP 4 Phase E) ----------------------------------------------------------
+def({
+  id: "create_commercial", title: "Create a commercial from a template", permission: "draft",
+  input: z.object({
+    template: z.enum(["product_showcase", "explainer", "announcement", "app_demo"]),
+    preset: z.enum(["vertical", "square", "portrait", "landscape"]).default("vertical"),
+    productId: uuid.nullable().default(null), headline: z.string().trim().min(1).max(120).optional(),
+    points: z.array(z.string().trim().min(1).max(140)).max(5).default([]), cta: z.string().trim().max(40).optional(),
+    recordingAssetIds: z.array(uuid).max(5).default([]),
+  }).strict(),
+  description: "Creates an editable Commercial Studio project (scene timeline). product_showcase uses only the product's approved facts; explainer/announcement use the headline and points you pass (owner-provided facts only); app_demo needs the owner's own screen recordings (video asset ids from list_media). Nothing is rendered or published; the owner edits it in Commercial Studio.",
+  run: (ctx, i) => guarded(async () => {
+    const { timelineFromTemplate, saveProject } = await import("@/domain/commercial");
+    const t = await timelineFromTemplate(ctx.workspaceId, i);
+    const p = await saveProject(ctx.workspaceId, actor(ctx), { name: t.name, timeline: t.timeline, template: i.template });
+    return ok({ projectId: p.id, scenes: t.timeline.scenes.length, url: `/commercial?p=${p.id}` }, `Commercial "${t.name}" created with ${t.timeline.scenes.length} scenes`);
+  }),
+});
+
+def({
+  id: "render_commercial", title: "Render a commercial", permission: "draft",
+  input: z.object({ projectId: uuid, language: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/).nullable().default(null), preset: z.enum(["vertical", "square", "portrait", "landscape"]).optional() }).strict(),
+  description: "Queues a Commercial Studio render on the worker (FFmpeg, no cost). The result is a video asset plus an .srt subtitle file; it is not published anywhere.",
+  run: (ctx, i) => guarded(async () => {
+    const { requestRender } = await import("@/domain/commercial");
+    const r = await requestRender(ctx.workspaceId, actor(ctx), i.projectId, { language: i.language, preset: i.preset });
+    return ok(r, `Render queued (asset ${r.assetId}); it appears in Commercial Studio and the media library when done`);
+  }),
+});

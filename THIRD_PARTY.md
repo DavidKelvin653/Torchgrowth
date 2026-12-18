@@ -42,3 +42,4 @@ SBOM: `pnpm sbom` writes `docs/sbom.cdx.json` (CycloneDX 1.5). Production depend
 | langchain-ai/langgraphjs (MIT) | Evaluated for MVP 3; not added. Durable, resumable orchestration is already provided by Graphile Worker + PostgreSQL; a graph framework would duplicate state and add dependencies. Revisit if mission graphs become complex. |
 | ollama/ollama (MIT) | Supported as a self-hosted model server through its OpenAI-compatible `/v1` API; no code copied or bundled. |
 | pgvector/pgvector (PostgreSQL licence) | Optional for MVP 3 memory (Phase E) when the owner's database provides the extension; not required. |
+| openai/whisper, hexgrad/kokoro, lottie-web, motion-canvas | Evaluated for MVP 4 Phase E (Commercial Studio); not added. The studio renders with the existing FFmpeg + Sharp + opentype.js stack; voiceovers are owner-uploaded audio with a consent confirmation; subtitles come from the owner's own scene text. |

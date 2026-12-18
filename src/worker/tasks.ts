@@ -10,6 +10,7 @@ import { checkConnections, cleanup } from "@/domain/ops";
 import { dispatchDueBots, runBot } from "@/domain/bots/runtime";
 import { BOT_KEYS } from "@/domain/bots/types";
 import { generateDailyReports } from "@/domain/reports";
+import { processCommercialRender } from "@/domain/commercial";
 import { dispatchMissions, planMission, stepMission } from "@/agents/missions";
 import { releaseStaleReservations } from "@/ai/engine";
 import { checkAllProviders } from "@/ai/config";
@@ -27,6 +28,9 @@ export const taskList: TaskList = {
   },
   process_video: async (payload) => {
     await processVideo(VideoPayload.parse(payload).assetId);
+  },
+  render_commercial: async (payload) => {
+    await processCommercialRender(z.object({ renderId: z.string().uuid() }).parse(payload).renderId);
   },
   render_video: async (payload) => {
     await processTemplateVideo(RenderVideoPayload.parse(payload));

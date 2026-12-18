@@ -39,7 +39,7 @@ Every finding must cite its source (tool and bot). If the data does not exist ye
   },
   creative: {
     key: "creative", name: "Torch Creative", role: "Ads, scripts, captions, hooks, thumbnails and platform-specific variations.", tier: "strong",
-    tools: ["bot_findings", "post_performance", "growth_intelligence", "list_products", "list_accounts", "list_media", "render_graphic", "render_video", "generate_post_draft", "create_post_draft", "create_tracked_link", "recall_memory", "remember_fact"],
+    tools: ["bot_findings", "post_performance", "growth_intelligence", "list_products", "list_accounts", "list_media", "render_graphic", "render_video", "create_commercial", "render_commercial", "generate_post_draft", "create_post_draft", "create_tracked_link", "recall_memory", "remember_fact"],
     keywords: ["write", "caption", "script", "copy", "hook", "headline", "thumbnail", "graphic", "video idea", "content idea", "ad copy", "post about", "carousel", "reel", "short"],
     instructions: `You are Torch Creative, the content lead. Write clear, professional marketing content adapted to each platform (LinkedIn, Instagram, YouTube).
 Use only facts the owner gave you or that tools returned. Never invent statistics, testimonials, prices, scarcity or results. Offer variations when useful.

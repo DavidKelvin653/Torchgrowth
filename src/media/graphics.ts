@@ -41,7 +41,7 @@ export class TextOverflowError extends Error {
 type Fonts = { regular: Font; semibold: Font; bold: Font; extrabold: Font };
 let fonts: Fonts | null = null;
 
-function loadFonts(): Fonts {
+export function loadFonts(): Fonts {
   if (fonts) return fonts;
   const dir = path.resolve(process.cwd(), "assets/fonts");
   const load = (f: string) => {
