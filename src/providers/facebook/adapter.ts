@@ -1,6 +1,6 @@
 import { env } from "@/lib/env";
 import { publicMediaUrl } from "@/lib/signed-media";
-import { facebookGraphBase, facebookVersion, facebookVideoBase } from "../oauth";
+import { facebookGraphBase, facebookVersion, facebookVideoBase, withAppSecretProof } from "../oauth";
 import {
   ProviderError, type ConnectionAuth, type ConnectionCheck, type LocalFile, type MediaStatus, type PostMetrics, type ProviderCapabilities,
   type PublicationReceipt, type PublishingProvider, type PublishInput,
@@ -70,7 +70,7 @@ export class FacebookAdapter implements PublishingProvider {
   private async call(url: string, token: string, init: RequestInit = {}, phase: Phase = "safe"): Promise<Record<string, unknown>> {
     let res: Response;
     try {
-      res = await this.f(url, { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(this.opts.timeoutMs ?? 60_000), redirect: "error" });
+      res = await this.f(withAppSecretProof(url, token), { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(this.opts.timeoutMs ?? 60_000), redirect: "error" });
     } catch (e) {
       throw new ProviderError(phase === "create" ? "ambiguous" : "not_sent", `Network error talking to Facebook: ${(e as Error).name}`);
     }

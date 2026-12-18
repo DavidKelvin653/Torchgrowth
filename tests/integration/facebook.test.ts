@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { q, q1, tx } from "@/lib/db";
 import { resetEnvCache } from "@/lib/env";
-import { authForDispatch, completeAccountChoice, completeConnect, confirmConnection, startConnect } from "@/domain/connections";
 import { FacebookAdapter, facebookText } from "@/providers/facebook/adapter";
 import { validatePlatformOptions } from "@/domain/platform-content";
 import { approvePost, createPost, schedulePost } from "@/domain/posts";
@@ -22,7 +21,7 @@ beforeEach(async () => {
   await resetDb();
   owner = await seedOwner();
   ws = await seedWorkspace(owner);
-  Object.assign(process.env, { FACEBOOK_APP_ID: "123456", FACEBOOK_APP_SECRET: "fb-secret", FACEBOOK_REDIRECT_URI: "http://localhost:3000/api/connections/facebook/callback" });
+  Object.assign(process.env, { FACEBOOK_APP_ID: "123456", FACEBOOK_APP_SECRET: "fb-secret", FACEBOOK_REDIRECT_URI: "http://localhost:3000/api/connections/facebook/callback", FACEBOOK_CONFIG_ID: "998877665544" });
   resetEnvCache();
 });
 afterEach(async () => {
@@ -41,59 +40,7 @@ async function graph(h: H) {
   return s;
 }
 
-describe("Facebook Login with Page selection (SIMULATED)", () => {
-  it("exchanges the code, gets a long-lived token, lists Pages with CREATE_CONTENT and lets the owner choose", async () => {
-    const url = new URL(await startConnect("facebook", owner, ws));
-    expect(url.origin + url.pathname).toBe("https://www.facebook.com/v27.0/dialog/oauth");
-    expect(url.searchParams.get("scope")).toBe("pages_show_list,pages_manage_posts,pages_read_engagement,read_insights");
-    const calls: string[] = [];
-    await graph((req, _b, res) => {
-      const u = new URL(req.url!, "http://x");
-      calls.push(`${u.pathname}${u.searchParams.get("grant_type") ? `:${u.searchParams.get("grant_type")}` : ""}`);
-      if (u.pathname === "/v27.0/oauth/access_token" && u.searchParams.get("code") === "CODE") return json(res, 200, { access_token: "short", token_type: "bearer", expires_in: 3600 });
-      if (u.pathname === "/v27.0/oauth/access_token" && u.searchParams.get("grant_type") === "fb_exchange_token") return json(res, 200, { access_token: "long-user", token_type: "bearer", expires_in: 5183944 });
-      if (u.pathname === "/v27.0/me/permissions") return json(res, 200, { data: [{ permission: "pages_manage_posts", status: "granted" }, { permission: "read_insights", status: "declined" }, { permission: "pages_show_list", status: "granted" }] });
-      if (u.pathname === "/v27.0/me/accounts") return json(res, 200, { data: [
-        { id: PAGE, name: "Money Mechanics", access_token: "EAAPAGE", tasks: ["CREATE_CONTENT", "ANALYZE"], picture: { data: { url: "https://x/p.png" } } },
-        { id: "104000000000002", name: "Side Project", access_token: "EAAPAGE2", tasks: ["CREATE_CONTENT"] },
-        { id: "104000000000003", name: "Read-only Page", access_token: "EAAPAGE3", tasks: ["ANALYZE"] },
-      ] });
-      json(res, 404, {});
-    });
-    const r = await completeConnect("facebook", owner, { state: url.searchParams.get("state"), code: "CODE", error: null });
-    expect(r.outcome).toBe("select_account");
-    expect(calls).toEqual(["/v27.0/oauth/access_token", "/v27.0/oauth/access_token:fb_exchange_token", "/v27.0/me/permissions", "/v27.0/me/accounts"]);
-    const stored = await q1<{ choices_ciphertext: string; labels: unknown }>(`SELECT choices_ciphertext, labels FROM oauth_account_choices WHERE id=$1`, [r.choiceId]);
-    expect(stored!.choices_ciphertext).not.toContain("EAAPAGE");
-    expect(stored!.labels).toEqual([{ sub: PAGE, name: "Money Mechanics", picture: "https://x/p.png" }, { sub: "104000000000002", name: "Side Project", picture: null }]); // read-only Page excluded
-    const other = await seedOwner("intruder@example.test");
-    await expect(completeAccountChoice(other, r.choiceId!, PAGE)).rejects.toMatchObject({ code: "CHOICE_INVALID" });
-    await expect(completeAccountChoice(owner, r.choiceId!, "999")).rejects.toMatchObject({ code: "CHOICE_INVALID" });
-    // The failed attempt above consumed the choice: selections are single-use.
-    await expect(completeAccountChoice(owner, r.choiceId!, PAGE)).rejects.toMatchObject({ code: "CHOICE_INVALID" });
-    const url2 = new URL(await startConnect("facebook", owner, ws));
-    const r2 = await completeConnect("facebook", owner, { state: url2.searchParams.get("state"), code: "CODE", error: null });
-    const done = await completeAccountChoice(owner, r2.choiceId!, PAGE);
-    expect(done.outcome).toBe("pending_confirmation");
-    const c = await q1<{ provider: string; author_urn: string; display_name: string; scopes: string[]; token_expires_at: Date }>(`SELECT * FROM social_connections WHERE id=$1`, [done.connectionId]);
-    expect(c).toMatchObject({ provider: "facebook", author_urn: `facebook:page:${PAGE}`, display_name: "Money Mechanics", scopes: ["pages_manage_posts", "pages_show_list"] });
-    expect(c!.token_expires_at.getTime()).toBeGreaterThan(Date.now() + 365 * 86400_000); // Page tokens do not expire
-    await confirmConnection(owner, ws, done.connectionId);
-    expect((await authForDispatch(ws, done.connectionId, `facebook:page:${PAGE}`)).auth.accessToken).toBe("EAAPAGE");
-  });
-  it("refuses logins that share no Page where the user can create content", async () => {
-    const url = new URL(await startConnect("facebook", owner, ws));
-    await graph((req, _b, res) => {
-      const u = new URL(req.url!, "http://x");
-      if (u.pathname.endsWith("/oauth/access_token")) return json(res, 200, { access_token: "t", expires_in: 3600 });
-      if (u.pathname.endsWith("/me/permissions")) return json(res, 200, { data: [] });
-      if (u.pathname.endsWith("/me/accounts")) return json(res, 200, { data: [{ id: PAGE, name: "x", access_token: "a", tasks: ["ANALYZE"] }] });
-      json(res, 404, {});
-    });
-    await expect(completeConnect("facebook", owner, { state: url.searchParams.get("state"), code: "C", error: null })).rejects.toMatchObject({ code: "FACEBOOK_NO_PAGES" });
-  });
-});
-
+// Login and account discovery are covered by meta-unified-login.test.ts (Facebook Login for Business).
 describe("Facebook adapter (SIMULATED Graph API)", () => {
   it("text → /feed, photo → /photos (signed URL), video → graph-video /videos (file_url), each read back", async () => {
     const bodies: Record<string, Record<string, string>> = {};

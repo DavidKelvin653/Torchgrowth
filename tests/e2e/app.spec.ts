@@ -309,7 +309,7 @@ test("MVP 2: tracking bots, tracked link redirect + conversion, daily report, ho
   await expect(page.getByText(/Server is missing YOUTUBE_CLIENT_ID/)).toBeVisible();
   await page.goto("/instagram");
   await expect(page.getByText("Not configured")).toBeVisible();
-  await expect(page.getByText(/Server is missing INSTAGRAM_APP_ID/)).toBeVisible();
+  await expect(page.getByText(/Server is missing FACEBOOK_APP_ID.*FACEBOOK_CONFIG_ID.*Meta Unified Login/)).toBeVisible();
   await expect(page.getByText(/Publishing is blocked here: Instagram downloads media/)).toBeVisible();
   await page.goto("/facebook");
   await expect(page.getByText(/Server is missing FACEBOOK_APP_ID/)).toBeVisible();

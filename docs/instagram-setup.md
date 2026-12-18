@@ -1,5 +1,7 @@
 # Instagram setup (owner)
 
+> **Legacy.** New Meta apps must connect Instagram through Meta Unified Login (Facebook Login for Business): see `docs/meta-unified-login.md`. This standalone Instagram Login flow is kept only for installations that already use it.
+
 Status: implemented against Meta's documentation and tested against a **simulated** Graph API only. Not yet verified with a real Instagram account.
 
 ## What it does

@@ -3,7 +3,7 @@ import { Camera } from "lucide-react";
 import { requireWs } from "@/lib/page";
 import { q, q1 } from "@/lib/db";
 import { env } from "@/lib/env";
-import { oauthProvider } from "@/providers/oauth";
+import { instagramConnectMode, scopeGranted } from "@/providers/oauth";
 import { Badge, Card, CardTitle, CapabilityBadge, Empty, PageHeader, StatusBadge } from "@/components/ui";
 import { InstagramComposer } from "./composer";
 
@@ -11,7 +11,7 @@ export const metadata = { title: "Instagram Studio" };
 
 export default async function InstagramStudio() {
   const { ws } = await requireWs();
-  const prov = oauthProvider("instagram");
+  const mode = instagramConnectMode();
   const conn = await q1<{ id: string; display_name: string | null; status: string; scopes: string[] }>(
     `SELECT id, display_name, status, scopes FROM social_connections WHERE workspace_id=$1 AND provider='instagram' AND status <> 'DISCONNECTED' ORDER BY confirmed_at DESC NULLS LAST LIMIT 1`, [ws.id]);
   const assets = await q<{ id: string; kind: string; original_name: string | null; width: number | null; height: number | null; duration_ms: number | null }>(
@@ -23,15 +23,15 @@ export default async function InstagramStudio() {
        LEFT JOIN LATERAL (SELECT members_reached, reactions, saves, views FROM post_metrics WHERE post_id=p.id ORDER BY captured_at DESC LIMIT 1) m ON true
       WHERE p.workspace_id=$1 AND c.provider='instagram' ORDER BY p.created_at DESC LIMIT 20`, [ws.id]);
   const publicBase = /^https:\/\//.test(env().APP_BASE_URL) && !/\/\/(localhost|127\.)/.test(env().APP_BASE_URL);
-  const state = !prov.configured() ? "not_configured" : !conn ? "needs_connection" : conn.status !== "ACTIVE" ? "permission_restricted" : "connected";
-  const noInsights = conn && !conn.scopes.includes("instagram_business_manage_insights");
+  const state = !mode.via ? "not_configured" : !conn ? "needs_connection" : conn.status !== "ACTIVE" ? "permission_restricted" : "connected";
+  const noInsights = conn && !scopeGranted(conn.scopes, "instagram_business_manage_insights");
   const TYPE: Record<string, string> = { IMAGE: "Image", REELS: "Reel", CAROUSEL: "Carousel" };
   return (
     <>
       <PageHeader title="Instagram Studio" subtitle="Images, Reels and carousels for an Instagram professional account through Meta's official Instagram API. Every post needs your approval." />
       <Card className="mb-4">
         <CardTitle icon={<Camera size={20} />} title={conn?.display_name ?? "Instagram account"} action={<CapabilityBadge status={state} />} />
-        {state === "not_configured" && <p className="text-sm text-muted">Server is missing {prov.missingConfig().join(", ")}. See docs/instagram-setup.md.</p>}
+        {state === "not_configured" && <p className="text-sm text-muted">Server is missing {mode.missing.join(", ")}. Instagram accounts connect through Meta Unified Login; see docs/meta-unified-login.md.</p>}
         {state === "needs_connection" && <p className="text-sm text-muted"><Link className="text-ember underline" href="/connections">Connect your Instagram professional account</Link> and confirm it.</p>}
         {conn && conn.status !== "ACTIVE" && <p className="text-sm text-warn">Status: {conn.status.toLowerCase().replace("_", " ")}. Fix it in Connected Accounts.</p>}
         {noInsights && <p className="mt-1 text-sm text-warn">Insights permission was not granted, so analytics for this account are unavailable.</p>}

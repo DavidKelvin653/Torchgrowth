@@ -8,8 +8,8 @@ import { cn } from "@/components/ui";
 
 export type PlatformId = "instagram" | "facebook" | "linkedin" | "youtube" | "tiktok";
 export type Access = { kind: "details" | "analytics" | "publish"; label: string; requested: boolean; note?: string };
-export type Account = { id: string; name: string; avatarUrl: string | null; kindLabel: string; status: string; handle?: string | null };
-export type Platform = { id: PlatformId; label: string; configured: boolean; missing: string[]; accountKind: string; access: Access[]; account: Account | null };
+export type Account = { id: string; name: string; avatarUrl: string | null; kindLabel: string; status: string; handle?: string | null; via?: string };
+export type Platform = { id: PlatformId; label: string; startVia: string; note: string | null; configured: boolean; missing: string[]; accountKind: string; access: Access[]; account: Account | null };
 
 /** Official platform marks, drawn as simple inline SVGs (no external requests). */
 export function PlatformMark({ id, size = 44 }: { id: PlatformId; size?: number }) {
@@ -49,7 +49,7 @@ export function ConnectFlow({ workspaces, current, platforms, initial }: { works
   const brand = workspaces.find((w) => w.id === current)!;
   const acc = p.account;
   const pending = acc?.status === "PENDING_CONFIRMATION";
-  const start = (reconnectConnectionId?: string) => run(async () => { const r = await api<{ url: string }>(`/api/connections/${p.id}/start`, { body: reconnectConnectionId ? { reconnectConnectionId } : {} }); window.location.href = r.url; }, { refresh: false });
+  const start = (reconnectConnectionId?: string) => run(async () => { const r = await api<{ url: string }>(`/api/connections/${reconnectConnectionId && acc?.via ? acc.via : p.startVia}/start`, { body: reconnectConnectionId ? { reconnectConnectionId } : {} }); window.location.href = r.url; }, { refresh: false });
   const choose = (id: PlatformId) => { setSel(id); setAck(false); router.replace(`/connections?p=${id}`, { scroll: false }); };
 
   return (
@@ -114,6 +114,7 @@ export function ConnectFlow({ workspaces, current, platforms, initial }: { works
           </li>); })}
       </ul>
       <p className="mt-5 flex items-center gap-3 text-muted"><Lock size={20} aria-hidden />Nothing will be posted when you connect.</p>
+      {p.note && <p className="mt-2 text-sm text-muted">{p.note}</p>}
 
       {!p.configured && <p role="note" className="mt-4 rounded-[12px] border border-warn/40 bg-warn/10 p-3 text-sm">{p.label} is not set up on this server yet (missing {p.missing.join(", ")}). See the setup guide in docs, then restart the server.</p>}
       {pending && acc ? (

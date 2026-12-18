@@ -32,6 +32,8 @@ const schema = z.object({
   FACEBOOK_APP_ID: z.string().default(""),
   FACEBOOK_APP_SECRET: z.string().default(""),
   FACEBOOK_REDIRECT_URI: z.string().default(""),
+  /** Facebook Login for Business configuration ID (Meta Unified Login for Facebook Pages + Instagram). Not a secret, but server-side only. */
+  FACEBOOK_CONFIG_ID: z.string().regex(/^\d{5,25}$/, "FACEBOOK_CONFIG_ID must be the numeric configuration ID").optional().or(z.literal("")).default(""),
   // Messaging (email/WhatsApp): live sending stays off unless this is explicitly enabled AND the owner authorizes each channel.
   MESSAGING_LIVE_ENABLED: z.string().optional().transform((v) => v === "1" || v === "true"),
   // Tests only: send live-provider requests to a fake server instead of api.resend.com / api.postmarkapp.com / graph.facebook.com.

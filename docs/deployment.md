@@ -37,6 +37,9 @@ The installable web app above is the supported way to put Torch Growth on an And
 
 Not done in the build environment: no APK was built here, because a TWA must point at your real HTTPS domain, which does not exist until you deploy.
 
+## Meta (Facebook Pages + Instagram)
+Facebook Pages and Instagram professional accounts connect through Meta Unified Login (Facebook Login for Business). Set `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, `FACEBOOK_REDIRECT_URI` (`https://<host>/api/connections/facebook/callback`) and `FACEBOOK_CONFIG_ID`. Dashboard settings and the live-verification checklist are in `docs/meta-unified-login.md`. Keep `ALLOW_LIVE_PUBLISH=false` until live publishing is authorised.
+
 ## Upgrades
 `git pull && docker compose up -d --build`. Migrations run automatically (transactional, advisory-locked). The worker drains in-flight jobs on SIGTERM (60 s grace). A send interrupted by a hard kill becomes `NEEDS_RECONCILIATION`; it is never resent blindly.
 

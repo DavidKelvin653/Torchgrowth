@@ -6,7 +6,7 @@ import { env, linkedinConfigured, mockProviderAllowed } from "@/lib/env";
 import { Badge, Card, CardTitle, Empty, fmtDate } from "@/components/ui";
 import { ConnectionActions, GoogleAdsAndMock } from "./actions";
 import { ConnectFlow, type Platform, type PlatformId } from "./connect-flow";
-import { oauthProvider } from "@/providers/oauth";
+import { instagramConnectMode, oauthProvider } from "@/providers/oauth";
 
 export const metadata = { title: "Connected Accounts" };
 const PLATFORM_LABEL: Record<string, string> = { linkedin: "LinkedIn personal profile", youtube: "YouTube channel", google_ads: "Google Ads account (reporting only)", instagram: "Instagram professional account", facebook: "Facebook Page", tiktok: "TikTok account", mock: "MOCK account" };
@@ -21,7 +21,11 @@ const STATUS: Record<string, { tone: "ok" | "warn" | "bad" | "muted"; label: str
 
 const ERRORS: Record<string, string> = {
   OAUTH_STATE_INVALID: "The connection link expired or was already used. Start again.",
-  OAUTH_DENIED: "LinkedIn authorization was cancelled or not granted.",
+  OAUTH_DENIED: "The platform's authorization was cancelled or not granted.",
+  META_NO_ASSETS: "Meta did not share any Facebook Page or Instagram professional account with Torch Growth. Connect again and select at least one (and allow Page and Instagram access).",
+  META_PERMISSION_MISSING: "Meta refused a request because a permission was not granted. Connect again and allow the requested permissions.",
+  RECONNECT_ACCOUNT_NOT_GRANTED: "That account was not included when you signed in to Meta. Reconnect and select it in Meta's dialog.",
+  REAUTH_REQUIRED: "The platform reports the authorization as expired or removed. Connect again.",
   OIDC_REQUIRED: "LinkedIn did not return an identity. Enable 'Sign In with LinkedIn using OpenID Connect' on the LinkedIn app.",
   OAUTH_EXCHANGE_FAILED: "LinkedIn rejected the code exchange. Check client ID/secret and redirect URL.",
 };
@@ -38,7 +42,7 @@ function accessFor(id: PlatformId, linkedinScopes: string): Platform["access"] {
         { kind: "publish", label: "Publish approved posts", requested: true }];
     }
     case "youtube": return [{ kind: "details", label: "View channel details", requested: true }, { kind: "analytics", label: "Read analytics and comments", requested: true }, { kind: "publish", label: "Upload approved videos", requested: true }];
-    case "instagram": return [{ kind: "details", label: "View account details", requested: true }, { kind: "analytics", label: "Read insights and comments", requested: true }, { kind: "publish", label: "Publish approved posts", requested: true }];
+    case "instagram": return [{ kind: "details", label: "View account details", requested: true }, { kind: "analytics", label: "Read insights, read and moderate comments", requested: true }, { kind: "publish", label: "Publish approved posts", requested: true }];
     case "facebook": return [{ kind: "details", label: "View Pages you manage", requested: true }, { kind: "analytics", label: "Read engagement and insights", requested: true }, { kind: "publish", label: "Publish approved posts", requested: true }];
     case "tiktok": return [{ kind: "details", label: "View profile details", requested: true }, { kind: "analytics", label: "Read video statistics", requested: true }, { kind: "publish", label: "Publish approved videos", requested: true }];
   }
@@ -54,8 +58,11 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
     const prov = oauthProvider(id);
     const live = rows.filter((c) => c.provider === id && c.status !== "DISCONNECTED");
     const c = live.find((x) => x.status === "PENDING_CONFIRMATION") ?? live.find((x) => x.status === "ACTIVE") ?? live[0];
-    return { id, label: id === "facebook" ? "Facebook" : prov.label, configured: id === "linkedin" ? linkedinConfigured() : prov.configured(), missing: prov.missingConfig(), accountKind: KIND[id], access: accessFor(id, e.LINKEDIN_SCOPES),
-      account: c ? { id: c.id, name: c.display_name ?? `${prov.label} account`, avatarUrl: c.avatar_url, kindLabel: KIND[id], status: c.status, handle: c.external_handle } : null };
+    const ig = id === "instagram" ? instagramConnectMode() : null;
+    const meta = id === "facebook" || ig?.via === "facebook";
+    return { id, label: id === "facebook" ? "Facebook" : prov.label, startVia: ig?.via ?? id, note: meta ? "One Meta login connects your Facebook Pages and Instagram professional accounts. You choose which ones next." : null,
+      configured: id === "linkedin" ? linkedinConfigured() : ig ? Boolean(ig.via) : prov.configured(), missing: ig ? ig.missing : prov.missingConfig(), accountKind: KIND[id], access: accessFor(id, e.LINKEDIN_SCOPES),
+      account: c ? { id: c.id, name: c.display_name ?? `${prov.label} account`, avatarUrl: c.avatar_url, kindLabel: KIND[id], status: c.status, handle: c.external_handle, via: c.provider === "instagram" && c.author_urn.startsWith("instagram:fb:") ? "facebook" : c.provider } : null };
   });
   const lastProvider = sp.p && (ORDER as string[]).includes(sp.p) ? (sp.p as PlatformId) : (platforms.find((p) => p.account?.status === "PENDING_CONFIRMATION")?.id ?? "linkedin");
   return (
@@ -95,7 +102,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
                     {c.statusReason && <p className="mt-2 text-sm text-warn">{c.statusReason}</p>}
                     {c.lastCheckDetail && <p className="mt-1 text-xs text-muted">Last health check: {c.lastCheckOk === false ? "✕" : c.lastCheckOk ? "✓" : "•"} {c.lastCheckDetail}</p>}
                     {c.pendingDisplayName && <p className="mt-2 text-sm text-bad">Last reconnect returned: {c.pendingDisplayName} (ref {c.pendingAccountRef}). Not bound.</p>}
-                    <ConnectionActions id={c.id} status={c.status} name={c.displayName ?? "this account"} workspace={ws.name} isMock={c.isMock} provider={c.provider} />
+                    <ConnectionActions id={c.id} status={c.status} name={c.displayName ?? "this account"} workspace={ws.name} isMock={c.isMock} provider={c.connectVia} />
                   </li>
                 );
               })}

@@ -1,13 +1,15 @@
 import { env } from "@/lib/env";
 import { publicMediaUrl } from "@/lib/signed-media";
-import { instagramGraphBase, instagramVersion } from "../oauth";
+import { facebookGraphBase, facebookVersion, instagramGraphBase, instagramVersion, withAppSecretProof } from "../oauth";
 import {
   ProviderError, type ConnectionAuth, type ConnectionCheck, type LocalFile, type MediaStatus, type PostMetrics, type ProviderCapabilities,
   type PublicationReceipt, type PublishingProvider, type PublishInput,
 } from "../types";
 
 /**
- * Instagram API with Instagram Login (host graph.instagram.com). Flow and field names are taken from Meta's
+ * Instagram API with Instagram Login (host graph.instagram.com, author `instagram:user:<id>`) or with Facebook Login
+ * for Business / Unified Login (host graph.facebook.com, author `instagram:fb:<id>`, Page or system-user token). The
+ * publishing, insights and comment endpoints are the same on both hosts. Flow and field names are taken from Meta's
  * "Publish Content" guide and the IG User Media / Media Publish / Content Publishing Limit / IG Media Insights
  * references:
  *   1. POST /{ig-id}/media            (image_url | video_url + media_type=REELS | is_carousel_item | media_type=CAROUSEL + children)
@@ -86,6 +88,8 @@ export function captionProblems(text: string): string[] {
   return p;
 }
 
+/** Placeholder replaced by the connection's Graph host when the request is sent. */
+const HOST = "graph-host:";
 type GraphError = { error?: { message?: string; type?: string; code?: number; error_subcode?: number; fbtrace_id?: string; is_transient?: boolean } };
 type Phase = "safe" | "create";
 type ContainerStatus = "EXPIRED" | "ERROR" | "FINISHED" | "IN_PROGRESS" | "PUBLISHED";
@@ -115,13 +119,25 @@ export class InstagramAdapter implements PublishingProvider {
   }
 
   private igId(auth: ConnectionAuth) {
-    const id = auth.authorUrn.replace("instagram:user:", "");
-    if (!/^\d{5,25}$/.test(id)) throw new ProviderError("validation", "Connected Instagram account ID is invalid; reconnect Instagram");
-    return id;
+    const m = /^instagram:(user|fb):(\d{5,25})$/.exec(auth.authorUrn);
+    if (!m) throw new ProviderError("validation", "Connected Instagram account ID is invalid; reconnect Instagram");
+    this.fbTokens[m[1] === "fb" ? "add" : "delete"](auth.accessToken);
+    return m[2]!;
   }
+  /**
+   * Tokens of Facebook-Login connections (host graph.facebook.com). Keyed by token rather than stored as instance
+   * state, so concurrent calls for different connections never share a host. Held in memory only, never logged.
+   */
+  private fbTokens = new Set<string>();
+  private isFb(auth: ConnectionAuth) { return auth.authorUrn.startsWith("instagram:fb:"); }
   private url(path: string, params: Record<string, string> = {}) {
     const q = new URLSearchParams(params).toString();
-    return `${instagramGraphBase()}/${instagramVersion()}/${path}${q ? `?${q}` : ""}`;
+    return `${HOST}/${path}${q ? `?${q}` : ""}`;
+  }
+  private resolve(url: string, token: string) {
+    const base = this.fbTokens.has(token) ? `${facebookGraphBase()}/${facebookVersion()}` : `${instagramGraphBase()}/${instagramVersion()}`;
+    const full = url.startsWith(HOST) ? base + url.slice(HOST.length) : url;
+    return this.fbTokens.has(token) ? withAppSecretProof(full, token) : full;
   }
 
   private async classify(res: Response, phase: Phase): Promise<never> {
@@ -140,7 +156,7 @@ export class InstagramAdapter implements PublishingProvider {
     const { token, ...rest } = init;
     let res: Response;
     try {
-      res = await this.f(url, { ...rest, headers: { ...(rest.headers ?? {}), Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(this.opts.timeoutMs ?? 60_000), redirect: "error" });
+      res = await this.f(this.resolve(url, token), { ...rest, headers: { ...(rest.headers ?? {}), Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(this.opts.timeoutMs ?? 60_000), redirect: "error" });
     } catch (e) {
       throw new ProviderError(phase === "create" ? "ambiguous" : "not_sent", `Network error talking to Instagram: ${(e as Error).name}`);
     }
@@ -167,7 +183,7 @@ export class InstagramAdapter implements PublishingProvider {
 
   private assertPublicBase() {
     const base = new URL(env().APP_BASE_URL);
-    const testing = env().NODE_ENV !== "production" && Boolean(process.env.INSTAGRAM_API_BASE_OVERRIDE);
+    const testing = env().NODE_ENV !== "production" && Boolean(process.env.INSTAGRAM_API_BASE_OVERRIDE || process.env.FACEBOOK_API_BASE_OVERRIDE);
     if (!testing && (base.protocol !== "https:" || /^(localhost|127\.|10\.|192\.168\.|0\.0\.0\.0)/.test(base.hostname)))
       throw new ProviderError("validation", "Instagram downloads media from a public HTTPS address. Set APP_BASE_URL to the app's public https:// URL before publishing to Instagram.");
   }
@@ -274,7 +290,8 @@ export class InstagramAdapter implements PublishingProvider {
   async checkConnection(auth: ConnectionAuth): Promise<ConnectionCheck> {
     const igId = this.igId(auth);
     try {
-      const j = await this.call(this.url("me", { fields: "user_id,username" }), { token: auth.accessToken });
+      // Facebook-Login tokens belong to a Page or system user, so ask for the IG user itself; Instagram-Login tokens use /me.
+      const j = await this.call(this.isFb(auth) ? this.url(igId, { fields: "id,username" }) : this.url("me", { fields: "user_id,username" }), { token: auth.accessToken });
       const id = String(j.user_id ?? j.id ?? "");
       if (id !== igId) return { ok: false, subject: id, detail: "Token now belongs to a different Instagram account" };
       return { ok: true, subject: id, detail: "Token accepted by Instagram" };
@@ -289,6 +306,7 @@ export class InstagramAdapter implements PublishingProvider {
    * Unavailable metrics stay null (the API returns an empty set rather than 0). Data can lag up to 48 hours.
    */
   async fetchPostMetrics(auth: ConnectionAuth, mediaId: string): Promise<PostMetrics & { views: number | null; saves: number | null; avgViewDurationS: number | null }> {
+    this.igId(auth);
     const token = auth.accessToken;
     const m = await this.call(this.url(mediaId, { fields: "id,media_type,media_product_type,like_count,comments_count" }), { token });
     const out = { impressions: null as number | null, membersReached: null as number | null, reactions: num(m.like_count), comments: num(m.comments_count), reshares: null as number | null, clicks: null as number | null,
@@ -321,10 +339,33 @@ export class InstagramAdapter implements PublishingProvider {
     return out;
   }
 
-  /** Recent comments on a post (needs instagram_business_manage_comments). */
-  async listComments(auth: ConnectionAuth, mediaId: string): Promise<{ id: string; text: string; timestamp?: string }[]> {
-    const j = await this.call(this.url(`${mediaId}/comments`, { fields: "id,text,timestamp" }), { token: auth.accessToken });
-    return ((j.data ?? []) as { id: string; text?: string; timestamp?: string }[]).filter((c) => c.id && c.text).map((c) => ({ id: String(c.id), text: String(c.text), timestamp: c.timestamp }));
+  /** Recent comments on a post (instagram_business_manage_comments, or instagram_manage_comments via Facebook Login). */
+  async listComments(auth: ConnectionAuth, mediaId: string): Promise<{ id: string; text: string; timestamp?: string; username?: string; hidden?: boolean }[]> {
+    this.igId(auth);
+    if (!/^\d+$/.test(mediaId)) throw new ProviderError("validation", "Invalid Instagram media ID");
+    const j = await this.call(this.url(`${mediaId}/comments`, { fields: "id,text,timestamp,username,hidden" }), { token: auth.accessToken });
+    return ((j.data ?? []) as { id: string; text?: string; timestamp?: string; username?: string; hidden?: boolean }[]).filter((c) => c.id && c.text)
+      .map((c) => ({ id: String(c.id), text: String(c.text), timestamp: c.timestamp, username: c.username, hidden: c.hidden }));
+  }
+
+  /** Reply publicly to a comment (POST /{ig-comment-id}/replies). Callers must have the owner's approval first. */
+  async replyToComment(auth: ConnectionAuth, commentId: string, message: string): Promise<{ id: string }> {
+    this.igId(auth);
+    if (!/^\d+$/.test(commentId)) throw new ProviderError("validation", "Invalid Instagram comment ID");
+    const text = message.trim();
+    if (!text || [...text].length > IG_LIMITS.caption) throw new ProviderError("validation", "Replies must be 1–2200 characters");
+    const j = await this.post(`${commentId}/replies`, auth.accessToken, { message: text }, "create");
+    const id = String(j.id ?? "");
+    if (!/^\d+$/.test(id)) throw new ProviderError("ambiguous", "Instagram accepted the reply but returned no ID; check the post before replying again");
+    return { id };
+  }
+
+  /** Hide or unhide a comment (POST /{ig-comment-id} hide=true|false). */
+  async setCommentHidden(auth: ConnectionAuth, commentId: string, hide: boolean): Promise<boolean> {
+    this.igId(auth);
+    if (!/^\d+$/.test(commentId)) throw new ProviderError("validation", "Invalid Instagram comment ID");
+    const j = await this.post(commentId, auth.accessToken, { hide: String(hide) });
+    return j.success === true;
   }
 }
 

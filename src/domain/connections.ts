@@ -4,13 +4,13 @@ import { mockProviderAllowed } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
 import { audit, notify } from "@/lib/audit";
 import { personUrn } from "@/providers/linkedin/oauth";
-import { oauthProvider, pkcePair, publishScopeFor, type OAuthIdentity } from "@/providers/oauth";
+import { canPublishWith, missingMetaPermissions, oauthProvider, pkcePair, publishScopeFor, scopeGranted, type OAuthIdentity } from "@/providers/oauth";
 import type { ConnectionAuth } from "@/providers/types";
 
 export type ConnectionRow = {
   id: string;
   workspace_id: string;
-  provider: "linkedin" | "youtube" | "instagram" | "mock";
+  provider: "linkedin" | "youtube" | "instagram" | "facebook" | "tiktok" | "google_ads" | "mock";
   external_account_id: string;
   author_urn: string;
   display_name: string | null;
@@ -45,7 +45,9 @@ export function publicConnection(c: ConnectionRow) {
     status: c.status,
     statusReason: c.status_reason,
     scopes: c.scopes,
-    canPublish: c.scopes.includes(PUBLISH_SCOPE),
+    canPublish: canPublishWith(c.provider, c.scopes),
+    /** OAuth flow used to (re)connect this account. */
+    connectVia: c.provider === "instagram" && c.author_urn.startsWith("instagram:fb:") ? "facebook" : c.provider,
     tokenExpiresAt: c.token_expires_at,
     confirmedAt: c.confirmed_at,
     lastCheckedAt: c.last_checked_at,
@@ -68,7 +70,8 @@ export async function startConnect(platform: string, userId: string, workspaceId
   const prov = oauthProvider(platform);
   if (!prov.configured()) throw new AppError(`${platform.toUpperCase()}_NOT_CONFIGURED`, `${prov.label} app credentials are not configured on the server (missing ${prov.missingConfig().join(", ")}).`, 503);
   if (reconnectConnectionId) {
-    const c = await q1(`SELECT 1 FROM social_connections WHERE id=$1 AND workspace_id=$2 AND provider=$3`, [reconnectConnectionId, workspaceId, platform]);
+    // Instagram accounts connected through Meta Unified Login reconnect through the Facebook login.
+    const c = await q1(`SELECT 1 FROM social_connections WHERE id=$1 AND workspace_id=$2 AND (provider=$3 OR ($3='facebook' AND provider='instagram' AND author_urn LIKE 'instagram:fb:%'))`, [reconnectConnectionId, workspaceId, platform]);
     if (!c) throw notFound("Connected account");
   }
   const state = randomToken(32);
@@ -115,35 +118,61 @@ export async function completeConnect(
   const codeVerifier = st.code_verifier_ciphertext ? decryptSecret(st.code_verifier_ciphertext, `oauth_state:${st.id}`) : undefined;
 
   const ident = await (identify ?? prov.identify.bind(prov))(params.code, { nonce: st.nonce, codeVerifier });
-  // Several accounts (e.g. Facebook Pages): store the encrypted candidates and let the owner choose.
-  if (ident.choices && ident.choices.length > 1) {
+  // Reconnecting one account from a multi-account login (Meta Unified Login): refresh exactly that account.
+  if (ident.choices && ident.choices.length && st.purpose === "reconnect" && st.reconnect_connection_id) {
+    const ex = await q1<{ provider: string; external_account_id: string }>(`SELECT provider, external_account_id FROM social_connections WHERE id=$1 AND workspace_id=$2`, [st.reconnect_connection_id, st.workspace_id]);
+    const same = ex && ident.choices.find((c) => (c.provider ?? platform) === ex.provider && c.sub === ex.external_account_id);
+    if (!same) throw new AppError("RECONNECT_ACCOUNT_NOT_GRANTED", "That account was not included in this login. Connect again and select it in Meta's dialog.", 400);
+    return bindIdentity(st, userId, ex!.provider, same);
+  }
+  // Several accounts (e.g. Facebook Pages and Instagram accounts): store the encrypted candidates and let the owner choose.
+  if (ident.choices && (ident.choices.length > 1 || ident.grantedScopes)) {
+    const labels = ident.choices.map((c) => ({ key: `${c.provider ?? platform}:${c.sub}`, provider: c.provider ?? platform, sub: c.sub, name: c.name ?? c.sub, picture: c.picture ?? null, kind: c.kindLabel ?? null,
+      canPublish: canPublishWith(c.provider ?? platform, c.scopes) }));
+    const meta = ident.grantedScopes ? { missing: missingMetaPermissions(ident.grantedScopes), tokenType: ident.tokenType ?? null, expiresAt: ident.tokenExpiresAt ?? null } : null;
     const choice = await q1<{ id: string }>(
       `INSERT INTO oauth_account_choices(user_id, workspace_id, provider, purpose, reconnect_connection_id, choices_ciphertext, labels) VALUES ($1,$2,$3,$4,$5,'pending',$6) RETURNING id`,
-      [userId, st.workspace_id, platform, st.purpose, st.reconnect_connection_id, JSON.stringify(ident.choices.map((c) => ({ sub: c.sub, name: c.name ?? c.sub, picture: c.picture ?? null })))]);
+      [userId, st.workspace_id, platform, st.purpose, st.reconnect_connection_id, JSON.stringify(meta ? { items: labels, meta } : labels)]);
     await q(`UPDATE oauth_account_choices SET choices_ciphertext=$2 WHERE id=$1`, [choice!.id, encryptSecret(JSON.stringify(ident.choices), `oauth_choice:${choice!.id}`).ciphertext]);
     return { workspaceId: st.workspace_id, connectionId: "", outcome: "select_account" as const, choiceId: choice!.id };
   }
   const single = ident.choices?.length === 1 ? { ...ident.choices[0]!, choices: undefined } : ident;
-  return bindIdentity(st, userId, platform, single);
+  return bindIdentity(st, userId, single.provider ?? platform, single);
 }
 
 type StateInfo = { workspace_id: string; purpose: string; reconnect_connection_id: string | null };
 
-/** Owner picked one account (e.g. a Facebook Page) after OAuth. Single use, expires after 15 minutes. */
-export async function completeAccountChoice(userId: string, choiceId: string, sub: string) {
+export type ChoiceLabel = { key: string; provider: string; sub: string; name: string; picture: string | null; kind: string | null; canPublish: boolean };
+const normLabels = (provider: string, raw: unknown): { items: ChoiceLabel[]; meta: { missing: string[]; tokenType: string | null; expiresAt: number | null } | null } => {
+  if (Array.isArray(raw)) return { items: (raw as { sub: string; name: string; picture: string | null }[]).map((l) => ({ key: `${provider}:${l.sub}`, provider, sub: l.sub, name: l.name, picture: l.picture, kind: null, canPublish: true })), meta: null };
+  return raw as { items: ChoiceLabel[]; meta: { missing: string[]; tokenType: string | null; expiresAt: number | null } };
+};
+
+/**
+ * Owner picked one or more accounts (e.g. Facebook Pages and Instagram accounts) after OAuth. Single use, expires
+ * after 15 minutes; only accounts offered by that login can be bound. Each becomes its own unconfirmed connection.
+ */
+export async function completeAccountChoice(userId: string, choiceId: string, keys: string | string[]) {
+  const wanted = [...new Set(Array.isArray(keys) ? keys : [keys])];
+  if (!wanted.length) throw new AppError("CHOICE_EMPTY", "Select at least one account", 400);
   const ch = await q1<{ id: string; workspace_id: string; provider: string; purpose: string; reconnect_connection_id: string | null; choices_ciphertext: string }>(
     `UPDATE oauth_account_choices SET consumed_at=now() WHERE id=$1 AND user_id=$2 AND consumed_at IS NULL AND expires_at > now() RETURNING *`, [choiceId, userId]);
   if (!ch) throw new AppError("CHOICE_INVALID", "This selection has expired or was already used. Connect again.", 400);
   const choices = JSON.parse(decryptSecret(ch.choices_ciphertext, `oauth_choice:${ch.id}`)) as OAuthIdentity[];
-  const picked = choices.find((c) => c.sub === sub);
-  if (!picked) throw new AppError("CHOICE_INVALID", "That account was not offered", 400);
+  const keyOf = (c: OAuthIdentity) => `${c.provider ?? ch.provider}:${c.sub}`;
+  // Legacy single-choice callers send the bare account ID.
+  const picked = wanted.map((k) => choices.find((c) => keyOf(c) === k || c.sub === k));
   await q(`UPDATE oauth_account_choices SET choices_ciphertext='consumed' WHERE id=$1`, [ch.id]);
-  return bindIdentity(ch, userId, ch.provider, picked);
+  if (picked.some((p) => !p)) throw new AppError("CHOICE_INVALID", "That account was not offered", 400);
+  const results = [];
+  for (const p of picked) results.push({ provider: p!.provider ?? ch.provider, name: p!.name ?? p!.sub, ...(await bindIdentity(ch, userId, p!.provider ?? ch.provider, p!)) });
+  const first = results[0]!;
+  return { ...first, connections: results.map((r) => ({ id: r.connectionId, provider: r.provider, name: r.name, outcome: r.outcome })) };
 }
 
 export async function accountChoiceLabels(userId: string, choiceId: string) {
-  return q1<{ provider: string; labels: { sub: string; name: string; picture: string | null }[] }>(
-    `SELECT provider, labels FROM oauth_account_choices WHERE id=$1 AND user_id=$2 AND consumed_at IS NULL AND expires_at > now()`, [choiceId, userId]);
+  const r = await q1<{ provider: string; labels: unknown }>(`SELECT provider, labels FROM oauth_account_choices WHERE id=$1 AND user_id=$2 AND consumed_at IS NULL AND expires_at > now()`, [choiceId, userId]);
+  return r ? { provider: r.provider, ...normLabels(r.provider, r.labels) } : null;
 }
 
 async function bindIdentity(st: StateInfo, userId: string, platform: string, ident: OAuthIdentity): Promise<{ workspaceId: string; connectionId: string; outcome: "pending_confirmation" | "reconnected" | "mismatch" | "select_account"; choiceId?: string }> {
@@ -277,6 +306,13 @@ export async function confirmConnection(userId: string, workspaceId: string, con
   });
 }
 
+function disconnectHint(provider: string) {
+  if (provider === "facebook" || provider === "instagram")
+    return "Disconnected in Torch. Meta access for other Pages or accounts from the same login is unchanged; to remove Torch Growth entirely, open Meta Business Settings > Integrations > Connected apps (or Facebook Settings > Business integrations) and remove it.";
+  if (provider === "linkedin") return "Disconnected locally. Remove app access at LinkedIn Settings > Data privacy > Permitted services if desired.";
+  return "Disconnected locally. You can also remove Torch Growth's access in the platform's own app settings.";
+}
+
 export async function disconnectConnection(userId: string, workspaceId: string, connectionId: string) {
   const conn = await q1<ConnectionRow>(`SELECT * FROM social_connections WHERE id=$1 AND workspace_id=$2`, [connectionId, workspaceId]);
   if (!conn) throw notFound("Connected account");
@@ -293,7 +329,7 @@ export async function disconnectConnection(userId: string, workspaceId: string, 
     await q(
       `UPDATE social_connections SET status='DISCONNECTED', token_ciphertext=NULL, refresh_ciphertext=NULL, confirmed_at=NULL,
           status_reason=$2, updated_at=now() WHERE id=$1`,
-      [connectionId, revoked ? "Disconnected; token revoked at LinkedIn" : "Disconnected locally. Remove app access at LinkedIn Settings > Data privacy > Permitted services if desired."],
+      [connectionId, revoked ? `Disconnected; token revoked at ${conn.provider === "linkedin" ? "LinkedIn" : "the platform"}` : disconnectHint(conn.provider)],
       c,
     );
     await q(`UPDATE campaigns SET status='PAUSED', updated_at=now() WHERE connection_id=$1 AND status='ACTIVE'`, [connectionId], c);
@@ -314,7 +350,7 @@ export async function authForDispatch(workspaceId: string, connectionId: string,
   if (conn.status === "REAUTH_REQUIRED" || !conn.token_ciphertext) throw new AppError("REAUTH_REQUIRED", "Account must be reconnected", 401);
   if (conn.status !== "ACTIVE" || !conn.confirmed_at) throw new AppError("CONNECTION_NOT_ACTIVE", `Account is ${conn.status}; owner confirmation required`, 409);
   const needScope = publishScopeFor(conn.provider);
-  if (!conn.scopes.includes(needScope)) throw new AppError("MISSING_SCOPE", `Account is missing the ${needScope} permission`, 403);
+  if (!scopeGranted(conn.scopes, needScope)) throw new AppError("MISSING_SCOPE", `Account is missing the ${needScope} permission`, 403);
   const refreshed = await refreshIfNeeded(conn);
   if (refreshed) return { auth: { accessToken: refreshed, authorUrn: conn.author_urn, connectionId: conn.id }, provider: conn.provider };
   if (conn.token_expires_at && conn.token_expires_at.getTime() < Date.now() + 60_000) {

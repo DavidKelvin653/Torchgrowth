@@ -4,6 +4,7 @@ import { AppError, notFound } from "@/lib/errors";
 import { audit } from "@/lib/audit";
 import { log } from "@/lib/log";
 import { getProvider } from "@/providers/registry";
+import { scopeAliases } from "@/providers/oauth";
 import { ProviderError, type PostMetrics, type PublishingProvider } from "@/providers/types";
 import { authForDispatch, markReauth } from "./connections";
 
@@ -37,12 +38,12 @@ export async function collectMetrics(deps: { now?: Date; provider?: (name: strin
        FROM publications pb JOIN social_connections sc ON sc.id = pb.connection_id
        LEFT JOIN post_metrics m ON m.post_id = pb.post_id AND m.source = 'provider_api'
       WHERE NOT pb.is_mock AND sc.status = 'ACTIVE'
-        AND EXISTS (SELECT 1 FROM jsonb_each_text($1::jsonb) s WHERE s.key = sc.provider AND s.value = ANY(sc.scopes))
+        AND EXISTS (SELECT 1 FROM jsonb_each($1::jsonb) s, jsonb_array_elements_text(s.value) v WHERE s.key = sc.provider AND v = ANY(sc.scopes))
         AND pb.provider_post_id NOT LIKE 'owner-confirmed:%' AND ($3::uuid IS NULL OR pb.workspace_id = $3)
         AND pb.accepted_at > $2::timestamptz - interval '8 days' AND pb.accepted_at < $2::timestamptz - interval '1 hour'
       GROUP BY pb.post_id, pb.workspace_id, pb.connection_id, pb.author_urn, pb.provider, pb.provider_post_id, pb.accepted_at
       ORDER BY pb.accepted_at`,
-    [JSON.stringify(ANALYTICS_SCOPES), now, deps.workspaceId ?? null],
+    [JSON.stringify(Object.fromEntries(Object.entries(ANALYTICS_SCOPES).map(([k, v]) => [k, scopeAliases(v)]))), now, deps.workspaceId ?? null],
   );
   let collected = 0;
   const blocked = new Set<string>();
