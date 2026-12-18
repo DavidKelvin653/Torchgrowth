@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
+import { Binoculars, Bot, BrainCircuit, Layers, Palette, Clapperboard, Globe, Cpu, Film, Flag, Flame, FlaskConical, LayoutDashboard, ShieldCheck, Brain, Camera, MonitorPlay, Newspaper, Lightbulb, MousePointerClick, Rocket, BarChart3, BookOpen, CalendarDays, Calculator, Home, Link2, LogOut, Map as MapIcon, Megaphone, MoreHorizontal, PenSquare, ScrollText, Settings, X } from "lucide-react";
 import { cn } from "./ui";
 import { useApi } from "./client";
 
@@ -35,6 +35,7 @@ export const SECTIONS: { title: string; items: Item[] }[] = [
   ] },
   { title: "Grow", items: [
     { href: "/intelligence", label: "Growth Intelligence", short: "Intelligence", icon: Brain },
+    { href: "/experiments", label: "Growth Lab", short: "Growth Lab", icon: FlaskConical },
     { href: "/opportunities", label: "Opportunity Centre", short: "Opportunities", icon: Lightbulb },
     { href: "/competitors", label: "Competitor Intelligence", short: "Competitors", icon: Binoculars },
     { href: "/conversions", label: "Conversion Analytics", short: "Conversions", icon: MousePointerClick },

@@ -74,5 +74,11 @@ export async function prepareVariations(workspaceId: string, userId: string, i: 
     });
     ids.push(id);
   }
-  return { experiment, postIds: ids };
+  let experimentId: string | null = null;
+  if (ids.length >= 2) {
+    const { createExperiment } = await import("./growth");
+    experimentId = (await createExperiment(workspaceId, `user:${userId}`, { name: `Angle test ${experiment}`, hypothesis: `Which angle (${i.angles.slice(0, 3).join(", ")}) earns the highest engagement rate for this product?`, variable: "angle", metric: "engagement_rate",
+      posts: ids.map((postId, n) => ({ postId, arm: (["A", "B", "C"] as const)[n]!, note: i.angles[n] })) })).id;
+  }
+  return { experiment, postIds: ids, experimentId };
 }

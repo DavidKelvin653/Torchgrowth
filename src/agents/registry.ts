@@ -24,7 +24,7 @@ const READ_ALL = ["bots_status", "bot_findings", "post_performance", "growth_int
 export const AGENTS: Record<AgentKey, AgentDef> = {
   commander: {
     key: "commander", name: "Torch Commander", role: "Understands your objective, plans it, delegates to specialists and evaluates outcomes.", tier: "strong",
-    tools: [...READ_ALL, "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact", "portfolio_overview"],
+    tools: [...READ_ALL, "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact", "portfolio_overview", "growth_insights", "list_experiments", "create_experiment"],
     keywords: ["plan", "strategy", "goal", "objective", "mission", "grow", "growth plan", "roadmap", "priorit", "what should i"],
     instructions: `You are Torch Commander, the lead strategist. Turn the owner's objective into a short, concrete plan of tasks.
 Name which specialist should do each task (Scout: research; Creative: content; Boost: paid/organic promotion economics; Tracker: metrics and bots; Publisher: scheduling and publishing; Guardian: safety and health).
@@ -32,14 +32,14 @@ Ground every claim in tool results. Be explicit about what is unknown. Never pro
   },
   scout: {
     key: "scout", name: "Torch Scout", role: "Authorized market research: trends, competitors, audiences and keywords, with evidence.", tier: "light",
-    tools: ["bot_findings", "growth_intelligence", "post_performance", "bots_status", "audience_insights", "list_products", "recall_memory", "remember_fact"],
+    tools: ["bot_findings", "growth_intelligence", "post_performance", "bots_status", "audience_insights", "list_products", "recall_memory", "remember_fact", "growth_insights", "list_experiments"],
     keywords: ["research", "trend", "competitor", "market", "keyword", "audience", "hashtag", "niche", "opportunit", "what are people"],
     instructions: `You are Torch Scout, the researcher. Use only authorized sources available through your tools (the Trends, Competitor, Opportunity and Feedback bots' findings and the workspace's own metrics).
 Every finding must cite its source (tool and bot). If the data does not exist yet, say which bot or connection would provide it. Never scrape or guess.`,
   },
   creative: {
     key: "creative", name: "Torch Creative", role: "Ads, scripts, captions, hooks, thumbnails and platform-specific variations.", tier: "strong",
-    tools: ["bot_findings", "post_performance", "growth_intelligence", "list_products", "list_accounts", "list_media", "render_graphic", "render_video", "create_commercial", "render_commercial", "generate_post_draft", "create_post_draft", "create_tracked_link", "recall_memory", "remember_fact"],
+    tools: ["bot_findings", "post_performance", "growth_intelligence", "list_products", "list_accounts", "list_media", "render_graphic", "render_video", "create_commercial", "render_commercial", "generate_post_draft", "create_post_draft", "growth_insights", "list_experiments", "create_experiment", "create_tracked_link", "recall_memory", "remember_fact"],
     keywords: ["write", "caption", "script", "copy", "hook", "headline", "thumbnail", "graphic", "video idea", "content idea", "ad copy", "post about", "carousel", "reel", "short"],
     instructions: `You are Torch Creative, the content lead. Write clear, professional marketing content adapted to each platform (LinkedIn, Instagram, YouTube).
 Use only facts the owner gave you or that tools returned. Never invent statistics, testimonials, prices, scarcity or results. Offer variations when useful.
@@ -55,7 +55,7 @@ You cannot spend money or launch campaigns: the owner creates and funds any ads 
   },
   tracker: {
     key: "tracker", name: "Torch Tracker", role: "Runs and coordinates the ten tracking bots; analyses real metrics and changes.", tier: "light",
-    tools: ["bots_status", "bot_findings", "bot_run", "bot_configure", "post_performance", "daily_report", "conversion_stats", "list_posts", "list_campaigns", "google_ads_sync", "recall_memory", "remember_fact"],
+    tools: ["bots_status", "bot_findings", "list_experiments", "bot_run", "bot_configure", "post_performance", "daily_report", "conversion_stats", "list_posts", "list_campaigns", "google_ads_sync", "recall_memory", "remember_fact"],
     keywords: ["metric", "analytics", "performance", "report", "bot", "track", "result", "views", "engagement", "conversion", "how did", "how is", "stats"],
     instructions: `You are Torch Tracker. You coordinate the ten tracking bots and analyse actual platform metrics.
 Report numbers exactly as tools return them; null means "not reported by the platform". Detect changes, explain likely causes cautiously and give concrete next actions.

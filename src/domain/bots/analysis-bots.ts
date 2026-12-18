@@ -113,19 +113,27 @@ export const strategyBot: BotDefinition = {
         const best = (opt.arms[0]?.angle ?? "product-benefit") as Angle;
         const explore = (opt.arms.filter((a) => a.angle !== best).sort((a, b) => a.n - b.n)[0]?.angle ?? "practical-tip") as Angle;
         const experiment = `exp-${DateTime.fromJSDate(ctx.now).toFormat("kkkk-'W'WW")}`;
+        const armPosts: { postId: string; arm: "A" | "B"; note: string }[] = [];
         for (const [angle, arm] of [[best, "A: strongest angle"], [explore, "B: least-tested angle"]] as const) {
           if ((pending?.n ?? 0) + created >= maxPending) break;
           try {
             const d = await generateDraft(ctx.workspaceId, product.id, { angle, withGraphic: true, avoidSimilar: true });
-            await tx(async (c) => {
+            const postId = await tx(async (c) => {
               const { post } = await createPost(c, { workspaceId: ctx.workspaceId, connectionId: conn.id, productId: product.id, userId: null, actor: "bot:strategy",
                 revision: { caption: d.caption, hashtags: d.hashtags, mediaAssetId: d.mediaAssetId, destinationUrl: d.destinationUrl, source: d.source, generator: { ...d.generator, experiment, arm } } });
               await transition(c, post.id, "AWAITING_APPROVAL", "bot:strategy", `Experiment ${experiment} ${arm}`);
+              return post.id;
             });
+            armPosts.push({ postId, arm: arm[0] as "A" | "B", note: `${angle}` });
             created++;
           } catch (e) {
             lines.push(`Could not prepare variant ${arm}: ${(e as Error).message}`);
           }
+        }
+        if (armPosts.length === 2) {
+          const { createExperiment } = await import("../growth");
+          await createExperiment(ctx.workspaceId, "bot:strategy", { name: `Angle test ${experiment}`, hypothesis: `The "${armPosts[1]!.note}" angle can match or beat "${armPosts[0]!.note}" on engagement rate.`, variable: "angle", metric: "engagement_rate", posts: armPosts })
+            .catch((e: Error) => lines.push(`Experiment not registered: ${e.message}`));
         }
         if (created) findings.push({ kind: "experiment_ready", severity: "opportunity", title: `${created} experiment draft(s) ready for your approval`, detail: "Approve, edit or reject them in Publication History → Drafts. Nothing is scheduled until you approve.", data: { experiment }, dedupeKey: `experiment:${experiment}` });
       }

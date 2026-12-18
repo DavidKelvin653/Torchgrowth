@@ -262,3 +262,40 @@ def({
     return ok(r, `Render queued (asset ${r.assetId}); it appears in Commercial Studio and the media library when done`);
   }),
 });
+
+// ---- Organic growth engine (MVP 4 Phase F) -------------------------------------------------------
+def({
+  id: "growth_insights", title: "Growth insights", permission: "read", input: Empty,
+  description: "Publishing-time (day and time-of-day), caption (length, opening question, angle) and video retention patterns per platform from the last 180 days of real posts, each with its sample size. Buckets with fewer than 3 posts are not reliable.",
+  async run(ctx) {
+    const { growthInsights } = await import("@/domain/growth");
+    const g = await growthInsights(ctx.workspaceId, ctx.tz);
+    return ok(g, `${g.posts} measured posts analysed`);
+  },
+});
+
+def({
+  id: "list_experiments", title: "Growth experiments", permission: "read", input: Empty,
+  description: "Content experiments with their hypothesis, arms (posts), status and measured result: winner only when statistically significant; 'directional' or 'insufficient' otherwise.",
+  async run(ctx) {
+    const { listExperiments } = await import("@/domain/growth");
+    const e = await listExperiments(ctx.workspaceId);
+    return ok(e.map((x) => ({ id: x.id, name: x.name, hypothesis: x.hypothesis, variable: x.variable, metric: x.metric, platform: x.provider, status: x.status, result: x.result, arms: x.posts.map((p) => ({ arm: p.arm, postId: p.post_id, status: p.status, note: p.note })) })), `${e.length} experiment(s)`);
+  },
+});
+
+def({
+  id: "create_experiment", title: "Set up a content experiment", permission: "draft",
+  input: z.object({
+    name: z.string().trim().min(2).max(120), hypothesis: z.string().trim().min(5).max(600),
+    variable: z.enum(["angle", "caption", "hook", "cta", "thumbnail", "format", "posting_time"]),
+    metric: z.enum(["engagement_rate", "click_rate", "views", "avg_view_pct"]).default("engagement_rate"),
+    posts: z.array(z.object({ postId: uuid, arm: z.enum(["A", "B", "C", "D"]), note: z.string().max(200).optional() })).min(2).max(16),
+  }).strict(),
+  description: "Groups existing post drafts (create them first, e.g. with generate_post_draft or create_post_draft, one per variation) into arms of an experiment on one platform. Torch measures the real outcome after publication and records the learning. It does not approve, schedule or publish anything; each variant still needs the owner's approval. Variants must be genuinely different content, never duplicates.",
+  run: (ctx, i) => guarded(async () => {
+    const { createExperiment } = await import("@/domain/growth");
+    const r = await createExperiment(ctx.workspaceId, actor(ctx), { ...i });
+    return ok({ experimentId: r.id, url: "/experiments" }, `Experiment "${i.name}" set up with ${i.posts.length} posts`);
+  }),
+});
