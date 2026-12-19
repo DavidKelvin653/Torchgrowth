@@ -19,4 +19,4 @@ RUN useradd --system --uid 1001 torch && mkdir -p /data/assets && chown -R torch
 USER torch
 EXPOSE 3000
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["pnpm", "start"]
+CMD ["node_modules/.bin/next", "start", "-p", "3000"]
