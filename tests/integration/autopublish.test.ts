@@ -29,7 +29,7 @@ async function campaign(over: { requires?: boolean; mode?: "AUTO" | "MANUAL" } =
 const grant = (id: string, over: Record<string, unknown> = {}) => createAuthorization(ws, owner, id, {
   connectionIds: [conn], angles: [...ANGLES], contentTypes: ["text"], maxDaily: 1, maxWeekly: 5, windowStart: "08:00", windowEnd: "20:00", days: 30,
   aiCostLimitUsd: null, safety: ["facts_only", "brand_rules", "confirmed_links", "licensed_media"], confirm: true, ...over });
-const firstPost = async () => (await q1<{ id: string; status: string; status_reason: string | null; approved_revision_id: string | null }>(`SELECT id, status, status_reason, approved_revision_id FROM posts ORDER BY created_at LIMIT 1`))!;
+const firstPost = async () => (await q1<{ id: string; status: string; status_reason: string | null; scheduled_at: Date; approved_revision_id: string | null }>(`SELECT id, status, status_reason, scheduled_at, approved_revision_id FROM posts ORDER BY created_at LIMIT 1`))!;
 
 describe("authorization rules", () => {
   it("requires an active campaign, every safety requirement, sane limits, ready accounts and no TikTok", async () => {
@@ -72,9 +72,8 @@ describe("autonomous publishing", () => {
     const p = await firstPost();
     expect(p.status).toBe("SCHEDULED");
     expect((await q1<{ approved_by: string }>(`SELECT approved_by FROM post_revisions WHERE id=$1`, [p.approved_revision_id]))!.approved_by).toBe(`authorization:${a.id}`);
-    // Re-checked at send time, then sent.
-    await q(`UPDATE posts SET scheduled_at=now() WHERE id=$1`, [p.id]);
-    await publishPost({ postId: p.id, revisionId: p.approved_revision_id! });
+    // Simulate the worker firing at the scheduled 09:00 Lagos slot, regardless of wall time.
+    await publishPost({ postId: p.id, revisionId: p.approved_revision_id! }, { now: () => p.scheduled_at });
     expect(mock.calls.publish).toHaveLength(1);
     expect(["PROVIDER_ACCEPTED", "VERIFIED"]).toContain((await postStatus(p.id)).status);
   });
@@ -120,8 +119,7 @@ describe("autonomous publishing", () => {
     await prepareNextOccurrence();
     const p = await firstPost();
     await q(`UPDATE products SET facts_version=facts_version+1 WHERE id=$1`, [product]);
-    await q(`UPDATE posts SET scheduled_at=now() WHERE id=$1`, [p.id]);
-    await publishPost({ postId: p.id, revisionId: p.approved_revision_id! });
+    await publishPost({ postId: p.id, revisionId: p.approved_revision_id! }, { now: () => p.scheduled_at });
     expect(mock.calls.publish).toHaveLength(0);
     expect((await postStatus(p.id)).status).toBe("BLOCKED");
     expect((await q1<{ status: string }>(`SELECT status FROM publishing_authorizations WHERE campaign_id=$1`, [id]))!.status).toBe("needs_renewal");

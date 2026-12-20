@@ -145,7 +145,9 @@ describe("sequences, inbox, STOP, tickets and webhooks", () => {
     await setSequenceStatus(ws, owner, seq.id, "active");
     const a = await person("ada@example.com");
     await logInteraction(ws, a, "signup", "Joined the list");
-    expect(await dispatchSequences()).toMatchObject({ due: 1, queued: 1 });
+    // Run one second after signup so JS millisecond rounding cannot precede the DB timestamp.
+    const tick = await q1<{ at: Date }>(`SELECT now() + interval '1 second' AS at`);
+    expect(await dispatchSequences(tick!.at)).toMatchObject({ due: 1, queued: 1 });
     expect((await q1<{ next_position: number; status: string }>(`SELECT next_position, status FROM message_enrollments`))).toEqual({ next_position: 2, status: "active" });
     await recordConsent(ws, "user:x", a, { channel: "email", purpose: "marketing", status: "withdrawn", source: "email reply", evidence: "Asked to stop emails in a reply" });
     await q(`UPDATE message_enrollments SET next_at=now() - interval '1 minute'`);
