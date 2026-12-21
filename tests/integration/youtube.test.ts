@@ -8,6 +8,8 @@ import { resetEnvCache } from "@/lib/env";
 import { YouTubeAdapter, validateYouTubeOptions, youtubeDescription } from "@/providers/youtube/adapter";
 import { ingestUpload } from "@/domain/assets";
 import { approvePost, createPost, schedulePost } from "@/domain/posts";
+import { authForDispatch } from "@/domain/connections";
+import { checkConnections } from "@/domain/ops";
 import { publishPost } from "@/domain/publish";
 import { validatePlatformOptions } from "@/domain/platform-content";
 import { fakeLinkedIn as fakeServer, postStatus, resetDb, seedConnection, seedOwner, seedWorkspace } from "../helpers";
@@ -44,6 +46,22 @@ async function google(h: H) {
   resetEnvCache();
   return s;
 }
+
+it("checks a read-only channel without granting upload rights", async () => {
+  const sub = "UCabcdefghij123456";
+  const id = await seedConnection(ws, { provider: "youtube", sub, scopes: [
+    "https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/yt-analytics.readonly",
+  ] });
+  await q("UPDATE social_connections SET author_urn=$2 WHERE id=$1", [id, auth.authorUrn]);
+  const calls: string[] = [];
+  await google((req, _body, res) => {
+    calls.push(req.method + " " + req.url);
+    res.end(JSON.stringify({ items: [{ id: sub }] }));
+  });
+  expect(await checkConnections({ onlyId: id, workspaceId: ws })).toEqual([{ id, ok: true, detail: "Token accepted by YouTube" }]);
+  await expect(authForDispatch(ws, id, auth.authorUrn)).rejects.toMatchObject({ code: "MISSING_SCOPE" });
+  expect(calls).toEqual(["GET /youtube/v3/channels?part=id&mine=true"]);
+});
 
 function standard(opts2: { finalStatus?: number; dropFinal?: boolean; statusAfterDrop?: number; thumb?: number; privacy?: string } = {}) {
   const calls: string[] = [];

@@ -5,7 +5,7 @@ import { log } from "@/lib/log";
 import { assetRoot } from "@/media/storage";
 import { getProvider } from "@/providers/registry";
 import type { PublishingProvider } from "@/providers/types";
-import { authForDispatch, markReauth } from "./connections";
+import { authForHealthCheck, markReauth } from "./connections";
 
 /**
  * Daily health probe of every active real connection (an authenticated identity call). Catches revoked
@@ -23,7 +23,7 @@ export async function checkConnections(deps: { provider?: (name: string) => Publ
     let ok: boolean | null = null;
     let detail: string;
     try {
-      const { auth, provider } = await authForDispatch(r.workspace_id, r.id, r.author_urn);
+      const { auth, provider } = await authForHealthCheck(r.workspace_id, r.id, r.author_urn);
       const prov = providerFor(provider);
       if (!prov.checkConnection) {
         detail = prov.getCapabilities().isMock ? "Mock connection: nothing to check" : "Provider has no health check";

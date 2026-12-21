@@ -4,7 +4,7 @@ import { mockProviderAllowed } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
 import { audit, notify } from "@/lib/audit";
 import { personUrn } from "@/providers/linkedin/oauth";
-import { canPublishWith, missingMetaPermissions, oauthProvider, pkcePair, publishScopeFor, scopeGranted, type OAuthIdentity } from "@/providers/oauth";
+import { YOUTUBE_READ_SCOPE, canPublishWith, missingMetaPermissions, oauthProvider, pkcePair, publishScopeFor, scopeGranted, type OAuthIdentity } from "@/providers/oauth";
 import type { ConnectionAuth } from "@/providers/types";
 
 export type ConnectionRow = {
@@ -344,12 +344,23 @@ export async function disconnectConnection(userId: string, workspaceId: string, 
  * unexpired token. Otherwise throws a coded error and marks REAUTH_REQUIRED where applicable.
  */
 export async function authForDispatch(workspaceId: string, connectionId: string, expectedAuthorUrn: string, c: Queryable = pool()): Promise<{ auth: ConnectionAuth; provider: string }> {
+  return authForOperation(workspaceId, connectionId, expectedAuthorUrn, c, "publish");
+}
+
+export function authForHealthCheck(workspaceId: string, connectionId: string, expectedAuthorUrn: string) {
+  return authForOperation(workspaceId, connectionId, expectedAuthorUrn, pool(), "health");
+}
+
+async function authForOperation(workspaceId: string, connectionId: string, expectedAuthorUrn: string, c: Queryable, operation: "publish" | "health") {
   const conn = await q1<ConnectionRow>(`SELECT * FROM social_connections WHERE id=$1 AND workspace_id=$2`, [connectionId, workspaceId], c);
   if (!conn) throw new AppError("CONNECTION_NOT_FOUND", "Connection not found in this workspace", 404);
   if (conn.author_urn !== expectedAuthorUrn) throw new AppError("AUTHOR_MISMATCH", "Approved content is bound to a different account", 409);
   if (conn.status === "REAUTH_REQUIRED" || !conn.token_ciphertext) throw new AppError("REAUTH_REQUIRED", "Account must be reconnected", 401);
   if (conn.status !== "ACTIVE" || !conn.confirmed_at) throw new AppError("CONNECTION_NOT_ACTIVE", `Account is ${conn.status}; owner confirmation required`, 409);
-  const needScope = publishScopeFor(conn.provider);
+  // YouTube channels.list(mine=true) reads the channel identity. Upload access is independent.
+  const needScope = operation === "health" && conn.provider === "youtube"
+    ? YOUTUBE_READ_SCOPE
+    : publishScopeFor(conn.provider);
   if (!scopeGranted(conn.scopes, needScope)) throw new AppError("MISSING_SCOPE", `Account is missing the ${needScope} permission`, 403);
   const refreshed = await refreshIfNeeded(conn);
   if (refreshed) return { auth: { accessToken: refreshed, authorUrn: conn.author_urn, connectionId: conn.id }, provider: conn.provider };
