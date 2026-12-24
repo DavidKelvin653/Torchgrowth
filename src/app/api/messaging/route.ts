@@ -2,6 +2,9 @@ import { z } from "zod";
 import { authed, limit, wsOf } from "@/lib/api";
 import { AppError } from "@/lib/errors";
 import { approveCampaign, campaignControl, campaignReport, channelAction, createCampaign, getChannel, previewAudience, reviewTemplate, saveSequence, saveTemplate, setSequenceStatus, setupChannel } from "@/messaging/core";
+import { addInvoiceTemplates } from "@/payments/reminders";
+import { syncTemplates } from "@/messaging/meta";
+import { saveInboxSettings } from "@/messaging/service";
 import { createTicket, handover, receiveInbound, reply, setThreadStatus, updateTicket } from "@/messaging/inbox";
 
 /** Owner operations for Mail, WhatsApp, the inbox and tickets. Every op is validated and audited in its domain function. */
@@ -26,7 +29,10 @@ export const POST = authed(async ({ req, user }) => {
     case "sequence.status": await setSequenceStatus(ws.id, user.id, id(), z.enum(["active", "paused"]).parse(b.status)); return { ok: true };
     case "inbox.reply": return reply(ws.id, actor, id(), z.string().parse(b.body));
     case "inbox.handover": await handover(ws.id, actor, id(), z.string().trim().min(3).max(300).parse(b.reason)); return { ok: true };
-    case "inbox.status": await setThreadStatus(ws.id, id(), z.enum(["open", "pending", "closed"]).parse(b.status), b.assignee ? z.enum(["owner", "agent:support"]).parse(b.assignee) : undefined); return { ok: true };
+    case "inbox.status": await setThreadStatus(ws.id, id(), z.enum(["open", "pending", "closed"]).parse(b.status), b.assignee ? z.string().regex(/^(owner|agent:support|user:[0-9a-f-]{36})$/).parse(b.assignee) : undefined); return { ok: true };
+    case "inbox.settings": await saveInboxSettings(ws.id, user.id, b.settings); return { ok: true };
+    case "template.invoices": return { added: await addInvoiceTemplates(ws.id, actor) };
+    case "template.sync": return { changed: await syncTemplates(ws.id) };
     case "ticket.create": return createTicket(ws.id, actor, b.ticket);
     case "ticket.update": await updateTicket(ws.id, actor, id(), b.update); return { ok: true };
     case "simulate.inbound": {

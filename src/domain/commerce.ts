@@ -25,10 +25,10 @@ export const OrderInput = z.object({
   occurredAt: z.string().datetime({ offset: true }),
 }).strict();
 
-export async function recordOrder(workspaceId: string, actor: string, raw: unknown, source: "webhook" | "owner_entered") {
+export async function recordOrder(workspaceId: string, actor: string, raw: unknown, source: "webhook" | "owner_entered", contactId: string | null = null) {
   const i = OrderInput.parse(raw);
   return tx(async (c) => {
-    const contact = i.email ? (await upsertContact(workspaceId, actor, { email: i.email, name: i.name }, "order", c)).contact : null;
+    const contact = i.email ? (await upsertContact(workspaceId, actor, { email: i.email, name: i.name }, "order", c)).contact : contactId ? await q1<{ id: string }>(`SELECT id FROM contacts WHERE workspace_id=$1 AND id=$2`, [workspaceId, contactId], c) : null;
     const prev = await q1<{ id: string; status: string }>(`SELECT id, status FROM commerce_orders WHERE workspace_id=$1 AND external_ref=$2 FOR UPDATE`, [workspaceId, i.externalRef], c);
     const r = await q1<{ id: string }>(`INSERT INTO commerce_orders(workspace_id, external_ref, contact_id, status, total, currency, items, promo_code, affiliate_code, link_code, source, occurred_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
         ON CONFLICT (workspace_id, external_ref) DO UPDATE SET status=EXCLUDED.status RETURNING id`,

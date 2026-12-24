@@ -13,38 +13,47 @@ import { randomToken } from "@/lib/crypto";
  */
 const STOP = /^\s*(stop|unsubscribe|cancel|end|quit|stopall|opt ?out)\s*[.!]?\s*$/i;
 
-export async function receiveInbound(workspaceId: string, channel: Ch, address: string, body: string, opts: { simulated: boolean; name?: string | null; at?: Date } = { simulated: true }) {
+export async function receiveInbound(workspaceId: string, channel: Ch, address: string, body: string, opts: { simulated: boolean; name?: string | null; at?: Date; /** The provider's own ID: the same message can arrive several times. */ externalId?: string; media?: { kind: "image" | "audio"; id: string } | null; /** False for a reaction, which needs no answer. */ needsReply?: boolean } = { simulated: true }) {
   const text = body.trim().slice(0, 5000);
   if (!text) throw new AppError("EMPTY", "Empty message", 422);
+  const at = opts.at ?? new Date(), stops = channel === "whatsapp" && STOP.test(text), wait = opts.needsReply !== false && !stops;
+  const had = opts.externalId ? await q1<{ threadId: string; contactId: string }>(`SELECT t.id "threadId", t.contact_id "contactId" FROM inbox_messages m JOIN inbox_threads t ON t.id=m.thread_id WHERE t.workspace_id=$1 AND t.channel=$2 AND m.external_id=$3`, [workspaceId, channel, opts.externalId]) : null;
+  if (had) return { duplicate: true, ...had, stopped: false };
   return tx(async (c) => {
     const { contact } = await upsertContact(workspaceId, `inbound:${channel}`, channel === "email" ? { email: address, name: opts.name ?? null } : { phone: address, name: opts.name ?? null }, channel === "email" ? "webhook" : "whatsapp", c);
     const th = await q1<{ id: string; assigned_to: string }>(`INSERT INTO inbox_threads(workspace_id, contact_id, channel, status, last_inbound_at) VALUES ($1,$2,$3,'open',$4)
-        ON CONFLICT (workspace_id, contact_id, channel) DO UPDATE SET status='open', last_inbound_at=EXCLUDED.last_inbound_at, updated_at=now() RETURNING id, assigned_to`, [workspaceId, contact.id, channel, opts.at ?? new Date()], c);
-    await q(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated, at) VALUES ($1,'in',$2,'contact',$3,$4)`, [th!.id, text, opts.simulated, opts.at ?? new Date()], c);
+        ON CONFLICT (workspace_id, contact_id, channel) DO UPDATE SET last_inbound_at=GREATEST(inbox_threads.last_inbound_at, EXCLUDED.last_inbound_at) RETURNING id, assigned_to`, [workspaceId, contact.id, channel, at], c);
+    const saved = await q1(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated, at, external_id, media_kind, media_id, media_state) VALUES ($1,'in',$2,'contact',$3,$4,$5,$6,$7,$8) ON CONFLICT (thread_id, external_id) WHERE external_id IS NOT NULL DO NOTHING RETURNING id`, [th!.id, text, opts.simulated, at, opts.externalId ?? null, opts.media?.kind ?? null, opts.media?.id ?? null, opts.media ? "waiting" : null], c);
+    if (!saved) return { duplicate: true, contactId: contact.id, threadId: th!.id, stopped: false };
+    // The wait starts with the first unanswered message. A new wait can alert again.
+    await q(`UPDATE inbox_threads SET status='open', updated_at=now()${wait ? ", alerted_at=CASE WHEN waiting_since IS NULL THEN NULL ELSE alerted_at END, escalated_at=CASE WHEN waiting_since IS NULL THEN NULL ELSE escalated_at END, closing_alert_at=NULL, waiting_since=COALESCE(waiting_since, $2)" : ""} WHERE id=$1`, wait ? [th!.id, at] : [th!.id], c);
     await logInteraction(workspaceId, contact.id, channel === "email" ? "email_inbound" : "wa_inbound", `${opts.simulated ? "[SIMULATED] " : ""}Wrote: ${text.slice(0, 120)}`, { refType: "inbox_thread", refId: th!.id }, c);
     let stopped = false;
-    if (channel === "whatsapp" && STOP.test(text)) {
+    if (stops) {
       stopped = true;
       await suppress(workspaceId, "whatsapp", contact.phone!, "stop", c);
       await recordConsent(workspaceId, "contact:self", contact.id, { channel: "whatsapp", purpose: "marketing", status: "withdrawn", source: "STOP keyword", evidence: `Sent "${text.slice(0, 40)}" on WhatsApp` }, c);
       await q(`UPDATE message_enrollments e SET status='stopped', stop_reason='STOP' FROM message_sequences s WHERE s.id=e.sequence_id AND s.channel='whatsapp' AND e.contact_id=$1 AND e.status='active'`, [contact.id], c);
       await q(`UPDATE outbound_messages SET status='skipped', reason='Recipient sent STOP' WHERE contact_id=$1 AND channel='whatsapp' AND purpose='marketing' AND status='queued'`, [contact.id], c);
     }
-    return { contactId: contact.id, threadId: th!.id, stopped };
+    else { const { spotPromise } = await import("@/payments/reminders"); await spotPromise(c, workspaceId, contact.id, text); }
+    return { duplicate: false, contactId: contact.id, threadId: th!.id, stopped };
   });
 }
 
 export async function listThreads(workspaceId: string, status?: string) {
-  return q<{ id: string; channel: Ch; status: string; assigned_to: string; handover_reason: string | null; last_inbound_at: Date | null; updated_at: Date; contact_id: string; name: string | null; email: string | null; phone: string | null; last: string | null }>(
-    `SELECT t.id, t.channel, t.status, t.assigned_to, t.handover_reason, t.last_inbound_at, t.updated_at, c.id contact_id, c.name, c.email, c.phone,
+  return q<{ id: string; channel: Ch; status: string; assigned_to: string; person: string | null; waiting_since: Date | null; handover_reason: string | null; last_inbound_at: Date | null; updated_at: Date; contact_id: string; name: string | null; email: string | null; phone: string | null; last: string | null }>(
+    `SELECT t.id, t.channel, t.status, t.assigned_to, u.email person, t.waiting_since, t.handover_reason, t.last_inbound_at, t.updated_at, c.id contact_id, c.name, c.email, c.phone,
             (SELECT body FROM inbox_messages m WHERE m.thread_id=t.id ORDER BY at DESC LIMIT 1) last
-       FROM inbox_threads t JOIN contacts c ON c.id=t.contact_id WHERE t.workspace_id=$1 AND ($2::text IS NULL OR t.status=$2) ORDER BY t.updated_at DESC LIMIT 100`, [workspaceId, status ?? null]);
+       FROM inbox_threads t JOIN contacts c ON c.id=t.contact_id LEFT JOIN users u ON 'user:' || u.id = t.assigned_to WHERE t.workspace_id=$1 AND ($2::text IS NULL OR t.status=$2) ORDER BY t.waiting_since NULLS LAST, t.updated_at DESC LIMIT 100`, [workspaceId, status ?? null]);
 }
 export async function threadMessages(workspaceId: string, threadId: string) {
   const t = await q1<{ id: string }>(`SELECT id FROM inbox_threads WHERE workspace_id=$1 AND id=$2`, [workspaceId, threadId]);
   if (!t) throw notFound("Conversation");
-  return q<{ direction: string; body: string; author: string; simulated: boolean; at: Date; status: string | null }>(
-    `SELECT m.direction, m.body, m.author, m.simulated, m.at, o.status FROM inbox_messages m LEFT JOIN outbound_messages o ON o.id=m.outbound_id WHERE m.thread_id=$1 ORDER BY m.at`, [threadId]);
+  // Replies that are waiting, stopped or unclear are shown too, so nobody believes a message arrived when it did not.
+  return q<{ id: string; direction: string; body: string; author: string; simulated: boolean; at: Date; status: string | null; reason: string | null; media_kind: string | null; media_state: string | null }>(
+    `SELECT m.id, m.direction, m.body, m.author, m.simulated, m.at, o.status, o.reason, m.media_kind, m.media_state FROM inbox_messages m LEFT JOIN outbound_messages o ON o.id=m.outbound_id WHERE m.thread_id=$1
+     UNION ALL SELECT o.id, 'out', o.body, 'system', o.simulated, o.queued_at, o.status, o.reason, NULL, NULL FROM outbound_messages o WHERE o.thread_id=$1 AND NOT EXISTS (SELECT 1 FROM inbox_messages m WHERE m.outbound_id=o.id) ORDER BY at`, [threadId]);
 }
 
 /** A reply in an open conversation (owner or approved agent action). Queued like any message and checked at send time. */
@@ -55,6 +64,9 @@ export async function reply(workspaceId: string, actor: string, threadId: string
     if (!th) throw notFound("Conversation");
     if (!th.last_inbound_at) throw new AppError("NO_INBOUND", "Replies are only for people who wrote to you", 409);
     if (th.channel === "whatsapp" && Date.now() - th.last_inbound_at.getTime() > 24 * 3600_000) throw new AppError("OUTSIDE_SERVICE_WINDOW", "More than 24 hours since their last WhatsApp message: only an approved template may be sent now", 409);
+    // Several quick replies become one message, because each message can cost money.
+    const joined = th.channel === "whatsapp" ? await q1<{ id: string }>(`UPDATE outbound_messages SET body=body || E'\\n' || $2 WHERE id=(SELECT id FROM outbound_messages WHERE thread_id=$1 AND status='queued' AND invoice_kind IS NULL AND template_id IS NULL AND queued_at > now() - interval '2 minutes' AND length(body) + length($2) < 4000 ORDER BY queued_at DESC LIMIT 1 FOR UPDATE SKIP LOCKED) AND status='queued' RETURNING id`, [threadId, text], c) : null;
+    if (joined) { await audit({ workspaceId, actor, action: "inbox.reply", entityType: "inbox_thread", entityId: threadId, metadata: { joined: true } }, c); return { outboundId: joined.id }; }
     const ch = await getChannel(workspaceId, th.channel);
     if (!ch) throw new AppError("CHANNEL_NOT_READY", `Set up ${th.channel} first`, 409);
     const contact = (await q1<{ email: string | null; phone: string | null }>(`SELECT email, phone FROM contacts WHERE id=$1`, [th.contact_id], c))!;
@@ -63,7 +75,7 @@ export async function reply(workspaceId: string, actor: string, threadId: string
     const r = await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, thread_id, purpose, address, subject, body, status, provider, simulated, token)
         VALUES ($1,$2,$3,$4,'service',$5,$6,$7,'queued',$8,$9,$10) RETURNING id`,
       [workspaceId, th.channel, th.contact_id, threadId, address, th.channel === "email" ? `Re: your message to ${ch.display_name}` : null, text, ch.provider, ch.provider === "simulated", randomToken(18).replace(/[^A-Za-z0-9_-]/g, "")], c);
-    await q(`UPDATE inbox_threads SET status='pending', updated_at=now() WHERE id=$1`, [threadId], c);
+    await q(`UPDATE inbox_threads SET status='pending', waiting_since=NULL, updated_at=now() WHERE id=$1`, [threadId], c);
     await audit({ workspaceId, actor, action: "inbox.reply", entityType: "inbox_thread", entityId: threadId }, c);
     return { outboundId: r!.id };
   });
@@ -75,8 +87,10 @@ export async function handover(workspaceId: string, actor: string, threadId: str
   await notifyHandover(workspaceId, `A customer conversation needs you: ${reason.slice(0, 160)}`);
   await audit({ workspaceId, actor, action: "inbox.handover", entityType: "inbox_thread", entityId: threadId, metadata: { reason } });
 }
-export async function setThreadStatus(workspaceId: string, threadId: string, status: "open" | "pending" | "closed", assignee?: "owner" | "agent:support") {
-  const r = await q1(`UPDATE inbox_threads SET status=$3, assigned_to=COALESCE($4, assigned_to), updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id`, [workspaceId, threadId, status, assignee ?? null]);
+export async function setThreadStatus(workspaceId: string, threadId: string, status: "open" | "pending" | "closed", assignee?: string) {
+  const person = assignee?.startsWith("user:") ? assignee.slice(5) : null;
+  if (person && !(await q1(`SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, [workspaceId, person]))) throw notFound("Team member");
+  const r = await q1(`UPDATE inbox_threads SET status=$3, waiting_since=CASE WHEN $3='closed' THEN NULL ELSE waiting_since END, assigned_to=COALESCE($4, assigned_to), updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id`, [workspaceId, threadId, status, assignee ?? null]);
   if (!r) throw notFound("Conversation");
 }
 

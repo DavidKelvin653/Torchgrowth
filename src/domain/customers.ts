@@ -242,6 +242,7 @@ export async function exportContact(workspaceId: string, id: string) {
 /** Erasure: deletes the person and their history. Unsubscribes/STOPs stay on the suppression list (needed to honour them). */
 export async function eraseContact(workspaceId: string, actor: string, id: string) {
   const c = await getContact(workspaceId, id);
+  await (await import("@/messaging/meta")).eraseMedia(workspaceId, id);
   await q(`DELETE FROM contacts WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
   await audit({ workspaceId, actor, action: "contact.erase", entityType: "contact", entityId: id, metadata: { hadEmail: Boolean(c.email), hadPhone: Boolean(c.phone) } });
 }

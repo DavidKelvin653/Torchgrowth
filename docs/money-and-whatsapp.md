@@ -1,0 +1,38 @@
+# Money and WhatsApp
+
+Stages 1 and 2 of `docs/full-fit-spec.md` (parts 1.1, 1.3, 1.6 and 2). **Everything here was tested only against simulated Meta and Paystack servers.** Neither Yes test has been run: both need live accounts, real customers and real money.
+
+## Rules in the code
+- An invoice counts money from two sources only: Paystack's own answer about a transaction, or a manager who recorded cash or a transfer under their own sign-in. Webhook contents, screenshots, chats and agents never mark anything paid. No agent tool can touch payments.
+- Amounts are whole numbers in the smallest unit (`src/lib/minor.ts`).
+- One function (`settle` in `src/payments/payments.ts`) changes an invoice's paid state, by adding up its confirmed payments.
+- A sent version is locked by a database trigger. A correction is a new version, and the customer keeps the old one until it is sent.
+- Test invoices take only test payments, never message a real person, and are left out of every total, order and export.
+- An unclear result is never repeated. Payments stay open and are checked again; messages become `unclear` and a person decides.
+
+## Paystack
+- Each brand saves its own secret key (owner only, encrypted, never shown again) under Money, Payment settings. The page shows the webhook address to paste into Paystack.
+- `POST /api/payments/webhooks/<account id>`: checks `Paystack-Signature` (300-second limit, several signatures allowed) or the older `X-Paystack-Signature`, saves the event once, answers 200. The worker then asks Paystack's API.
+- `payment_checks` runs each minute: open payments are asked about more often at first, then less, and abandoned after 7 days. Refunds of the last 90 days are checked daily.
+- Wrong amount, currency, mode, a cancelled invoice or a second payment goes to **Needs you** on the Money page.
+- Refunds are made in Paystack. Torch finds and shows them.
+- A fully paid invoice creates one store order, so Impact and attribution include it once. A full refund updates it. A part refund shows on the invoice but does not lower the order's revenue yet.
+
+### To confirm with a Paystack test account
+Signature header format, the `refund` list filter by transaction, refund event field names, `domain` in the verify answer. They come from Paystack's documentation found through search; the site itself was not reachable from the build environment.
+
+## Reminders and promises
+Off until the owner switches them on. Days before, on, and after the due date can be changed. Paystack is asked first, and the invoice is checked again at the moment of sending. Paid, cancelled, disputed and STOP all end reminders. "I'll pay on Friday" is found by fixed rules (`src/lib/promise-date.ts`), and only suggests a date until a person confirms it.
+Outside WhatsApp's 24-hour window, the templates `invoice_sent`, `invoice_reminder` and `payment_receipt` must be approved. Messages, Templates adds them as drafts.
+
+## WhatsApp
+- Each incoming message is stored once, by Meta's message ID. Pictures and voice notes are fetched by the worker from Meta's own servers (16 MB limit) into `ASSET_ROOT/inbox`, shown to members only, and erased with the customer. Voice notes are not transcribed yet (part 1.5).
+- Sending claims the message, sends it, then saves the result, so a crash can never send twice.
+- Quick replies to the same chat within two minutes are joined into one message if the first has not left yet.
+- Templates are submitted to Meta from the app, and their status is read every hour.
+- **Waiting customers:** after 15 open minutes a notice names the assigned person, after 30 one is addressed to the owner, and one more comes two hours before the 24-hour window closes. Notices are inside the app only. The one-tap reply is a fixed holding sentence, not an answer.
+- **Check-in:** one message to a quiet new customer, only if the owner switches it on.
+- **Costs** are the owner's typed prices times messages sent; Meta's webhooks correct the price group. Warning at 80% of the monthly limit, nothing more is sent at 100%.
+
+## Not built
+Automatic answers (1.2), orders inside the chat (1.4), transcription (1.5), invoices from bookings (no bookings yet), currency conversion, and any use of WorkBridge's Paystack code (that repository is not available here).

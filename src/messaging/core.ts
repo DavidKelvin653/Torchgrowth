@@ -9,7 +9,8 @@ import { decryptSecret, encryptSecret, randomToken, sha256Hex } from "@/lib/cryp
 import { twoProportionP } from "@/domain/growth";
 import { canMessage, consentState, logInteraction, recordConsent, segmentContacts, suppress, type SegmentRulesT } from "@/domain/customers";
 import { assertLive, sendEmail, sendWhatsApp, simulatedOutcome, type ProviderKind } from "./providers";
-import { renderEmail, renderWhatsApp, templateVariables, toPositional, values } from "./render";
+import { priceFor, type Category } from "./service";
+import { INVOICE_VARIABLES, renderEmail, renderWhatsApp, templateVariables, values } from "./render";
 
 /**
  * Mail and WhatsApp (specialist agents S2). Every outbound message passes the same gates at send time: channel ready,
@@ -125,10 +126,7 @@ export async function reviewTemplate(workspaceId: string, userId: string, id: st
   const t = await q1<{ channel: Ch; category: string; body: string; variables: string[]; name: string; language: string }>(`SELECT channel, category, body, variables, name, language FROM message_templates WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
   if (!t) throw notFound("Template");
   const ch = await getChannel(workspaceId, t.channel);
-  if (t.channel === "whatsapp" && ch && ch.provider !== "simulated") {
-    assertLive(ch);
-    throw new AppError("LIVE_TEMPLATE_REVIEW", `Submit "${t.name}" in WhatsApp Manager (positional body: ${toPositional(t.body, t.variables).slice(0, 80)}…); live template sync is not built yet`, 409);
-  }
+  if (t.channel === "whatsapp" && ch && ch.provider !== "simulated") return (await import("./meta")).submitTemplate(workspaceId, userId, id);
   const problems: string[] = [];
   if (t.channel === "whatsapp" && /(\d{1,3}%\s*off|act now|last chance)/i.test(t.body) && t.category === "utility") problems.push("Promotional wording in a utility template (WhatsApp would recategorise it as marketing)");
   if (/\{\{[^}]*\}\}\s*$/.test(t.body.trim()) && t.channel === "whatsapp") problems.push("WhatsApp templates may not end with a variable");
@@ -143,8 +141,9 @@ export async function reviewTemplate(workspaceId: string, userId: string, id: st
 export async function createCampaign(workspaceId: string, actor: string, raw: unknown) {
   const i = z.object({ channel: z.enum(["email", "whatsapp"]), name: z.string().trim().min(1).max(120), templateId: z.string().uuid(), segmentId: z.string().uuid().nullable().default(null), subjectB: z.string().trim().min(1).max(150).nullable().default(null) }).strict().parse(raw);
   if (i.subjectB && i.channel !== "email") throw new AppError("EMAIL_ONLY", "Subject tests are for email only", 422);
-  const t = await q1<{ channel: string }>(`SELECT channel FROM message_templates WHERE workspace_id=$1 AND id=$2`, [workspaceId, i.templateId]);
+  const t = await q1<{ channel: string; variables: string[] }>(`SELECT channel, variables FROM message_templates WHERE workspace_id=$1 AND id=$2`, [workspaceId, i.templateId]);
   if (!t || t.channel !== i.channel) throw notFound("Template for this channel");
+  if (t.variables.some((v) => INVOICE_VARIABLES.includes(v))) throw new AppError("INVOICE_TEMPLATE", "This template is for invoices, so it cannot go to an audience", 422);
   if (i.segmentId && !(await q1(`SELECT 1 FROM segments WHERE workspace_id=$1 AND id=$2`, [workspaceId, i.segmentId]))) throw notFound("Segment");
   const r = await q1<{ id: string }>(`INSERT INTO message_campaigns(workspace_id, channel, name, template_id, segment_id, created_by, subject_b) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [workspaceId, i.channel, i.name, i.templateId, i.segmentId, actor, i.subjectB]);
   await audit({ workspaceId, actor, action: "messaging.campaign_create", entityType: "message_campaign", entityId: r!.id });
@@ -225,6 +224,14 @@ export async function queueMessage(c: PoolClient, ws: { id: string; name: string
   return r?.id ?? null;
 }
 
+/** One service message with ready text, for invoices. With a template, `params` fills it when it is sent. */
+export async function queueDirect(c: PoolClient, ws: { id: string; timezone: string }, ch: ChannelRow, m: { contactId: string; address: string; subject: string | null; body: string; threadId: string | null; templateId: string | null; invoiceId: string; invoiceKind: "invoice" | "reminder" | "receipt"; params: Record<string, string> }) {
+  // The customer is waiting for an invoice or receipt; a reminder waits for the morning.
+  const notBefore = m.invoiceKind === "reminder" ? quietDelay(ch, ws.timezone, new Date()) : new Date();
+  return (await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, template_id, thread_id, purpose, address, subject, body, status, provider, simulated, token, not_before, invoice_id, invoice_kind, params) VALUES ($1,$2,$3,$4,$5,'service',$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+    [ws.id, ch.channel, m.contactId, m.templateId, m.threadId, m.address, m.subject, m.body, ch.provider, ch.provider === "simulated", randomToken(18).replace(/[^A-Za-z0-9_-]/g, ""), notBefore, m.invoiceId, m.invoiceKind, JSON.stringify(m.params)], c))!.id;
+}
+
 /** Worker: starts due campaigns (expands the consented audience into queued messages). */
 export async function startDueCampaigns(at?: Date) {
   const now = at ?? (await q1<{ now: Date }>(`SELECT now() AS now`))!.now;
@@ -250,65 +257,96 @@ export async function startDueCampaigns(at?: Date) {
 
 async function secretOf(ch: ChannelRow) { return ch.credentials_ciphertext ? decryptSecret(ch.credentials_ciphertext, `messaging_channel:${ch.id}`) : null; }
 
-/** Worker: sends due queued messages, re-checking every gate at send time. */
+type Due = { id: string; workspace_id: string; channel: Ch; contact_id: string | null; campaign_id: string | null; sequence_id: string | null; template_id: string | null; thread_id: string | null; purpose: "marketing" | "service"; address: string; subject: string | null; body: string; token: string; invoice_id: string | null; invoice_kind: string | null; params: Record<string, string> | null };
+/** A reply that did not go out means the customer is still waiting. */
+const stillWaiting = (c: PoolClient, m: Pick<Due, "thread_id" | "invoice_kind">) => (m.thread_id && !m.invoice_kind ? q(`UPDATE inbox_threads SET waiting_since=COALESCE(waiting_since, last_inbound_at), status='open', updated_at=now() WHERE id=$1`, [m.thread_id], c) : Promise.resolve([]));
+
+type Claim = "skip" | "blocked" | "deferred" | { m: Due; go: () => Promise<{ providerMessageId: string; simulated: boolean }> };
+async function claimMessage(c: PoolClient, id: string, now: Date): Promise<Claim> {
+  const m = await q1<Due>(`SELECT * FROM outbound_messages WHERE id=$1 AND status='queued' FOR UPDATE SKIP LOCKED`, [id], c);
+  if (!m) return "skip";
+  const block = async (reason: string) => { await q(`UPDATE outbound_messages SET status='blocked', reason=$2 WHERE id=$1`, [id, reason], c); await q(`INSERT INTO message_events(message_id, type, simulated, data) VALUES ($1,'blocked',false,$2)`, [id, JSON.stringify({ reason })], c); await stillWaiting(c, m); return "blocked" as const; };
+  const ch = await q1<ChannelRow>(`SELECT * FROM messaging_channels WHERE workspace_id=$1 AND channel=$2`, [m.workspace_id, m.channel], c);
+  if (!ch || ch.status !== "ready") return block("Channel not ready or paused");
+  if (m.campaign_id) { const camp = await q1<{ status: string }>(`SELECT status FROM message_campaigns WHERE id=$1`, [m.campaign_id], c); if (camp?.status !== "sending") return block(`Campaign ${camp?.status ?? "missing"}`); }
+  if (!m.contact_id) return block("Contact erased");
+  if (m.invoice_kind) { const { mayStillSend } = await import("@/payments/reminders"); const no = m.invoice_id ? await mayStillSend(c, { ...m, invoice_id: m.invoice_id }) : "The invoice was deleted"; if (no) return block(no); }
+  // Replies inside an open conversation are service messages answering the person; everything else needs consent.
+  const isReply = Boolean(m.thread_id) && m.purpose === "service";
+  const gate = isReply ? null : await canMessage(m.workspace_id, m.contact_id, m.channel, m.purpose, c);
+  if (gate && !gate.ok) return block(gate.reason);
+  if (isReply && m.channel === "whatsapp") {
+    const th = await q1<{ last_inbound_at: Date | null }>(`SELECT last_inbound_at FROM inbox_threads WHERE id=$1`, [m.thread_id], c);
+    if (!th?.last_inbound_at || now.getTime() - th.last_inbound_at.getTime() > 24 * 3600_000) return block("Outside WhatsApp's 24-hour service window: use an approved template");
+  }
+  if (m.purpose === "marketing") {
+    const wk = await q1<{ n: number }>(`SELECT count(*)::int n FROM outbound_messages WHERE contact_id=$1 AND channel=$2 AND purpose='marketing' AND status IN ('sent','delivered','read') AND sent_at > $3::timestamptz - interval '7 days'`, [m.contact_id, m.channel, now], c);
+    if ((wk?.n ?? 0) >= ch.weekly_marketing_cap) return block(`Weekly marketing limit (${ch.weekly_marketing_cap}) reached for this contact`);
+  }
+  const today = await q1<{ n: number }>(`SELECT count(*)::int n FROM outbound_messages WHERE workspace_id=$1 AND channel=$2 AND sent_at > $3::timestamptz - interval '1 day'`, [m.workspace_id, m.channel, now], c);
+  if ((today?.n ?? 0) >= ch.daily_limit) { await q(`UPDATE outbound_messages SET not_before=$2::timestamptz + interval '1 hour' WHERE id=$1`, [id, now], c); return "deferred" as const; }
+  const ws = (await q1<{ id: string; name: string; timezone: string }>(`SELECT id, name, timezone FROM workspaces WHERE id=$1`, [m.workspace_id], c))!;
+  const contact = (await q1<{ name: string | null; company: string | null }>(`SELECT name, company FROM contacts WHERE id=$1`, [m.contact_id], c))!;
+  const t = m.template_id ? await q1<{ name: string; language: string; category: string; subject: string | null; body: string; variables: string[] }>(`SELECT name, language, category, subject, body, variables FROM message_templates WHERE id=$1`, [m.template_id], c) : null;
+  const live = ch.provider !== "simulated";
+  if (live) try { assertLive(ch); } catch (e) { return block((e as Error).message); }
+  let cost: number | null = null, category: Category | null = null, go: () => Promise<{ providerMessageId: string; simulated: boolean }>;
+  const secret = await secretOf(ch);
+  if (m.channel === "email") {
+    const consent = (await consentState(m.contact_id, c)).find((x) => x.channel === "email" && x.purpose === m.purpose);
+    const rendered = t ? renderEmail({ body: t.body, subject: t.subject ?? "", values: values(contact, ws.name), base: appBase(), token: m.token, marketing: m.purpose === "marketing", brand: ws.name, postalAddress: ch.postal_address, consentSource: consent?.source ?? null })
+      : { subject: m.subject ?? "", text: m.body, html: `<p>${m.body.replace(/[&<>]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[x]!)}</p>`, headers: {} };
+    go = () => sendEmail(ch, { to: m.address, fromName: ch.display_name, fromEmail: ch.from_email!, replyTo: ch.reply_to, subject: rendered.subject, text: rendered.text, html: rendered.html, headers: rendered.headers, tag: m.campaign_id ?? m.sequence_id ?? "reply" }, secret, m.purpose);
+  } else {
+    if (live) {
+      category = t ? (t.category as Category) : "service";
+      const p = await priceFor(c, ws, category, now);
+      if ("block" in p) return block(p.block);
+      cost = p.cost;
+    }
+    go = () => sendWhatsApp(ch, t ? { to: m.address, phoneNumberId: ch.phone_number_id ?? "simulated", template: { name: t.name, language: t.language, params: renderWhatsApp(t.body, t.variables, { ...values(contact, ws.name), ...m.params }).params } } : { to: m.address, phoneNumberId: ch.phone_number_id ?? "simulated", text: m.body }, secret);
+  }
+  await q(`UPDATE outbound_messages SET status='sending', claimed_at=now(), sent_at=$2, simulated=$3, cost=$4, cost_category=$5 WHERE id=$1`, [id, now, !live, cost, category], c);
+  return { m, go };
+}
+const unclear = (m: { workspace_id: string; address: string }) => notify({ workspaceId: m.workspace_id, severity: "warning", kind: "message_unclear", message: `A message to ${m.address} may or may not have arrived. Check with the customer before sending it again.`, entityType: "inbox" });
+
+/**
+ * Worker: sends due queued messages, re-checking every gate at send time. Three steps, so a message is never sent twice:
+ * claim it (saved before anything leaves), send it, save the result. When the result is not known, the message is marked
+ * "unclear" and a person decides. It is never sent again by itself.
+ */
 export async function dispatchQueue(at?: Date, batch = 50) {
   const now = at ?? (await q1<{ now: Date }>(`SELECT now() AS now`))!.now;
+  for (const m of await q<{ workspace_id: string; address: string }>(`UPDATE outbound_messages SET status='unclear', reason='Torch stopped while sending. It may or may not have arrived.' WHERE status='sending' AND claimed_at < now() - interval '10 minutes' RETURNING workspace_id, address`)) await unclear(m);
   const stop = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);
   if (stop?.value.stopped) return { sent: 0, blocked: 0, held: "emergency stop" };
   let sent = 0, blocked = 0;
   const rows = await q<{ id: string }>(`SELECT id FROM outbound_messages WHERE status='queued' AND not_before <= $1 ORDER BY not_before LIMIT $2`, [now, batch]);
   for (const { id } of rows) {
-    const res = await tx(async (c) => {
-      const m = await q1<{ id: string; workspace_id: string; channel: Ch; contact_id: string | null; campaign_id: string | null; sequence_id: string | null; template_id: string | null; thread_id: string | null; purpose: "marketing" | "service"; address: string; subject: string | null; body: string; token: string; status: string }>(
-        `SELECT * FROM outbound_messages WHERE id=$1 AND status='queued' FOR UPDATE SKIP LOCKED`, [id], c);
-      if (!m) return "skip";
-      const block = async (reason: string) => { await q(`UPDATE outbound_messages SET status='blocked', reason=$2 WHERE id=$1`, [id, reason], c); await q(`INSERT INTO message_events(message_id, type, simulated, data) VALUES ($1,'blocked',false,$2)`, [id, JSON.stringify({ reason })], c); return "blocked"; };
-      const ch = await q1<ChannelRow>(`SELECT * FROM messaging_channels WHERE workspace_id=$1 AND channel=$2`, [m.workspace_id, m.channel], c);
-      if (!ch || ch.status !== "ready") return block("Channel not ready or paused");
-      if (m.campaign_id) { const camp = await q1<{ status: string }>(`SELECT status FROM message_campaigns WHERE id=$1`, [m.campaign_id], c); if (camp?.status !== "sending") return block(`Campaign ${camp?.status ?? "missing"}`); }
-      if (!m.contact_id) return block("Contact erased");
-      // Replies inside an open conversation are service messages answering the person; everything else needs consent.
-      const isReply = Boolean(m.thread_id) && m.purpose === "service";
-      const gate = isReply ? null : await canMessage(m.workspace_id, m.contact_id, m.channel, m.purpose, c);
-      if (gate && !gate.ok) return block(gate.reason);
-      if (isReply && m.channel === "whatsapp") {
-        const th = await q1<{ last_inbound_at: Date | null }>(`SELECT last_inbound_at FROM inbox_threads WHERE id=$1`, [m.thread_id], c);
-        if (!th?.last_inbound_at || now.getTime() - th.last_inbound_at.getTime() > 24 * 3600_000) return block("Outside WhatsApp's 24-hour service window: use an approved template");
-      }
-      if (m.purpose === "marketing") {
-        const wk = await q1<{ n: number }>(`SELECT count(*)::int n FROM outbound_messages WHERE contact_id=$1 AND channel=$2 AND purpose='marketing' AND status IN ('sent','delivered','read') AND sent_at > $3::timestamptz - interval '7 days'`, [m.contact_id, m.channel, now], c);
-        if ((wk?.n ?? 0) >= ch.weekly_marketing_cap) return block(`Weekly marketing limit (${ch.weekly_marketing_cap}) reached for this contact`);
-      }
-      const today = await q1<{ n: number }>(`SELECT count(*)::int n FROM outbound_messages WHERE workspace_id=$1 AND channel=$2 AND sent_at > $3::timestamptz - interval '1 day'`, [m.workspace_id, m.channel, now], c);
-      if ((today?.n ?? 0) >= ch.daily_limit) { await q(`UPDATE outbound_messages SET not_before=$2::timestamptz + interval '1 hour' WHERE id=$1`, [id, now], c); return "deferred"; }
-      try {
-        const secret = await secretOf(ch);
-        const ws = (await q1<{ name: string }>(`SELECT name FROM workspaces WHERE id=$1`, [m.workspace_id], c))!;
-        let r: { providerMessageId: string; simulated: boolean };
-        if (m.channel === "email") {
-          const t = m.template_id ? await q1<{ subject: string | null; body: string }>(`SELECT subject, body FROM message_templates WHERE id=$1`, [m.template_id], c) : null;
-          const contact = (await q1<{ name: string | null; company: string | null }>(`SELECT name, company FROM contacts WHERE id=$1`, [m.contact_id], c))!;
-          const consent = (await consentState(m.contact_id, c)).find((x) => x.channel === "email" && x.purpose === m.purpose);
-          const rendered = t ? renderEmail({ body: t.body, subject: t.subject ?? "", values: values(contact, ws.name), base: appBase(), token: m.token, marketing: m.purpose === "marketing", brand: ws.name, postalAddress: ch.postal_address, consentSource: consent?.source ?? null })
-            : { subject: m.subject ?? "", text: m.body, html: `<p>${m.body.replace(/[&<>]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[x]!)}</p>`, headers: {} };
-          r = await sendEmail(ch, { to: m.address, fromName: ch.display_name, fromEmail: ch.from_email!, replyTo: ch.reply_to, subject: rendered.subject, text: rendered.text, html: rendered.html, headers: rendered.headers, tag: m.campaign_id ?? m.sequence_id ?? "reply" }, secret, m.purpose);
-        } else {
-          const t = m.template_id ? await q1<{ name: string; language: string; body: string; variables: string[] }>(`SELECT name, language, body, variables FROM message_templates WHERE id=$1`, [m.template_id], c) : null;
-          const contact = (await q1<{ name: string | null; company: string | null }>(`SELECT name, company FROM contacts WHERE id=$1`, [m.contact_id], c))!;
-          r = await sendWhatsApp(ch, t ? { to: m.address, phoneNumberId: ch.phone_number_id ?? "simulated", template: { name: t.name, language: t.language, params: renderWhatsApp(t.body, t.variables, values(contact, ws.name)).params } } : { to: m.address, phoneNumberId: ch.phone_number_id ?? "simulated", text: m.body }, secret);
-        }
-        await q(`UPDATE outbound_messages SET status='sent', sent_at=$2, provider_message_id=$3, simulated=$4 WHERE id=$1`, [id, now, r.providerMessageId, r.simulated], c);
-        await q(`INSERT INTO message_events(message_id, type, simulated) VALUES ($1,'sent',$2)`, [id, r.simulated], c);
-        await logInteraction(m.workspace_id, m.contact_id, m.channel === "email" ? "email_sent" : "wa_sent", `${r.simulated ? "[SIMULATED] " : ""}${m.channel === "email" ? `Email "${m.subject ?? ""}"` : "WhatsApp message"} sent`, { refType: "outbound_message", refId: id }, c);
-        if (m.thread_id) await q(`INSERT INTO inbox_messages(thread_id, direction, body, author, outbound_id, simulated) VALUES ($1,'out',$2,'system',$3,$4)`, [m.thread_id, m.body.slice(0, 5000), id, r.simulated], c);
-        return "sent";
-      } catch (e) {
-        if (e instanceof AppError && ["LIVE_SENDING_DISABLED", "LIVE_NOT_AUTHORIZED", "PROVIDER_CREDENTIALS"].includes(e.code)) return block(e.message);
-        await q(`UPDATE outbound_messages SET status='failed', reason=$2 WHERE id=$1`, [id, String((e as Error).message).slice(0, 300)], c);
-        return "failed";
-      }
+    const claim = await tx((c) => claimMessage(c, id, now));
+    if (typeof claim === "string") { if (claim === "blocked") blocked++; continue; }
+    const { m, go } = claim;
+    let r: { providerMessageId: string; simulated: boolean };
+    try { r = await go(); } catch (e) {
+      const code = e instanceof AppError ? e.code : "", why = String((e as Error).message).slice(0, 300);
+      const never = ["LIVE_SENDING_DISABLED", "LIVE_NOT_AUTHORIZED", "PROVIDER_CREDENTIALS"].includes(code), refused = never || ["PROVIDER_REJECTED", "PROVIDER_AUTH", "BAD_PROVIDER"].includes(code);
+      await tx(async (c) => {
+        await q(`UPDATE outbound_messages SET status=$2, reason=$3, sent_at=CASE WHEN $4 THEN NULL ELSE sent_at END, cost=CASE WHEN $4 THEN NULL ELSE cost END WHERE id=$1`, [id, never ? "blocked" : refused ? "failed" : "unclear", refused ? why : `${why}. It may or may not have arrived.`, refused], c);
+        if (never) await q(`INSERT INTO message_events(message_id, type, simulated, data) VALUES ($1,'blocked',false,$2)`, [id, JSON.stringify({ reason: why })], c);
+        if (refused) await stillWaiting(c, m);
+      });
+      if (!refused) await unclear(m);
+      if (never) blocked++;
+      continue;
+    }
+    await tx(async (c) => {
+      await q(`UPDATE outbound_messages SET status='sent', provider_message_id=$2, simulated=$3 WHERE id=$1`, [id, r.providerMessageId, r.simulated], c);
+      await q(`INSERT INTO message_events(message_id, type, simulated) VALUES ($1,'sent',$2)`, [id, r.simulated], c);
+      await logInteraction(m.workspace_id, m.contact_id!, m.channel === "email" ? "email_sent" : "wa_sent", `${r.simulated ? "[SIMULATED] " : ""}${m.channel === "email" ? `Email "${m.subject ?? ""}"` : "WhatsApp message"} sent`, { refType: "outbound_message", refId: id }, c);
+      if (m.thread_id) await q(`INSERT INTO inbox_messages(thread_id, direction, body, author, outbound_id, simulated) VALUES ($1,'out',$2,'system',$3,$4)`, [m.thread_id, m.body.slice(0, 5000), id, r.simulated], c);
     });
-    if (res === "sent") sent++; else if (res === "blocked") blocked++;
+    sent++;
   }
   await q(`UPDATE message_campaigns SET status='sent', finished_at=now() WHERE status='sending' AND NOT EXISTS (SELECT 1 FROM outbound_messages o WHERE o.campaign_id=message_campaigns.id AND o.status='queued')`);
   return { sent, blocked };
@@ -415,8 +453,9 @@ export async function saveSequence(workspaceId: string, actor: string, raw: unkn
   const i = SequenceInput.parse(raw);
   if (i.trigger === "tag_added" && !i.triggerValue) throw new AppError("TAG_REQUIRED", "Choose the tag that starts the sequence", 422);
   if (i.trigger === "inactive" && !/^\d{1,3}$/.test(i.triggerValue ?? "")) throw new AppError("DAYS_REQUIRED", "Give the number of inactive days", 422);
-  const ts = await q<{ id: string; channel: string }>(`SELECT id, channel FROM message_templates WHERE workspace_id=$1 AND id = ANY($2::uuid[])`, [workspaceId, i.steps.map((s) => s.templateId)]);
+  const ts = await q<{ id: string; channel: string; variables: string[] }>(`SELECT id, channel, variables FROM message_templates WHERE workspace_id=$1 AND id = ANY($2::uuid[])`, [workspaceId, i.steps.map((s) => s.templateId)]);
   if (ts.length !== new Set(i.steps.map((s) => s.templateId)).size || ts.some((t) => t.channel !== i.channel)) throw notFound("Template for this channel");
+  if (ts.some((t) => t.variables.some((v) => INVOICE_VARIABLES.includes(v)))) throw new AppError("INVOICE_TEMPLATE", "Templates for invoices cannot be used in a sequence", 422);
   return tx(async (c) => {
     const r = await q1<{ id: string }>(`INSERT INTO message_sequences(workspace_id, channel, name, trigger, trigger_value, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [workspaceId, i.channel, i.name, i.trigger, i.triggerValue, actor], c);
     for (const [k, s] of i.steps.entries()) await q(`INSERT INTO message_sequence_steps(sequence_id, position, delay_hours, template_id) VALUES ($1,$2,$3,$4)`, [r!.id, k + 1, s.delayHours, s.templateId], c);

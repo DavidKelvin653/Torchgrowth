@@ -109,6 +109,13 @@ Note: the final E2E run (10/10) happened before the 15.1 s timing constant chang
 ## Automated test coverage of spec IDs
 T01 ✓ · T02 ✓ · T03 ✓ · T04 ✓ · T05 ✓ · T06 ✓ · T07 ✓ (real Graphile runner) · T08 ✓ · T09 ✓ · T10 ✓ · T11 ✓ (Lagos + New York DST gap/overlap) · T12 ✓ · T13 ✓ · T14 ✓ · T15 ✓ · T16 ✓ · T17 ✓ · T18 ✓ (mock + simulated API) · T19 ✓ · T20 ✓ · T21 ✓ · T22 ✓ (scripted, run manually; not in CI) · T23 ✓ · T24 ✓ · T25 ✓ · T26 ✓
 
+## Full-fit spec
+| Part | Code | Live Yes test |
+|---|---|---|
+| 1.1 Live WhatsApp, 1.3 waiting customers, 1.6 costs | Built, simulated Meta server only | NOT RUN |
+| 2 Invoices, Paystack, proof, reminders, records | Built, simulated Paystack server only | NOT RUN |
+| 1.2, 1.4, 1.5 and parts 3 to 7 | Not built | NOT RUN |
+
 ## Live acceptance gates (owner)
 L01–L10: **NOT RUN**. All require the LinkedIn app, owner approval and (L06/L08) an always-on host. The seven-day soak (L08) cannot begin until a real recurring schedule is active.
 

@@ -5,6 +5,8 @@ LinkedIn endpoint facts are NOT verified against live LinkedIn yet; see `docs/li
 
 Navigation, Business DNA, autonomy, proposals, radar, doctor, simulator, briefings and pages: `docs/dream-engine.md`. New pages go in `src/lib/nav-map.ts`.
 
+Invoices, Paystack, reminders, WhatsApp receiving, waiting customers and message costs: `docs/money-and-whatsapp.md`. Product plan: `docs/full-fit-spec.md`.
+
 Commands: `pnpm dev`, `pnpm worker`, `pnpm db:migrate`, `pnpm owner:create --email …`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (needs Postgres DB `torch_test`), `pnpm test:e2e` (needs DB server; set `PW_CHROMIUM_PATH` if Playwright's bundled browser is absent), `pnpm build`.
 
 Invariants: never send without approval/authorization; never blind-retry ambiguous sends; never fake analytics or receipts; mock provider never in production.

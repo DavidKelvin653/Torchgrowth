@@ -42,6 +42,8 @@ const schema = z.object({
   MESSAGING_LIVE_ENABLED: z.string().optional().transform((v) => v === "1" || v === "true"),
   // Tests only: send live-provider requests to a fake server instead of api.resend.com / api.postmarkapp.com / graph.facebook.com.
   MESSAGING_API_BASE_OVERRIDE: z.string().url().optional().or(z.literal("")),
+  // Tests only: a simulated Paystack server. Refused in production.
+  PAYSTACK_API_BASE_OVERRIDE: z.string().url().optional().or(z.literal("")),
   // Agent Connect: allow http://localhost external agents (local development/tests only; refused in production).
   AGENT_CONNECT_ALLOW_LOCAL: z.string().optional().transform((v) => v === "1" || v === "true"),
   // Android app (Trusted Web Activity) verification: package name and signing-certificate SHA-256 fingerprints (comma-separated).
@@ -95,6 +97,7 @@ export function env(): Env {
     const problems: string[] = [];
     if (!e.APP_BASE_URL.startsWith("https://")) problems.push("APP_BASE_URL must use https in production");
     if (e.ALLOW_MOCK_PROVIDER) problems.push("ALLOW_MOCK_PROVIDER must be false in production");
+    if (e.PAYSTACK_API_BASE_OVERRIDE) problems.push("PAYSTACK_API_BASE_OVERRIDE must be empty in production");
     if (e.AGENT_CONNECT_ALLOW_LOCAL) problems.push("AGENT_CONNECT_ALLOW_LOCAL must be off in production");
     if (e.SESSION_SECRET.includes("generate") || e.SESSION_SECRET.length < 48)
       problems.push("SESSION_SECRET must be a random value of at least 48 characters in production");

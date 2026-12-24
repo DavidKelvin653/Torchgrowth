@@ -767,6 +767,66 @@ test("T35: text is edited on the page, screen sizes change the layout, and a liv
   expect(await sql(`SELECT 1 FROM sites WHERE slug='ada-shop-copy'`)).toHaveLength(0);
 });
 
+test("T36: an invoice goes from draft to a customer's page, a recorded payment, a receipt and the month's figures", async ({ page, browser }) => {
+  await login(page);
+  page.setDefaultTimeout(15000);
+  await page.goto("/money/new");
+  await page.getByRole("combobox", { name: /^Customer/ }).selectOption("new");
+  await page.getByLabel("Name", { exact: true }).fill("Bola Ade");
+  await page.getByLabel("WhatsApp number").fill("0803 000 0036");
+  await page.getByLabel("Item 1", { exact: true }).fill("Ankara gown");
+  await page.getByLabel("Quantity", { exact: true }).fill("2");
+  await page.getByLabel("Price each").fill("12,500.50");
+  await page.getByLabel("Delivery fee").fill("2000");
+  await page.getByLabel("Deposit to pay first").fill("10000");
+  await expect(page.getByText("Total ₦27,001")).toBeVisible();
+  await page.getByRole("button", { name: "Save invoice" }).click();
+  await expect(page.getByRole("heading", { name: /Invoice INV-/ })).toBeVisible();
+  await page.getByRole("button", { name: "Get a link to share" }).click();
+  const link = page.getByRole("link", { name: "See what the customer sees" });
+  await expect(link).toBeVisible();
+  expect(await page.getByRole("link", { name: "Share on your WhatsApp" }).getAttribute("href")).toContain("wa.me/2348030000036");
+  const url = new URL((await link.getAttribute("href"))!).pathname, ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), guest = await ctx.newPage();
+  await guest.goto(url);
+  await expect(guest.getByRole("heading", { name: "₦27,001" })).toBeVisible();
+  await expect(guest.getByRole("button", { name: /^Pay/ })).toHaveCount(0); // no Paystack account, so no button that cannot work
+  expect(await guest.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // Correcting a sent invoice does not change what the customer sees until it is sent.
+  await page.getByRole("link", { name: "Edit" }).click();
+  await page.getByLabel("Discount").fill("1001");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/still sees the old version/)).toBeVisible();
+  await guest.reload(); await expect(guest.getByRole("heading", { name: "₦27,001" })).toBeVisible();
+  await page.getByRole("button", { name: "Get a link to share" }).click();
+  await expect(page.getByText(/still sees the old version/)).toHaveCount(0);
+  await guest.reload(); await expect(guest.getByRole("heading", { name: "₦26,000" })).toBeVisible();
+  await guest.screenshot({ path: "docs/screenshots/invoice-customer.png" });
+  await page.getByRole("button", { name: "Record cash or transfer" }).click();
+  await page.getByLabel("Amount", { exact: true }).fill("26,000");
+  await page.getByRole("button", { name: "Record under my name" }).click();
+  await expect(page.getByText(/^Recorded by /)).toBeVisible();
+  await expect(page.getByText("Paid", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "docs/screenshots/invoice.png", fullPage: true });
+  await guest.goto((await page.getByRole("link", { name: "Receipt" }).getAttribute("href"))!);
+  await expect(guest.getByText(/Paystack did not check it/)).toBeVisible();
+  await expect(guest.getByText("Bola")).toHaveCount(0);
+  expect((await guest.goto("/receipt/not-a-real-receipt-token"))!.status()).toBe(404);
+  await page.goto("/money?view=expenses");
+  await page.getByLabel("Amount (₦)").fill("1500"); await page.getByLabel("What for").fill("Delivery");
+  await page.getByRole("button", { name: "Add expense" }).click();
+  await expect(page.getByRole("button", { name: /^Remove Delivery/ })).toBeVisible();
+  await expect(page.getByText("₦24,500")).toBeVisible(); // 26,000 in, 1,500 out
+  await page.goto("/money?view=all"); await page.screenshot({ path: "docs/screenshots/money.png" });
+  await page.goto("/messaging?tab=care");
+  await page.getByLabel(/^Monthly limit/).fill("5000"); await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/all three prices/)).toBeVisible();
+  for (const l of [/^Replies \(/, /^Updates/, /^Marketing/]) await page.getByLabel(l).fill("10");
+  await page.getByRole("button", { name: "Save", exact: true }).click(); await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  for (const [w, path] of [[390, "/money"], [390, "/money?view=settings"], [390, "/money/new"], [390, "/messaging?tab=care"], [768, "/money"]] as const) { await page.setViewportSize({ width: w, height: 844 }); await page.goto(path); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true); }
+  await page.setViewportSize({ width: 390, height: 844 }); await page.goto("/money/new"); await page.screenshot({ path: "docs/screenshots/invoice-new-mobile.png" });
+  await ctx.close();
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);

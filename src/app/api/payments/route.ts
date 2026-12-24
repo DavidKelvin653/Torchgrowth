@@ -1,0 +1,38 @@
+import { z } from "zod";
+import { authed, limit, wsOf } from "@/lib/api";
+import { AppError } from "@/lib/errors";
+import { q1 } from "@/lib/db";
+import { cancelDoc, createDoc, invoiceFromQuote, saveDoc, setDisputed } from "@/payments/invoices";
+import { checkPayment, decideReview, recordManual, recordManualRefund, voidManual } from "@/payments/payments";
+import { addExpense, removeExpense, saveSettings } from "@/payments/records";
+import { decidePromise, remind, sendDoc } from "@/payments/reminders";
+
+export const POST = authed(async ({ req, user }) => {
+  const ws = await wsOf(req, user);
+  await limit(user, "payments", 300, 3600);
+  const { op, ...b } = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const actor = `user:${user.id}`, id = () => z.string().uuid().parse(b.id);
+  switch (op) {
+    case "doc.create": return createDoc(ws.id, actor, b.doc);
+    case "doc.save": return saveDoc(ws.id, actor, id(), b.content);
+    case "doc.send": return sendDoc(ws.id, user.id, id(), z.boolean().parse(b.message));
+    case "doc.cancel": return cancelDoc(ws.id, actor, id());
+    case "doc.dispute": return setDisputed(ws.id, actor, id(), z.boolean().parse(b.on));
+    case "quote.invoice": return invoiceFromQuote(ws.id, actor, id());
+    case "remind": return remind(ws.id, id(), "manual", new Intl.DateTimeFormat("en-CA", { timeZone: ws.timezone }).format(new Date()));
+    // The name on a payment recorded by hand is the signed-in person's own account, never typed in.
+    case "payment.record": return recordManual(ws.id, { id: user.id, name: user.email }, b.payment);
+    case "payment.refund": return recordManualRefund(ws.id, user.id, id(), z.number().int().parse(b.amount));
+    case "payment.void": return voidManual(ws.id, user.id, id(), z.string().parse(b.reason));
+    case "payment.check": {
+      if (!(await q1(`SELECT 1 FROM payments WHERE workspace_id=$1 AND id=$2`, [ws.id, id()]))) throw new AppError("NOT_FOUND", "Payment not found", 404);
+      return { status: await checkPayment(id()) };
+    }
+    case "payment.review": return decideReview(ws.id, user.id, b.review);
+    case "promise.decide": return decidePromise(ws.id, user.id, id(), b.answer);
+    case "expense.add": return addExpense(ws.id, user.id, b.expense);
+    case "expense.remove": return removeExpense(ws.id, user.id, id());
+    case "settings": return saveSettings(ws.id, user.id, b.settings);
+    default: throw new AppError("UNKNOWN_OP", "Unknown operation", 400);
+  }
+});

@@ -114,6 +114,23 @@ export const taskList: TaskList = {
     const { scanAll } = await import("@/domain/radar");
     log("info", "opportunity radar", await scanAll());
   },
+  inbox_care: async () => {
+    const [{ followUpTick, waitingTick }, { fetchMedia }] = await Promise.all([import("@/messaging/service"), import("@/messaging/meta")]);
+    const files = await fetchMedia(), alerts = await waitingTick(), followUps = await followUpTick();
+    if (files || alerts || followUps) log("info", "inbox", { files, alerts, followUps });
+  },
+  template_sync: async () => { const { syncAllTemplates } = await import("@/messaging/meta"); await syncAllTemplates(); },
+  payment_events: async () => { const { processEvents } = await import("@/payments/payments"); await processEvents(); },
+  payment_checks: async () => {
+    const { recheckPayments } = await import("@/payments/payments");
+    const r = await recheckPayments();
+    if (r.unclear) log("warn", "some payments could not be checked", r);
+  },
+  invoice_reminders: async () => {
+    const { reminderTick } = await import("@/payments/reminders");
+    const n = await reminderTick();
+    if (n) log("info", "invoice reminders queued", { n });
+  },
   hosting_usage: async () => {
     const { hostingTick } = await import("@/domain/hosting");
     const r = await hostingTick();
@@ -165,6 +182,10 @@ export const crontab = [
   "13 * * * * affiliate_accrual ?max=1&jobKey=affiliate_accrual&jobKeyMode=replace",
   "43 6 * * * messaging_daily ?max=1&jobKey=messaging_daily&jobKeyMode=replace",
   "11 */6 * * * opportunity_radar ?max=1&jobKey=opportunity_radar&jobKeyMode=replace",
+  "* * * * * inbox_care ?max=1&jobKey=inbox_care&jobKeyMode=replace",
+  "27 * * * * template_sync ?max=1&jobKey=template_sync&jobKeyMode=replace",
+  "* * * * * payment_checks ?max=1&jobKey=payment_checks&jobKeyMode=replace",
+  "*/15 * * * * invoice_reminders ?max=1&jobKey=invoice_reminders&jobKeyMode=replace",
   "19 * * * * hosting_usage ?max=1&jobKey=hosting_usage&jobKeyMode=replace",
   "47 * * * * domain_checks ?max=1&jobKey=domain_checks&jobKeyMode=replace",
   "33 * * * * page_tests ?max=1&jobKey=page_tests&jobKeyMode=replace",

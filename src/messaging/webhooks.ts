@@ -4,6 +4,7 @@ import { AppError } from "@/lib/errors";
 import { decryptSecret, safeEqual } from "@/lib/crypto";
 import { providerStatus, type ChannelRow } from "./core";
 import { receiveInbound } from "./inbox";
+import { repriced } from "./service";
 
 /**
  * Provider callbacks, verified before anything is read:
@@ -26,7 +27,20 @@ export async function whatsappVerify(channelId: string, mode: string | null, tok
   return challenge;
 }
 
-type WaPayload = { entry?: { changes?: { value?: { statuses?: { id: string; status: string; errors?: { title?: string }[] }[]; messages?: { from: string; type: string; text?: { body?: string } }[]; contacts?: { profile?: { name?: string }; wa_id?: string }[] } }[] }[] };
+type Media = { id?: string; caption?: string };
+type WaMessage = { id?: string; from: string; timestamp?: string; type: string; text?: { body?: string }; image?: Media; audio?: Media; button?: { text?: string }; interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } }; location?: { latitude?: number; longitude?: number; name?: string; address?: string }; reaction?: { emoji?: string } };
+/** What the customer sent, in words. Kinds Torch cannot show are still stored, so nothing is lost. */
+function textOf(m: WaMessage): string {
+  if (m.type === "text") return m.text?.body ?? "";
+  if (m.type === "image") return m.image?.caption?.trim() || "[Picture]";
+  if (m.type === "audio") return "[Voice note]";
+  if (m.type === "button") return m.button?.text ?? "[Button]";
+  if (m.type === "interactive") return m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? "[Choice]";
+  if (m.type === "location") return `[Location] ${[m.location?.name, m.location?.address, m.location?.latitude !== undefined ? `${m.location.latitude}, ${m.location.longitude}` : null].filter(Boolean).join(", ")}`;
+  if (m.type === "reaction") return m.reaction?.emoji ? `[Reaction ${m.reaction.emoji}]` : "[Reaction removed]";
+  return `[${m.type} message: open WhatsApp to see it]`;
+}
+type WaPayload = { entry?: { changes?: { value?: { metadata?: { phone_number_id?: string }; statuses?: { id: string; status: string; errors?: { title?: string }[]; pricing?: { billable?: boolean; category?: string } }[]; messages?: WaMessage[]; contacts?: { profile?: { name?: string }; wa_id?: string }[] } }[] }[] };
 export async function whatsappEvent(channelId: string, raw: string, signature: string | null) {
   const ch = await channel(channelId);
   const expected = `sha256=${createHmac("sha256", secretOf(ch)).update(raw).digest("hex")}`;
@@ -35,15 +49,19 @@ export async function whatsappEvent(channelId: string, raw: string, signature: s
   let statuses = 0, inbound = 0;
   for (const e of p.entry ?? []) for (const chg of e.changes ?? []) {
     const v = chg.value ?? {};
+    // One Meta app can serve several numbers. Another number's messages are not this brand's.
+    if (v.metadata?.phone_number_id && ch.phone_number_id && v.metadata.phone_number_id !== ch.phone_number_id) continue;
     for (const s of v.statuses ?? []) {
+      if (s.pricing) await repriced(s.id, s.pricing);
       const map: Record<string, "delivered" | "read" | "failed"> = { delivered: "delivered", read: "read", failed: "failed" };
       if (map[s.status] && (await providerStatus(s.id, map[s.status]!, s.errors?.[0]?.title))) statuses++;
     }
     for (const m of v.messages ?? []) {
       const name = v.contacts?.find((x) => x.wa_id === m.from)?.profile?.name ?? null;
-      const body = m.type === "text" ? m.text?.body ?? "" : `[${m.type} message]`;
-      await receiveInbound(ch.workspace_id, "whatsapp", `+${m.from.replace(/^\+/, "")}`, body, { simulated: false, name });
-      inbound++;
+      const sec = Number(m.timestamp), at = Number.isFinite(sec) && sec > 1e9 ? new Date(Math.min(sec * 1000, Date.now())) : undefined;
+      const file = m.type === "image" ? m.image : m.type === "audio" ? m.audio : null;
+      const r = await receiveInbound(ch.workspace_id, "whatsapp", `+${m.from.replace(/^\+/, "")}`, textOf(m).trim() || "[Empty message]", { simulated: false, name, at, externalId: m.id?.slice(0, 300), media: file?.id ? { kind: m.type as "image", id: file.id } : null, needsReply: m.type !== "reaction" });
+      if (!r.duplicate) inbound++;
     }
   }
   return { statuses, inbound };

@@ -71,9 +71,9 @@ export function TemplateForm() {
   );
 }
 
-export function ReviewTemplate({ id, channel }: { id: string; channel: string }) {
+export function ReviewTemplate({ id, channel, live }: { id: string; channel: string; live: boolean }) {
   const { op, busy, error } = useOp();
-  return <div className="mt-2"><Button size="sm" variant="primary" disabled={busy} onClick={() => op("template.review", { id })}>{channel === "email" ? "Approve template" : "Submit for review (simulated)"}</Button><ErrorText error={error} /></div>;
+  return <div className="mt-2"><Button size="sm" variant="primary" disabled={busy} onClick={() => op("template.review", { id })}>{channel === "email" ? "Approve template" : live ? "Submit to Meta" : "Submit for review (simulated)"}</Button><ErrorText error={error} /></div>;
 }
 
 export function NewCampaign({ templates, segments }: { templates: { id: string; channel: string; name: string }[]; segments: { id: string; name: string }[] }) {
@@ -129,20 +129,22 @@ export function SequenceToggle({ id, status }: { id: string; status: string }) {
   return <span className="ml-auto"><Button size="sm" variant={status === "active" ? "secondary" : "primary"} disabled={busy} onClick={() => op("sequence.status", { id, status: status === "active" ? "paused" : "active" })}>{status === "active" ? "Pause" : "Activate"}</Button><ErrorText error={error} /></span>;
 }
 
-export function ReplyBox({ id }: { id: string }) {
+export function ReplyBox({ id, ready }: { id: string; ready: string | null }) {
   const { op, busy, error } = useOp();
   const [body, setBody] = useState("");
-  return <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); void op("inbox.reply", { id, body }).then(() => setBody("")); }}>
+  return <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void op("inbox.reply", { id, body }).then((r) => { if (r) setBody(""); }); }}>
+    {ready && <div className="flex basis-full flex-wrap items-center gap-2 rounded-[10px] border border-line p-3 text-sm"><p className="min-w-0 flex-1 basis-60">{ready}</p><Button type="button" size="sm" disabled={busy} onClick={() => void op("inbox.reply", { id, body: ready })}>Send this now</Button><Button type="button" size="sm" onClick={() => setBody(ready)}>Edit first</Button></div>}
     <textarea className="input min-w-0 flex-1 !min-h-[64px]" aria-label="Reply" maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply" />
     <Button variant="primary" disabled={busy || !body.trim()}>Send</Button><ErrorText error={error} /></form>;
 }
 
-export function ThreadActions({ id, contactId }: { id: string; contactId: string }) {
+export function ThreadActions({ id, contactId, assigned, people }: { id: string; contactId: string; assigned: string; people: { id: string; email: string }[] }) {
   const { op, busy, error } = useOp();
   return <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
     <Button size="sm" disabled={busy} onClick={() => op("inbox.status", { id, status: "closed" })}>Close</Button>
-    <Button size="sm" disabled={busy} onClick={() => op("inbox.status", { id, status: "open", assignee: "agent:support" })}>Assign to Support</Button>
+    <label className="flex items-center gap-2 text-sm">Assigned to<select className="input !min-h-9 !w-auto !py-1" disabled={busy} value={assigned} onChange={(e) => void op("inbox.status", { id, status: "open", assignee: e.target.value })}><option value="owner">Owner</option><option value="agent:support">Support agent</option>{people.map((p) => <option key={p.id} value={`user:${p.id}`}>{p.email}</option>)}</select></label>
     <Button size="sm" disabled={busy} onClick={() => { const s = prompt("Ticket subject"); if (s) void op("ticket.create", { ticket: { contactId, threadId: id, subject: s } }); }}>Open ticket</Button>
+    <a className="inline-flex min-h-9 items-center text-sm text-ember underline" href={`/money/new?c=${contactId}&from=thread:${id}`}>Create invoice</a>
     <a className="inline-flex min-h-9 items-center text-sm text-ember underline" href={`/crm?c=${contactId}`}>Contact</a>
     <ErrorText error={error} /></div>;
 }

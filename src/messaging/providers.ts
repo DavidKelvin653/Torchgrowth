@@ -43,6 +43,8 @@ async function post(r: HttpRequest) {
   const text = await res.text();
   let json: Record<string, unknown> = {};
   try { json = JSON.parse(text) as Record<string, unknown>; } catch { /* keep empty */ }
+  // A server error can come after the message was accepted, so it is not a refusal.
+  if (res.status >= 500) throw new AppError("PROVIDER_UNCLEAR", `Provider answered HTTP ${res.status}`, 502);
   if (!res.ok) throw new AppError(res.status === 401 || res.status === 403 ? "PROVIDER_AUTH" : "PROVIDER_REJECTED", `Provider answered HTTP ${res.status}: ${String((json.message ?? (json.error as { message?: string })?.message ?? text)).slice(0, 200)}`, 502);
   return json;
 }
@@ -63,7 +65,7 @@ export async function sendWhatsApp(ch: ChannelLike, m: WhatsAppMessage, secret: 
   if (!secret) throw new AppError("PROVIDER_CREDENTIALS", "Missing WhatsApp access token", 409);
   const j = await post(whatsappRequest(m, secret));
   const id = (j.messages as { id: string }[] | undefined)?.[0]?.id;
-  if (!id) throw new AppError("PROVIDER_REJECTED", "WhatsApp returned no message id", 502);
+  if (!id) throw new AppError("PROVIDER_UNCLEAR", "WhatsApp returned no message id", 502);
   return { providerMessageId: id, simulated: false };
 }
 

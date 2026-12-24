@@ -83,3 +83,7 @@ Fixed during Phase A: reconciliation accepted only linkedin.com links and said "
 `dream-engine` stays unchanged as the release candidate until the production backup is verified. New work goes here.
 - **Websites, sections 4-6: done** (`docs/hosting.md`). Migration `029_hosting.sql`; `src/domain/{hosting,site-stats,site-export,site-ai}.ts`; editing mode in `src/components/site-page.tsx`.
 - **Next: `docs/full-fit-spec.md`** in its build order. It asks to pause website, SEO, affiliate and social features until its stage 4.
+
+## Full-fit spec, stages 1 and 2 (branch `business-builder`)
+Built: migrations 030 and 031, `src/payments/`, `src/messaging/{service,meta}.ts`, pages `/money`, `/i/<token>`, `/receipt/<token>`, Messages tab "Replies and costs". Details and rules: `docs/money-and-whatsapp.md`. Tests: `payments.test.ts`, `live-messaging.test.ts`, `money.test.ts`, browser test T36.
+Yes tests for stages 1 and 2: **not passed** (need a live WhatsApp number, a Paystack account and real customers). The spec says to finish each Yes test before the next stage, so stage 3 waits for them.
