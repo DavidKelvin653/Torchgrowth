@@ -22,6 +22,8 @@ const REVIEW = { summary: "Research and drafts done; no growth measured yet.", m
 
 let owner: string, ws: string;
 let active = 0, maxActive = 0;
+/** The fake model answers only once this many calls overlap (or after 5 s), so slow machines cannot hide or fake parallel work. */
+let together = 1;
 let failAgent: string | null = null;
 let planOverride: unknown = null;
 const prompts: string[] = [];
@@ -30,7 +32,7 @@ beforeEach(async () => {
   await resetDb();
   owner = await seedOwner();
   ws = await seedWorkspace(owner);
-  active = 0; maxActive = 0; failAgent = null; planOverride = null; prompts.length = 0;
+  active = 0; maxActive = 0; together = 1; failAgent = null; planOverride = null; prompts.length = 0;
   await createProvider(ws, owner, { kind: "ollama", label: "Local", lightModel: "s", strongModel: "b", isPaid: false });
   setModelFactory((p, m) => new MockLanguageModelV4({ provider: p.kind, modelId: m, doGenerate: async (opts) => {
     const all = JSON.stringify(opts.prompt);
@@ -39,6 +41,7 @@ beforeEach(async () => {
     if (all.includes("Review a mission run")) return reply(JSON.stringify(REVIEW), 400, 150);
     if (all.includes("You compress conversation history")) return reply(JSON.stringify({ summary: "Owner sells a money book; prefers Instagram Reels.", facts: [{ kind: "preference", content: "Owner prefers Instagram Reels over LinkedIn posts" }] }));
     active++; maxActive = Math.max(maxActive, active);
+    for (let i = 0; i < 500 && maxActive < together; i++) await new Promise((r) => setTimeout(r, 10));
     await new Promise((r) => setTimeout(r, 40));
     active--;
     const who = /You are (Commander|Scout|Creative|Boost|Tracker|Publisher|Guardian)/.exec(all)?.[1]?.toLowerCase();
@@ -61,6 +64,7 @@ describe("Mission Mode", () => {
     expect(await jobs(id)).toEqual([{ task_identifier: "mission_plan" }]);
     await planMission(id);
     expect((await q1<{ status: string }>(`SELECT status FROM missions WHERE id=$1`, [id]))!.status).toBe("active");
+    together = 2;
     const first = await stepMission(id);
     expect(first.ran).toBe(2); // t1 and t2 together
     expect(maxActive).toBe(2);
@@ -166,6 +170,7 @@ describe("Team and Debate Arenas", () => {
   it("team members work in parallel and store structured contributions", async () => {
     const conv = await createConversation(ws, owner);
     const msg = (await q1<{ id: string }>(`INSERT INTO messages(conversation_id, workspace_id, role, agent, status) VALUES ($1,$2,'assistant','commander','streaming') RETURNING id`, [conv, ws]))!.id;
+    together = 3;
     const out = await runTeam({ workspaceId: ws, tz: "UTC", userId: owner, conversationId: conv }, ["scout", "creative", "boost"], [{ role: "user", content: "How do I grow?" }], "ctx", msg);
     expect(out.map((c) => [c.agent, c.kind, c.content])).toEqual([["scout", "finding", "scout result"], ["creative", "finding", "creative result"], ["boost", "finding", "boost result"]]);
     expect(maxActive).toBe(3);
