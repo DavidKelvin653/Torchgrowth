@@ -7,7 +7,7 @@ type BIPEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ out
 /** Registers the service worker (production only) so Android Chrome can install the app. */
 export function ServiceWorkerRegistration() {
   useEffect(() => {
-    if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
+    if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator) || document.querySelector('meta[name="torch-public"]')) return;
     navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);
   }, []);
   return null;

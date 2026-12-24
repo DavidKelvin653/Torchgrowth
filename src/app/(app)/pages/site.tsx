@@ -24,7 +24,7 @@ export function NewSite({ brand, templates }: { brand: string; templates: { id: 
 }
 
 type Pg = { id: string; path: string; title: string; menu: boolean; version: number; live: number | null; views: number; answers: number };
-export function SiteManager({ site, pages, changed, problems, releases, fingerprint }: { site: { id: string; slug: string; name: string; live: number | null; settings: SettingsT }; pages: Pg[]; changed: boolean; problems: { pageId: string; title: string; problems: string[] }[]; releases: { release: number; note: string | null; pages: number; at: string }[]; fingerprint: string }) {
+export function SiteManager({ site, pages, changed, problems, releases, fingerprint, address }: { address: string; site: { id: string; slug: string; name: string; live: number | null; settings: SettingsT }; pages: Pg[]; changed: boolean; problems: { pageId: string; title: string; problems: string[] }[]; releases: { release: number; note: string | null; pages: number; at: string }[]; fingerprint: string }) {
   const api = useApi();
   const { run, busy, error } = useAction();
   const [name, setName] = useState(site.name);
@@ -40,7 +40,7 @@ export function SiteManager({ site, pages, changed, problems, releases, fingerpr
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4"><div className="min-w-0"><Link href="/pages" className="text-sm text-muted hover:text-fg">All websites</Link><h1 className="truncate text-3xl font-semibold tracking-tight">{site.name}</h1>
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-sm"><Badge tone={site.live ? "ok" : "muted"}>{site.live ? "live" : "draft"}</Badge>{site.live ? <a href={`/s/${site.slug}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-ember">/s/{site.slug}<ExternalLink size={14} aria-hidden /></a> : <span className="text-muted">/s/{site.slug}</span>}{site.live && changed && <span className="text-warn">Changes not published yet</span>}</p></div>
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-sm"><Badge tone={site.live ? "ok" : "muted"}>{site.live ? "live" : "draft"}</Badge>{site.live ? <a href={address} target="_blank" rel="noopener" className="inline-flex min-w-0 items-center gap-1 break-all text-ember">{address.replace(/^https?:\/\//, "")}<ExternalLink size={14} aria-hidden /></a> : <span className="text-muted">/s/{site.slug}</span>}{site.live && changed && <span className="text-warn">Changes not published yet</span>}</p></div>
         <div className="flex flex-wrap gap-2"><Button asChild><a href={`/preview/${site.id}`} target="_blank" rel="noopener">Preview</a></Button><Button variant="primary" disabled={busy || dirty || !changed || problems.length > 0} title={dirty ? "Save your design first" : problems.length ? "Finish the items below first" : undefined} onClick={() => { if (confirm(`Publish ${pages.length} pages? Anyone can see them.`)) void op({ op: "publish", fingerprint }); }}>Publish website</Button></div></div>
       <ErrorText error={error} />
       {problems.length > 0 && <section className="mt-6 border-l-2 border-warn pl-4"><h2 className="font-semibold">Finish these before publishing</h2><ul className="mt-1 space-y-1 text-sm">{problems.map((p) => <li key={p.pageId}><Link href={`/pages?p=${p.pageId}`} className="font-medium text-ember">{p.title}</Link>: {p.problems.join(". ")}</li>)}</ul></section>}

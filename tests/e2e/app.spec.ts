@@ -670,6 +670,29 @@ test("T34: a website goes from starter to live, with working links, design and r
   await ctx.close();
   await page.goto(`/pages?s=${site!.id}`);
   await page.screenshot({ path: "docs/screenshots/website-manager.png" });
+  // Custom domain: DNS is outside this test, so ownership is set directly; what the domain may show is checked for real.
+  await page.getByLabel("Domain", { exact: true }).fill("https://WWW.Ada-Studio.example.com/about");
+  await page.getByRole("button", { name: "Add domain" }).click();
+  await expect(page.getByText("_torch.www.ada-studio.example.com")).toBeVisible();
+  const via = (path: string, method = "GET", headers: Record<string, string> = {}) => new Promise<{ status: number; body: string; location?: string }>((ok, no) => { const r = http.request({ host: "127.0.0.1", port: 3100, path, method, headers: { host: "www.ada-studio.example.com", ...headers } }, (res) => { let body = ""; res.on("data", (c) => (body += c)); res.on("end", () => ok({ status: res.statusCode!, body, location: res.headers.location })); }); r.on("error", no); r.end(); });
+  expect(await via("/")).toMatchObject({ status: 404, body: "This address is not connected to a website yet." });
+  await sql(`UPDATE site_domains SET status='active', is_primary=true, checked_at=now()`);
+  await expect(async () => expect((await via("/")).status).toBe(200)).toPass({ timeout: 40000 }); // lookups are cached for 20 seconds
+  const home = (await via("/")).body;
+  expect(home).toContain("I design calm websites.");
+  expect(home).toContain('href="/work"');
+  expect(home).toContain('rel="canonical" href="https://www.ada-studio.example.com"');
+  expect(home).not.toContain("manifest.webmanifest");
+  expect((await via("/work")).body).toContain("Harbour Books");
+  expect((await via("/sitemap.xml")).body).toContain("<loc>https://www.ada-studio.example.com/work</loc>");
+  expect((await via("/robots.txt")).body).toContain("Sitemap: https://www.ada-studio.example.com/sitemap.xml");
+  for (const p of ["/login", "/crm", "/api/workspaces", "/s/ada-studio", "/preview/x", "/manifest.webmanifest", "/sw.js"]) expect((await via(p)).status, p).toBe(404);
+  expect((await via("/api/auth/login", "POST")).status).toBe(405);
+  // The header that marks a connected domain cannot be forged from Torch's own address.
+  expect((await via("/s/ada-studio", "GET", { host: "localhost:3100", "x-torch-domain": "evil.example.com" })).body).toContain('href="/s/ada-studio/work"');
+  await page.reload();
+  await expect(page.getByText("main address")).toBeVisible();
+  await page.getByRole("heading", { name: "Your own domain" }).scrollIntoViewIfNeeded();
 });
 
 test("T26: worker offline is shown", async ({ page }) => {

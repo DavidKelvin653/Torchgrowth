@@ -8,7 +8,7 @@ import { SitePage } from "@/components/site-page";
 export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const p = await publicPage((await params).slug);
-  return p ? { title: { absolute: `${p.title} · ${p.brand}` }, description: p.content.description ?? undefined } : { title: "Not found", robots: { index: false } };
+  return p ? { manifest: null, icons: null, appleWebApp: null, other: { "torch-public": "1" }, title: { absolute: `${p.title} · ${p.brand}` }, description: p.content.description ?? undefined } : { title: "Not found", robots: { index: false } };
 }
 export default async function PublicPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

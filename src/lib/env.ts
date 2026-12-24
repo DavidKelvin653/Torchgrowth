@@ -32,6 +32,8 @@ const schema = z.object({
   FACEBOOK_APP_ID: z.string().default(""),
   FACEBOOK_APP_SECRET: z.string().default(""),
   FACEBOOK_REDIRECT_URI: z.string().default(""),
+  /** Where custom domains point (CNAME), when the host uses one fixed address. Leave empty if the host shows an address per domain, as Railway does. */
+  CUSTOM_DOMAIN_TARGET: z.string().regex(/^[a-z0-9.-]+$/).optional().or(z.literal("")).default(""),
   /** Facebook Login for Business configuration ID (Meta Unified Login for Facebook Pages + Instagram). Not a secret, but server-side only. */
   FACEBOOK_CONFIG_ID: z.string().regex(/^\d{5,25}$/, "FACEBOOK_CONFIG_ID must be the numeric configuration ID").optional().or(z.literal("")).default(""),
   // Messaging (email/WhatsApp): live sending stays off unless this is explicitly enabled AND the owner authorizes each channel.

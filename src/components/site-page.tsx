@@ -9,7 +9,7 @@ type Test = { id: string; arm: "A" | "B" } | null;
 /** Renders page blocks for both the live page and the editor preview, so what you approve is what people see. */
 export function SitePage({ title, brand, content, slug, consent, test = null, site = null, images = "public" }: { title: string; brand: string; content: PageContentT; slug: string | null; consent: string; test?: Test; site?: SiteFrame | null; images?: "public" | "private" }) {
   // Remembers only which version was shown (A or B), so a returning visitor sees the same page. No identifier is stored.
-  useEffect(() => { if (test) document.cookie = `tg_x_${test.id}=${test.arm}; path=/p/; max-age=5184000; samesite=lax`; }, [test]);
+  useEffect(() => { if (test) document.cookie = `tg_x_${test.id}=${test.arm}; path=/; max-age=5184000; samesite=lax`; }, [test]);
   const btn = "inline-flex min-h-12 items-center rounded-[var(--s-round)] bg-[var(--s-accent)] px-6 font-semibold text-[var(--s-on)] hover:opacity-90";
   const to = (h: string) => (h.startsWith("/") ? `${site?.base ?? ""}${h === "/" ? "" : h}` || "/" : h);
   const src = (id: string) => (images === "public" ? `/api/public/image/${id}` : `/api/assets/${id}/file`);
@@ -18,7 +18,7 @@ export function SitePage({ title, brand, content, slug, consent, test = null, si
   return (
     <div className="bg-[var(--s-bg)] text-[var(--s-fg)]" style={siteVars(site?.look ?? DEFAULT_LOOK)}>
       <div className="mx-auto max-w-4xl px-6 py-8 sm:py-12">
-        {site ? <header className="flex flex-wrap items-center gap-x-8 gap-y-3"><a href={site.base} className="text-lg font-bold">{site.name}</a>{site.menu.length > 1 && <nav aria-label="Website" className="flex flex-wrap gap-x-6 gap-y-2">{site.menu.map((m) => <a key={m.path} href={to(`/${m.path}`)} aria-current={m.path === site.here ? "page" : undefined} className="py-1 text-[var(--s-soft)] underline-offset-8 hover:text-[var(--s-fg)] aria-[current]:text-[var(--s-fg)] aria-[current]:underline">{m.label}</a>)}</nav>}</header> : <p className="font-semibold">{brand}</p>}
+        {site ? <header className="flex flex-wrap items-center gap-x-8 gap-y-3"><a href={site.base || "/"} className="text-lg font-bold">{site.name}</a>{site.menu.length > 1 && <nav aria-label="Website" className="flex flex-wrap gap-x-6 gap-y-2">{site.menu.map((m) => <a key={m.path} href={to(`/${m.path}`)} aria-current={m.path === site.here ? "page" : undefined} className="py-1 text-[var(--s-soft)] underline-offset-8 hover:text-[var(--s-fg)] aria-[current]:text-[var(--s-fg)] aria-[current]:underline">{m.label}</a>)}</nav>}</header> : <p className="font-semibold">{brand}</p>}
         {content.blocks.map((b, i) => {
           switch (b.type) {
             case "hero": return <header key={i} className="py-10 sm:py-16"><h1 className="text-balance text-4xl font-bold leading-[1.08] tracking-tight sm:text-6xl">{b.headline}</h1>{b.text && <p className="mt-5 max-w-xl text-lg text-[var(--s-soft)] sm:text-xl">{b.text}</p>}{b.button && <a href={to(b.button.href)} rel="noopener" className={`mt-8 ${btn}`}>{b.button.label}</a>}</header>;

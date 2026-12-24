@@ -6,6 +6,8 @@ import { listTests } from "@/domain/page-tests";
 import { q } from "@/lib/db";
 import { fingerprint, getSite, hasChanges, listReleases, listSites, SITE_TEMPLATES, siteProblems } from "@/domain/sites";
 import { NewPage, PageEditor } from "./editor";
+import { listDomains, MAX_DOMAINS, recordFor, siteBase, target } from "@/domain/domains";
+import { Domains } from "./domains";
 import { NewSite, SiteManager } from "./site";
 import { TestPanel } from "./test-panel";
 
@@ -31,9 +33,10 @@ export default async function Pages({ searchParams }: { searchParams: Promise<{ 
   }
   const web = siteId && /^[0-9a-f-]{36}$/.test(siteId) ? await getSite(ws.id, siteId).catch(() => null) : null;
   if (web) {
-    const [problems, changed, releases] = await Promise.all([siteProblems(ws.id, web), hasChanges(web), listReleases(web.site.id)]);
-    return <SiteManager key={fingerprint(web)} fingerprint={fingerprint(web)} site={{ id: web.site.id, slug: web.site.slug, name: web.site.name, live: web.site.live_release, settings: web.site.settings }} changed={changed} problems={problems}
-      pages={web.pages.map((p) => ({ id: p.id, path: p.path, title: p.title, menu: p.in_menu, version: p.current_version, live: p.live_version, views: p.views, answers: p.submissions }))} releases={releases.map((r) => ({ release: r.release, note: r.note, pages: r.pages, at: fmtDate(r.created_at, ws.timezone) }))} />;
+    const [problems, changed, releases, domains, address] = await Promise.all([siteProblems(ws.id, web), hasChanges(web), listReleases(web.site.id), listDomains(ws.id, web.site.id), siteBase(web.site.slug)]);
+    return <><SiteManager address={address} key={fingerprint(web)} fingerprint={fingerprint(web)} site={{ id: web.site.id, slug: web.site.slug, name: web.site.name, live: web.site.live_release, settings: web.site.settings }} changed={changed} problems={problems}
+      pages={web.pages.map((p) => ({ id: p.id, path: p.path, title: p.title, menu: p.in_menu, version: p.current_version, live: p.live_version, views: p.views, answers: p.submissions }))} releases={releases.map((r) => ({ release: r.release, note: r.note, pages: r.pages, at: fmtDate(r.created_at, ws.timezone) }))} />
+      <Domains siteId={web.site.id} live={web.site.live_release !== null} max={MAX_DOMAINS} target={target()} domains={domains.map((d) => ({ id: d.id, hostname: d.hostname, status: d.status, primary: d.is_primary, detail: d.detail, record: recordFor(d), checked: d.checked_at ? fmtDate(d.checked_at, ws.timezone) : null }))} /></>;
   }
   const [pages, sites] = await Promise.all([listPages(ws.id), listSites(ws.id)]);
   return (
