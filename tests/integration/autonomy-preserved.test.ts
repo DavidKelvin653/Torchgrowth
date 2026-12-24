@@ -55,7 +55,7 @@ describe("money and customers as agent tools", () => {
 
   it("offers no tool that confirms a payment, changes a price, discounts, refunds or touches payment settings", () => {
     const money = Object.keys(TOOLS).filter((t) => !(t in baseline.tools)).sort();
-    expect(money).toEqual(["customers_waiting", "invoice_details", "invoice_draft", "invoice_list", "invoice_remind", "invoice_send", "money_finder", "money_overview"]);
+    expect(money).toEqual(["customers_waiting", "invoice_details", "invoice_draft", "invoice_list", "invoice_remind", "invoice_send", "money_finder", "money_overview", "order_draft", "orders_list", "sales_by_item", "stock_levels", "stock_to_reorder"]);
     for (const t of ["invoice_send", "invoice_remind"]) { expect(TOOLS[t]!.sensitive).toBe(true); expect(t in GRANTABLE).toBe(false); }
     for (const extra of [{ price: 1 }, { discount: 500 }]) expect(TOOLS.invoice_draft!.input.safeParse({ kind: "invoice", contactId: customer, items: [{ productId: product, quantity: 1 }], ...extra }).success).toBe(false);
     expect(TOOLS.invoice_draft!.input.safeParse({ kind: "invoice", contactId: customer, items: [{ productId: product, quantity: 1, unitPrice: 1 }] }).success).toBe(false);

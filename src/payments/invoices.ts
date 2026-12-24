@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { q, q1, tx } from "@/lib/db";
-import { audit } from "@/lib/audit";
+import { audit, notify } from "@/lib/audit";
 import { randomToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
@@ -49,7 +49,7 @@ async function nextNumber(c: PoolClient, workspaceId: string, kind: "quote" | "i
   const r = await q1<{ n: number }>(`INSERT INTO payment_settings(workspace_id, ${col}) VALUES ($1,2) ON CONFLICT (workspace_id) DO UPDATE SET ${col}=payment_settings.${col}+1 RETURNING ${col}-1 n`, [workspaceId], c);
   return `${kind === "quote" ? "QUO" : "INV"}-${String(r!.n).padStart(4, "0")}`;
 }
-async function insertDoc(c: PoolClient, workspaceId: string, actor: string, d: { kind: "quote" | "invoice"; contactId: string | null; currency: string; test: boolean; content: ContentT; sourceType: string | null; sourceId: string | null }) {
+export async function insertDoc(c: PoolClient, workspaceId: string, actor: string, d: { kind: "quote" | "invoice"; contactId: string | null; currency: string; test: boolean; content: ContentT; sourceType: string | null; sourceId: string | null }) {
   const t = totals(d.content);
   const r = (await q1<{ id: string }>(`INSERT INTO invoices(workspace_id, kind, number, contact_id, test, currency, total, deposit, due_on, source_type, source_id, public_token, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
     [workspaceId, d.kind, await nextNumber(c, workspaceId, d.kind), d.contactId, d.test, d.currency, t.total, d.content.deposit, d.content.dueOn, d.sourceType, d.sourceId, token(), actor], c))!;
@@ -74,9 +74,10 @@ export async function lockInvoice(c: PoolClient, workspaceId: string, id: string
 }
 /** Changes the draft. When the current version was already sent, a new version starts and the customer keeps seeing the old one until this is sent. */
 export async function saveDoc(workspaceId: string, actor: string, id: string, raw: unknown) {
-  const content = Content.parse(raw);
-  return tx(async (c) => {
-    const i = await lockInvoice(c, workspaceId, id);
+  return tx((c) => saveDocIn(c, workspaceId, actor, id, raw));
+}
+export async function saveDocIn(c: PoolClient, workspaceId: string, actor: string, id: string, raw: unknown) {
+    const content = Content.parse(raw), i = await lockInvoice(c, workspaceId, id);
     if (["cancelled", "refunded", "paid", "accepted", "declined"].includes(i.status)) throw new AppError("CLOSED", `This ${i.kind} is ${i.status} and can no longer change`, 409);
     if (i.contact_id) await checkRefs(c, workspaceId, { contactId: i.contact_id, content });
     const t = totals(content), fresh = i.sent_version === i.current_version, v = fresh ? i.current_version + 1 : i.current_version;
@@ -86,7 +87,6 @@ export async function saveDoc(workspaceId: string, actor: string, id: string, ra
     await q(`UPDATE invoices SET current_version=$2, updated_at=now() ${i.sent_version === null ? ", total=$3, deposit=$4, due_on=$5" : ""} WHERE id=$1`, i.sent_version === null ? [id, v, t.total, content.deposit, content.dueOn] : [id, v], c);
     await audit({ workspaceId, actor, action: `${i.kind}.save`, entityType: "invoice", entityId: id, metadata: { version: v, total: t.total } }, c);
     return { id, version: v };
-  });
 }
 /** Makes the current version the one the customer sees, and locks it. */
 export async function markSent(c: PoolClient, workspaceId: string, actor: string, id: string) {
@@ -103,13 +103,15 @@ export async function markSent(c: PoolClient, workspaceId: string, actor: string
   return u;
 }
 export async function cancelDoc(workspaceId: string, actor: string, id: string) {
-  return tx(async (c) => {
+  return tx((c) => cancelDocIn(c, workspaceId, actor, id));
+}
+export async function cancelDocIn(c: PoolClient, workspaceId: string, actor: string, id: string) {
     const i = await lockInvoice(c, workspaceId, id);
     if (Number(i.received) > Number(i.refunded)) throw new AppError("HAS_PAYMENTS", "Money was received for this invoice. Refund it before cancelling.", 409);
     if (["paid", "refunded", "cancelled"].includes(i.status)) throw new AppError("CLOSED", `This ${i.kind} is already ${i.status}`, 409);
     await q(`UPDATE invoices SET status='cancelled', updated_at=now() WHERE id=$1`, [id], c);
     await audit({ workspaceId, actor, action: `${i.kind}.cancel`, entityType: "invoice", entityId: id }, c);
-  });
+    await (await import("@/orders/orders")).docChanged(c, i, "cancelled", actor);
 }
 /** A dispute stops reminders until a person clears it. */
 export async function setDisputed(workspaceId: string, actor: string, id: string, on: boolean) {
@@ -119,29 +121,47 @@ export async function setDisputed(workspaceId: string, actor: string, id: string
 }
 /** One invoice per accepted quote, with the same items and prices. */
 export async function invoiceFromQuote(workspaceId: string, actor: string, quoteId: string) {
-  return tx(async (c) => {
+  return tx((c) => invoiceFromQuoteIn(c, workspaceId, actor, quoteId));
+}
+export async function invoiceFromQuoteIn(c: PoolClient, workspaceId: string, actor: string, quoteId: string) {
     const i = await lockInvoice(c, workspaceId, quoteId);
     if (i.kind !== "quote" || i.status !== "accepted") throw new AppError("NOT_ACCEPTED", "The customer has not accepted this quote", 409);
     const made = await q1<{ id: string }>(`SELECT id FROM invoices WHERE source_type='quote' AND source_id=$1`, [quoteId], c);
     if (made) return { id: made.id };
     const v = (await q1<{ content: unknown }>(`SELECT content FROM invoice_versions WHERE invoice_id=$1 AND version=$2`, [quoteId, i.sent_version], c))!;
     return { id: await insertDoc(c, workspaceId, actor, { kind: "invoice", contactId: i.contact_id, currency: i.currency, test: i.test, content: { ...Content.parse(v.content), dueOn: null }, sourceType: "quote", sourceId: quoteId }) };
-  });
+}
+/** For a sale at the counter, where there may be no customer record. */
+export async function counterInvoice(c: PoolClient, workspaceId: string, actor: string, currency: string, content: ContentT) {
+  const id = await insertDoc(c, workspaceId, actor, { kind: "invoice", contactId: null, currency, test: false, content, sourceType: null, sourceId: null });
+  await q(`UPDATE invoice_versions SET sent_at=now() WHERE invoice_id=$1`, [id], c);
+  if (!(await q1(`UPDATE invoices SET status='sent', sent_version=1, sent_at=now() WHERE id=$1 AND total > 0 RETURNING id`, [id], c))) throw new AppError("NOTHING_DUE", "The total is zero", 422);
+  return id;
 }
 
 // ---- what the customer sees ------------------------------------------------------------------------
 export async function publicDoc(tokenValue: string) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(tokenValue)) return null;
-  const i = await q1<Invoice & { brand: string; customer: string | null; has_email: boolean; content: unknown; subtotal: string; tax: string; pay_details: string | null; can_pay: boolean }>(
-    `SELECT ${COLS}, w.name brand, c.name customer, c.email IS NOT NULL has_email, v.content, v.subtotal, v.tax, s.pay_details, EXISTS (SELECT 1 FROM payment_accounts a WHERE a.workspace_id=i.workspace_id AND a.status='connected' AND a.mode=CASE WHEN i.test THEN 'test' ELSE 'live' END) can_pay
-       FROM invoices i JOIN workspaces w ON w.id=i.workspace_id AND w.status='ACTIVE' JOIN invoice_versions v ON v.invoice_id=i.id AND v.version=i.sent_version LEFT JOIN contacts c ON c.id=i.contact_id LEFT JOIN payment_settings s ON s.workspace_id=i.workspace_id WHERE i.public_token=$1`, [tokenValue]);
+  const i = await q1<Invoice & { brand: string; customer: string | null; has_email: boolean; content: unknown; subtotal: string; tax: string; pay_details: string | null; can_pay: boolean; order_number: string | null; address: string | null; pay_token: string | null }>(
+    `SELECT ${COLS}, w.name brand, c.name customer, c.email IS NOT NULL has_email, v.content, v.subtotal, v.tax, s.pay_details, EXISTS (SELECT 1 FROM payment_accounts a WHERE a.workspace_id=i.workspace_id AND a.status='connected' AND a.mode=CASE WHEN i.test THEN 'test' ELSE 'live' END) can_pay, o.number order_number, o.address, n.public_token pay_token
+       FROM invoices i JOIN workspaces w ON w.id=i.workspace_id AND w.status='ACTIVE' JOIN invoice_versions v ON v.invoice_id=i.id AND v.version=i.sent_version LEFT JOIN contacts c ON c.id=i.contact_id LEFT JOIN payment_settings s ON s.workspace_id=i.workspace_id LEFT JOIN open_orders o ON (i.kind='quote' AND o.quote_id=i.id) OR (i.kind='invoice' AND o.invoice_id=i.id) LEFT JOIN invoices n ON i.kind='quote' AND n.id=o.invoice_id WHERE i.public_token=$1`, [tokenValue]);
   return i ? { ...i, content: Content.parse(i.content) } : null;
 }
 export async function answerQuote(tokenValue: string, accept: boolean) {
-  const r = await q1<{ id: string; workspace_id: string; number: string }>(`UPDATE invoices SET status=$2, updated_at=now() WHERE public_token=$1 AND kind='quote' AND status='sent' RETURNING id, workspace_id, number`, [tokenValue, accept ? "accepted" : "declined"]);
-  if (!r) throw new AppError("ALREADY_ANSWERED", "This quote was already answered or withdrawn", 409);
-  await audit({ workspaceId: r.workspace_id, actor: "customer:link", action: accept ? "quote.accepted" : "quote.declined", entityType: "invoice", entityId: r.id });
-  return r;
+  const found = await q1<{ id: string; workspace_id: string; number: string }>(`SELECT id, workspace_id, number FROM invoices WHERE public_token=$1 AND kind='quote'`, [tokenValue]);
+  const orders = await import("@/orders/orders");
+  try {
+    return await tx(async (c) => {
+      const r = await q1<{ id: string; workspace_id: string; number: string }>(`UPDATE invoices SET status=$2, updated_at=now() WHERE public_token=$1 AND kind='quote' AND status='sent' RETURNING id, workspace_id, number`, [tokenValue, accept ? "accepted" : "declined"], c);
+      if (!r) throw new AppError("ALREADY_ANSWERED", "This quote was already answered or withdrawn", 409);
+      await audit({ workspaceId: r.workspace_id, actor: "customer:link", action: accept ? "quote.accepted" : "quote.declined", entityType: "invoice", entityId: r.id }, c);
+      if (accept) await orders.customerConfirmed(c, r.workspace_id, r.id); else await orders.docChanged(c, { id: r.id, kind: "quote" }, "declined", "customer:link");
+      return r;
+    });
+  } catch (e) {
+    if (e instanceof AppError && e.code === "OUT_OF_STOCK" && found) { await notify({ workspaceId: found.workspace_id, severity: "danger", kind: "orders", message: `A customer tried to confirm ${found.number}, but ${e.message.charAt(0).toLowerCase()}${e.message.slice(1)}. Contact them with another option.`, entityType: "invoice", entityId: found.id }); throw new AppError(e.code, `${e.message}. Please ask the shop for another option.`, 409); }
+    throw e;
+  }
 }
 
 export async function getDoc(workspaceId: string, id: string) {

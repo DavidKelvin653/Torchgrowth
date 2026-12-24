@@ -18,12 +18,12 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
   let clear = true;
   if (back && isOpen(d.status) && (await rateLimit(`invoice-check:${sha256Hex(token).slice(0, 24)}`, 60, 3600))) { clear = await checkInvoice(d.id); d = (await publicDoc(token))!; }
   const c = d.content, m = (n: number | string) => show(n, d.currency), left = owed(d), due = nextAmount(d), quote = d.kind === "quote", open = isOpen(d.status);
-  const status = quote ? { accepted: "You accepted this quote", declined: "You declined this quote", cancelled: "This quote was withdrawn" }[d.status as "accepted"] : { paid: "Paid", part_paid: `${m(d.received)} paid, ${m(left)} left`, cancelled: "This invoice was cancelled. Please do not pay it.", refunded: "Refunded" }[d.status as "paid"];
+  const status = quote ? (d.order_number ? { accepted: "You confirmed this order", declined: "You said no to this order", cancelled: "This order was cancelled" } : { accepted: "You accepted this quote", declined: "You declined this quote", cancelled: "This quote was withdrawn" })[d.status as "accepted"] : { paid: "Paid", part_paid: `${m(d.received)} paid, ${m(left)} left`, cancelled: "This invoice was cancelled. Please do not pay it.", refunded: "Refunded" }[d.status as "paid"];
   const row = "flex justify-between gap-4 py-1";
   return (
     <main className="min-h-dvh bg-[#f5f4f1] px-4 py-8 text-[#17181b] sm:py-14"><article className="mx-auto max-w-xl rounded-2xl bg-[#fff] p-6 sm:p-9">
       {d.test && <p className="mb-6 rounded-lg bg-[#fdf0cf] px-3 py-2 text-sm">This is a test. No real money is taken.</p>}
-      <header><p className="text-lg font-semibold">{d.brand}</p><h1 className="mt-6 text-3xl font-semibold tracking-tight tabular-nums">{m(quote ? d.total : open ? left : d.total)}</h1><p className="mt-1 text-[#5b5e66]">{quote ? "Quote" : "Invoice"} {d.number}{d.customer ? ` for ${d.customer}` : ""}{open && !quote && d.due_on ? `, due ${day(d.due_on)}` : ""}</p>
+      <header><p className="text-lg font-semibold">{d.brand}</p><h1 className="mt-6 text-3xl font-semibold tracking-tight tabular-nums">{m(quote ? d.total : open ? left : d.total)}</h1><p className="mt-1 text-[#5b5e66]">{quote && d.order_number ? `Order ${d.order_number}` : `${quote ? "Quote" : "Invoice"} ${d.number}`}{d.customer ? ` for ${d.customer}` : ""}{open && !quote && d.due_on ? `, due ${day(d.due_on)}` : ""}</p>
         {status && <p role="status" className={`mt-4 font-medium ${d.status === "paid" || d.status === "accepted" ? "text-[#1a7440]" : ""}`}>{status}</p>}
         {back && open && !clear && <p role="status" className="mt-4 text-sm">We could not check your payment just now. If you paid, it will show here shortly. Please do not pay twice.</p>}
         {back && open && clear && d.status === "sent" && <p role="status" className="mt-4 text-sm">Paystack has not confirmed a payment yet. If you made a transfer, wait a few minutes and reload this page.</p>}
@@ -34,7 +34,9 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
         <p className={`${row} font-semibold`}><span>Total</span><span>{m(d.total)}</span></p>{Number(d.received) > 0 && <p className={row}><span>Paid</span><span>{m(d.received)}</span></p>}{Number(d.refunded) > 0 && <p className={row}><span>Refunded</span><span>{m(d.refunded)}</span></p>}
       </div>
       {c.note && <p className="mt-6 whitespace-pre-line text-[#3c3f46]">{c.note}</p>}
-      {quote && d.status === "sent" && <Act token={token} mode="quote" label="" needEmail={false} />}
+      {quote && d.address && <section className="mt-6"><h2 className="font-semibold">Deliver to</h2><p className="mt-1 whitespace-pre-line">{d.address}</p></section>}
+      {quote && d.status === "sent" && <>{d.order_number && <p className="mt-6">Check the items, the total and the address. Reply to {d.brand} if anything is wrong.</p>}<Act token={token} mode="quote" label="" needEmail={false} order={Boolean(d.order_number)} /></>}
+      {quote && d.status === "accepted" && d.pay_token && <a className="mt-8 grid min-h-12 place-items-center rounded-xl bg-[#17181b] px-5 font-medium text-[#fff]" href={`/i/${d.pay_token}`}>See how to pay</a>}
       {!quote && open && d.can_pay && <Act token={token} mode="pay" label={`Pay ${m(due)}${due < left ? " now" : ""}`} needEmail={!d.has_email} />}
       {!quote && open && d.pay_details && <section className="mt-8"><h2 className="font-semibold">Pay by bank transfer</h2><p className="mt-1 whitespace-pre-line">{d.pay_details}</p><p className="mt-2 text-sm text-[#5b5e66]">Write {d.number} as the reference. {d.brand} confirms transfers by hand.</p></section>}
     </article></main>

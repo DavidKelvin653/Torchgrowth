@@ -868,6 +868,62 @@ test("T37: a late invoice becomes the best next step, can be put aside, and stay
   await expect(page.getByText("Chioma Eze has not paid")).toHaveCount(0);
 });
 
+test("T38: stock, a chat order the customer confirms, a counter sale and a stock count on a phone", async ({ page, browser }) => {
+  await login(page);
+  page.setDefaultTimeout(15000);
+  await page.goto("/stock");
+  await page.getByLabel("Name", { exact: true }).fill("Senator wear");
+  await page.getByLabel("Price", { exact: true }).fill("30000");
+  await page.getByLabel("Size, colour or other option").fill("Black, L");
+  await page.getByLabel("You have").fill("2");
+  await page.getByLabel("Cost to you").fill("18000");
+  await page.getByLabel("Low at").fill("1");
+  await page.getByRole("button", { name: "Save item" }).click();
+  await expect(page.getByRole("link", { name: /Senator wear, Black, L.*2 left/ })).toBeVisible();
+  // A real-looking chat: an order made from it is linked to the customer.
+  const cid = (await sql<{ id: string }>(`INSERT INTO contacts(workspace_id, name, phone, source) SELECT id, 'Tunde Bello', '+2348030000038', 'owner' FROM workspaces ORDER BY created_at LIMIT 1 RETURNING id`))[0]!.id;
+  const tid = (await sql<{ id: string }>(`INSERT INTO inbox_threads(workspace_id, contact_id, channel, status, last_inbound_at) SELECT workspace_id, id, 'whatsapp', 'open', now() FROM contacts WHERE id='${cid}' RETURNING id`))[0]!.id;
+  await sql(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated) VALUES ('${tid}','in','I want one black senator wear, size L','contact',false)`);
+  await page.goto(`/messaging?tab=inbox&t=${tid}`);
+  await page.getByRole("link", { name: "Make an order" }).click();
+  await page.getByRole("combobox", { name: /^Item 1/ }).selectOption({ label: "Senator wear, Black, L (2 left)" });
+  await expect(page.getByLabel("Price each")).toHaveValue("30000");
+  await page.getByLabel("Delivery address").fill("12 Bode Thomas, Surulere");
+  await page.getByLabel("Delivery fee").fill("2500");
+  await page.getByRole("button", { name: "Save order" }).click();
+  await expect(page.getByText("Not confirmed")).toBeVisible();
+  const orderUrl = page.url();
+  await page.getByRole("button", { name: "Get a link to share" }).click();
+  const link = await page.getByRole("link", { name: "See what the customer sees" }).getAttribute("href");
+  const guest = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await guest.goto(new URL(link!).pathname);
+  await expect(guest.getByText("12 Bode Thomas, Surulere")).toBeVisible();
+  await guest.screenshot({ path: "docs/screenshots/order-confirm-mobile.png" });
+  await guest.getByRole("button", { name: "Confirm order" }).click();
+  await expect(guest.getByText("You confirmed this order")).toBeVisible();
+  await expect(guest.getByRole("link", { name: "See how to pay" })).toBeVisible();
+  await guest.context().close();
+  await page.goto(orderUrl);
+  await expect(page.getByText("Confirmed, not paid")).toBeVisible();
+  await page.screenshot({ path: "docs/screenshots/order.png" });
+  await page.goto("/orders/sell");
+  await page.getByRole("button", { name: /Senator wear, Black, L/ }).first().click();
+  await expect(page.getByRole("button", { name: "One more Senator wear, Black, L" })).toBeDisabled();
+  await page.screenshot({ path: "docs/screenshots/counter-sale.png" });
+  await page.getByRole("button", { name: "Paid in cash" }).click();
+  await expect(page.getByText("Sold for ₦30,000.")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/stock?view=count");
+  await page.getByLabel(/Senator wear, Black, L/).fill("1");
+  await page.screenshot({ path: "docs/screenshots/stock-count-mobile.png" });
+  await page.getByRole("button", { name: "Save 1 count" }).click();
+  await expect(page.getByText("1 matched, 0 corrected.")).toBeVisible();
+  for (const path of ["/stock", "/stock?view=count", "/stock?view=sales", "/orders", "/orders/new", "/orders/sell", new URL(orderUrl).pathname]) { await page.goto(path); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true); }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/stock"); await page.screenshot({ path: "docs/screenshots/stock.png" });
+  await page.goto("/stock?view=sales"); await expect(page.getByText("₦12,000")).toBeVisible();
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);

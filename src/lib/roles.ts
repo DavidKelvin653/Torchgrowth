@@ -42,6 +42,8 @@ export const RULES: Rule[] = [
   { path: at("messaging"), need: "editor", ops: ["template.save", "campaign.create", "campaign.preview", "campaign.report", "sequence.save", "inbox.handover", "inbox.status", "ticket.create", "ticket.update"] },
   { path: at("payments/account"), need: "owner" },
   { path: at("payments"), need: "editor", ops: ["doc.create", "doc.save", "quote.invoice", "payment.check", "finder.hide"] },
+  { path: at("orders"), need: "editor", ops: ["create", "change", "confirm", "progress", "sell"] },
+  { path: at("stock"), need: "editor", ops: ["change", "count"] },
   { path: at("commerce"), need: "editor", ops: ["order.record", "promotion.draft"] },
   { path: at("seo"), need: "editor", ops: ["audit", "import", "task.add", "task.status"] },
   { path: at("builder"), need: "editor", ops: ["draft", "overlap", "test", "export"] },

@@ -158,7 +158,12 @@ const MONEY_ROLE: Partial<Record<AgentKey, string[]>> = {
   commerce: ["money_overview", "invoice_list", "invoice_details"],
   support: ["customers_waiting", "invoice_list", "invoice_details"],
 };
-for (const k of AGENT_KEYS) AGENTS[k].tools = [...new Set([...AGENTS[k].tools, ...DREAM_ALL, ...(DREAM_ROLE[k] ?? []), ...(MONEY_ROLE[k] ?? [])])];
+/** Orders and stock. Commerce owns drafting an order; everyone else only reads. */
+const ORDER_ROLE: Partial<Record<AgentKey, string[]>> = {
+  commander: ["stock_to_reorder", "orders_list", "sales_by_item"], tracker: ["sales_by_item", "stock_to_reorder"], scout: ["stock_to_reorder", "sales_by_item"], creative: ["stock_levels"],
+  commerce: ["stock_levels", "stock_to_reorder", "sales_by_item", "orders_list", "order_draft"], sales: ["stock_levels", "orders_list"], support: ["stock_levels", "orders_list"], whatsapp: ["stock_levels"],
+};
+for (const k of AGENT_KEYS) AGENTS[k].tools = [...new Set([...AGENTS[k].tools, ...DREAM_ALL, ...(DREAM_ROLE[k] ?? []), ...(MONEY_ROLE[k] ?? []), ...(ORDER_ROLE[k] ?? [])])];
 
 export const SHARED_RULES = `Rules for every Torch agent (the application enforces the important ones regardless of what you say):
 - Use only information from the conversation and your tool results. If something is unknown or unavailable, say so plainly.

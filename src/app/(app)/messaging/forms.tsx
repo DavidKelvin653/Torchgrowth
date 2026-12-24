@@ -144,6 +144,7 @@ export function ThreadActions({ id, contactId, assigned, people }: { id: string;
     <Button size="sm" disabled={busy} onClick={() => op("inbox.status", { id, status: "closed" })}>Close</Button>
     <label className="flex items-center gap-2 text-sm">Assigned to<select className="input !min-h-9 !w-auto !py-1" disabled={busy} value={assigned} onChange={(e) => void op("inbox.status", { id, status: "open", assignee: e.target.value })}><option value="owner">Owner</option><option value="agent:support">Support agent</option>{people.map((p) => <option key={p.id} value={`user:${p.id}`}>{p.email}</option>)}</select></label>
     <Button size="sm" disabled={busy} onClick={() => { const s = prompt("Ticket subject"); if (s) void op("ticket.create", { ticket: { contactId, threadId: id, subject: s } }); }}>Open ticket</Button>
+    <a className="inline-flex min-h-9 items-center text-sm text-ember underline" href={`/orders/new?t=${id}`}>Make an order</a>
     <a className="inline-flex min-h-9 items-center text-sm text-ember underline" href={`/money/new?c=${contactId}&from=thread:${id}`}>Create invoice</a>
     <a className="inline-flex min-h-9 items-center text-sm text-ember underline" href={`/crm?c=${contactId}`}>Contact</a>
     <ErrorText error={error} /></div>;

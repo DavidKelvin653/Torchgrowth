@@ -49,7 +49,7 @@ async function send(c: PoolClient, ws: Ws, i: Invoice, kind: Kind, p: { amount: 
   if (usable(wa) && contact.phone) {
     if (await isSuppressed(ws.id, "whatsapp", contact.phone, c)) return { reason: "The customer sent STOP on WhatsApp" };
     const th = await q1<{ id: string }>(`SELECT id FROM inbox_threads WHERE workspace_id=$1 AND contact_id=$2 AND channel='whatsapp' AND last_inbound_at > now() - interval '24 hours'`, [ws.id, i.contact_id], c);
-    if (th) return { outboundId: await queueDirect(c, ws, wa, { contactId: i.contact_id, address: contact.phone, subject: null, body: text, threadId: th.id, templateId: null, ...ref }), via: `WhatsApp${sim(wa)}` };
+    if (th) return { outboundId: await queueDirect(c, ws, wa, { contactId: i.contact_id, address: contact.phone, subject: null, body: i.kind === "quote" ? text.replace("See it and pay here", "Check it and answer here") : text, threadId: th.id, templateId: null, ...ref }), via: `WhatsApp${sim(wa)}` };
     const t = await q1<{ id: string }>(`SELECT id FROM message_templates WHERE workspace_id=$1 AND channel='whatsapp' AND name=$2 AND category='utility' AND status='approved' ORDER BY updated_at DESC LIMIT 1`, [ws.id, TEMPLATES[kind].name], c), ok = await canMessage(ws.id, i.contact_id, "whatsapp", "service", c);
     if (t && ok.ok) return { outboundId: await queueDirect(c, ws, wa, { contactId: i.contact_id, address: contact.phone, subject: null, body: text, threadId: null, templateId: t.id, ...ref }), via: `WhatsApp${sim(wa)}` };
     why.push(!ok.ok ? `WhatsApp: ${ok.reason.toLowerCase()}` : `WhatsApp: the last message is older than 24 hours and the template "${TEMPLATES[kind].name}" is not approved`);

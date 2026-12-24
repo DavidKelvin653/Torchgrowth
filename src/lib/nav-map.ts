@@ -23,14 +23,16 @@ export const AREAS: Area[] = [
     { href: "/budget", label: "Boost", hint: "Ad budgets and results" },
     { href: "/competitors", label: "Competitors", hint: "Competitor tracking" },
   ] },
-  { id: "workspace", label: "Workspace", home: "/studio", visible: 6, pages: [
+  { id: "workspace", label: "Workspace", home: "/studio", visible: 7, pages: [
     { href: "/studio", label: "Content", hint: "Write and schedule posts" },
     { href: "/calendar", label: "Calendar", hint: "Scheduled content" },
     { href: "/pages", label: "Websites", hint: "Websites, landing pages, forms, events and surveys" },
     { href: "/crm", label: "Customers", hint: "Contacts, deals and segments" },
     { href: "/messaging", label: "Messages", hint: "Email, WhatsApp, inbox and tickets" },
+    { href: "/orders", label: "Orders", hint: "Customer orders, delivery and counter sales" },
     { href: "/money", label: "Money", hint: "Invoices, payments, who owes you and expenses" },
-    { href: "/commerce", label: "Store", hint: "Orders, offers and affiliates" },
+    { href: "/commerce", label: "Store", hint: "Store sales, offers and affiliates" },
+    { href: "/stock", label: "Stock", hint: "Quantities, low stock, counts and best sellers" },
     { href: "/library", label: "Library", hint: "Products and media" },
     { href: "/commercial", label: "Commercials", hint: "Video commercials" },
     { href: "/youtube", label: "YouTube", hint: "YouTube Studio" },
@@ -81,6 +83,8 @@ export const QUICK_ACTIONS: NavPage[] = [
   { href: "/simulator", label: "Simulate a decision", hint: "Growth" },
   { href: "/pages#new", label: "Create a website, page or form", hint: "Workspace" },
   { href: "/money/new", label: "Create an invoice or quote", hint: "Workspace" },
+  { href: "/orders/new", label: "Make an order", hint: "Workspace" },
+  { href: "/orders/sell", label: "Sell at the counter", hint: "Workspace" },
   { href: "/approvals", label: "Review decisions", hint: "Arena" },
   { href: "/builder", label: "Create an agent", hint: "Agents" },
 ];

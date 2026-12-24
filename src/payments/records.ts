@@ -8,8 +8,8 @@ import type { Payment } from "./payments";
 
 /** Who owes what, money in and out, and files for an accountant. Test invoices and test payments are left out everywhere. */
 const TODAY = `(now() AT TIME ZONE (SELECT timezone FROM workspaces WHERE id=$1))::date`;
-export type ListRow = Invoice & { customer: string | null; days_late: number | null };
-export const listDocs = (workspaceId: string, view: "open" | "late" | "quotes" | "all") => q<ListRow>(`SELECT ${COLS}, c.name customer, CASE WHEN i.status IN ('sent','part_paid') AND i.kind='invoice' THEN ${TODAY} - i.due_on END days_late FROM invoices i LEFT JOIN contacts c ON c.id=i.contact_id
+export type ListRow = Invoice & { customer: string | null; days_late: number | null; walk_in: boolean };
+export const listDocs = (workspaceId: string, view: "open" | "late" | "quotes" | "all") => q<ListRow>(`SELECT ${COLS}, c.name customer, CASE WHEN i.status IN ('sent','part_paid') AND i.kind='invoice' THEN ${TODAY} - i.due_on END days_late, EXISTS (SELECT 1 FROM open_orders o WHERE o.invoice_id=i.id AND o.walk_in) walk_in FROM invoices i LEFT JOIN contacts c ON c.id=i.contact_id
     WHERE i.workspace_id=$1 AND CASE $2 WHEN 'open' THEN i.kind='invoice' AND i.status IN ('draft','sent','part_paid') WHEN 'late' THEN i.kind='invoice' AND i.status IN ('sent','part_paid') AND i.due_on < ${TODAY} WHEN 'quotes' THEN i.kind='quote' ELSE true END ORDER BY CASE WHEN $2='late' THEN i.due_on END, i.created_at DESC LIMIT 200`, [workspaceId, view]);
 
 export async function moneySummary(workspaceId: string) {

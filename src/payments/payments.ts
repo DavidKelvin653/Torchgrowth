@@ -90,6 +90,7 @@ async function settle(c: PoolClient, i: Invoice) {
   // A part refund of a paid invoice does not make the customer owe money again.
   const status = got > 0 && back >= got ? "refunded" : got >= total ? "paid" : got > 0 ? "part_paid" : "sent";
   await q(`UPDATE invoices SET received=$2, refunded=$3, status=$4, paid_at=CASE WHEN $4 IN ('paid','refunded') THEN COALESCE(paid_at, $5) END, updated_at=now() WHERE id=$1`, [i.id, got, back, status, s.last], c);
+  await (await import("@/orders/orders")).docChanged(c, i, status);
   if (status === "paid" || status === "refunded") {
     await q(`UPDATE outbound_messages SET status='skipped', reason='Paid before it was sent' WHERE invoice_id=$1 AND invoice_kind='reminder' AND status='queued'`, [i.id], c);
     await q(`UPDATE payment_promises SET status='dismissed' WHERE invoice_id=$1 AND status='suggested'`, [i.id], c);

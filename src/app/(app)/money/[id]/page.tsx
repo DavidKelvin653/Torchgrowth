@@ -29,7 +29,8 @@ export default async function Doc({ params, searchParams }: { params: Promise<{ 
   const doc = await getDoc(ws.id, id).catch(() => null);
   if (!doc) notFound();
   const i = doc.invoice, cur = doc.versions[0]!, c: ContentT = cur.content, draftChange = i.sent_version !== null && i.sent_version !== i.current_version, name = i.kind === "quote" ? "quote" : "invoice";
-  const canEdit = edits && !["cancelled", "refunded", "paid", "accepted", "declined"].includes(i.status);
+  const order = await q1<{ id: string; number: string; walk_in: boolean }>(`SELECT id, number, walk_in FROM open_orders WHERE workspace_id=$1 AND (quote_id=$2 OR invoice_id=$2)`, [ws.id, i.id]);
+  const canEdit = edits && !order && !["cancelled", "refunded", "paid", "accepted", "declined"].includes(i.status);
   if (sp.edit && canEdit) return <><PageHeader title={`Edit ${i.number}`} subtitle={i.sent_version ? "The customer keeps seeing the version you sent until you send this one." : undefined} /><DocForm products={await products(ws.id)} contacts={[]} contactId={i.contact_id} source={null} testOnly={false} doc={{ id: i.id, content: c, currency: i.currency }} /></>;
   const [accounts, settings] = await Promise.all([listAccounts(ws.id), getSettings(ws.id)]), payable = Boolean(settings.pay_details) || accounts.some((a) => a.status === "connected" && a.mode === (doc.invoice.test ? "test" : "live"));
   const [pays, late, made, reminders] = await Promise.all([paymentsOf(ws.id, i.id), q1<{ d: number | null }>(`SELECT ((now() AT TIME ZONE $2)::date - due_on) d FROM invoices WHERE id=$1 AND status IN ('sent','part_paid') AND kind='invoice'`, [i.id, ws.timezone]), q1<{ id: string }>(`SELECT id FROM invoices WHERE source_type='quote' AND source_id=$1`, [i.id]),
@@ -38,7 +39,8 @@ export default async function Doc({ params, searchParams }: { params: Promise<{ 
   return (
     <>
       <p className="mb-2 text-sm"><Link className="text-muted underline" href="/money">Money</Link></p>
-      <PageHeader title={`${i.kind === "quote" ? "Quote" : "Invoice"} ${i.number}`} subtitle={[i.customer ?? "Deleted customer", i.due_on && i.kind === "invoice" ? `due ${fmtDate(`${i.due_on}T12:00:00Z`, "UTC", false)}` : null].filter(Boolean).join(", ")} action={<span>{i.test && <Badge className="mr-1">Test</Badge>}<Badge tone={st.tone}>{st.label}</Badge></span>} />
+      <PageHeader title={`${i.kind === "quote" ? "Quote" : "Invoice"} ${i.number}`} subtitle={[i.customer ?? (order?.walk_in ? "Counter sale" : "Deleted customer"), i.due_on && i.kind === "invoice" ? `due ${fmtDate(`${i.due_on}T12:00:00Z`, "UTC", false)}` : null].filter(Boolean).join(", ")} action={<span>{i.test && <Badge className="mr-1">Test</Badge>}<Badge tone={st.tone}>{st.label}</Badge></span>} />
+      {order && <p className="mt-4 text-sm">Part of <Link className="underline" href={`/orders/${order.id}`}>order {order.number}</Link>. Change the items there.</p>}
       {draftChange && <p className="mt-4 rounded-[10px] border border-warn/40 bg-warn/10 px-3 py-2 text-sm">You changed this {name} after sending it. The customer still sees the old version until you send it again.</p>}
       {i.kind === "invoice" && !payable && (open || i.status === "draft") && <p className="mt-4 text-sm text-warn">The customer sees no way to pay yet. <Link className="underline" href="/money?view=settings">Connect Paystack or add your bank details</Link></p>}
       <div className="mt-6 grid gap-10 lg:grid-cols-[1fr_18rem]">

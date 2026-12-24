@@ -2,6 +2,7 @@ import { z } from "zod";
 import { authed, limit, wsOf } from "@/lib/api";
 import { AppError } from "@/lib/errors";
 import { q1 } from "@/lib/db";
+import { refuseIfOrder } from "@/orders/orders";
 import { hideItem } from "@/domain/money-finder";
 import { cancelDoc, createDoc, invoiceFromQuote, saveDoc, setDisputed } from "@/payments/invoices";
 import { checkPayment, decideReview, recordManual, recordManualRefund, voidManual } from "@/payments/payments";
@@ -15,11 +16,11 @@ export const POST = authed(async ({ req, user }) => {
   const actor = `user:${user.id}`, id = () => z.string().uuid().parse(b.id);
   switch (op) {
     case "doc.create": return createDoc(ws.id, actor, b.doc);
-    case "doc.save": return saveDoc(ws.id, actor, id(), b.content);
+    case "doc.save": await refuseIfOrder(ws.id, id()); return saveDoc(ws.id, actor, id(), b.content);
     case "doc.send": return sendDoc(ws.id, user.id, id(), z.boolean().parse(b.message));
     case "doc.cancel": return cancelDoc(ws.id, actor, id());
     case "doc.dispute": return setDisputed(ws.id, actor, id(), z.boolean().parse(b.on));
-    case "quote.invoice": return invoiceFromQuote(ws.id, actor, id());
+    case "quote.invoice": await refuseIfOrder(ws.id, id()); return invoiceFromQuote(ws.id, actor, id());
     case "remind": return remind(ws.id, id(), "manual", new Intl.DateTimeFormat("en-CA", { timeZone: ws.timezone }).format(new Date()));
     // The name on a payment recorded by hand is the signed-in person's own account, never typed in.
     case "payment.record": return recordManual(ws.id, { id: user.id, name: user.email }, b.payment);
