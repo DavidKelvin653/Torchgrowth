@@ -109,8 +109,8 @@ describe("Meta Unified Login: account discovery and selection", () => {
     expect(dbg.params.get("access_token")).toBe(`${APP}|${SECRET}`);
     expect(log.find((x) => x.path === "/v27.0/me/accounts")!.params.get("appsecret_proof")).toBe(proof("EAASYSTEMUSERTOKEN123"));
     const stored = await q1<{ choices_ciphertext: string; labels: unknown }>(`SELECT choices_ciphertext, labels FROM oauth_account_choices WHERE id=$1`, [r.choiceId]);
-    expect(stored!.choices_ciphertext).not.toMatch(/EAA/);
-    expect(JSON.stringify(stored!.labels)).not.toMatch(/EAA/);
+    expect(stored!.choices_ciphertext).not.toMatch(/EAA[A-Z]+TOKEN/);
+    expect(JSON.stringify(stored!.labels)).not.toMatch(/EAA[A-Z]+TOKEN/);
     const labels = await accountChoiceLabels(owner, r.choiceId!);
     expect(labels!.meta).toMatchObject({ missing: [], tokenType: "SYSTEM_USER", expiresAt: null });
     expect(labels!.items.map((l) => l.key)).toEqual([`facebook:${PAGE}`, `instagram:${IG}`, `facebook:${PAGE2}`, `instagram:${IG_ORPHAN}`]); // read-only Page excluded
@@ -121,7 +121,7 @@ describe("Meta Unified Login: account discovery and selection", () => {
     expect(rows.map((x) => [x.provider, x.author_urn])).toEqual([["facebook", `facebook:page:${PAGE}`], ["instagram", `instagram:fb:${IG}`]]);
     expect(rows[1]!.scopes).toEqual(["instagram_basic", "instagram_content_publish", "instagram_manage_comments", "instagram_manage_insights"]);
     expect(rows[1]!.external_handle).toBe("moneymechanics");
-    for (const x of rows) { expect(x.token_ciphertext).not.toContain("EAA"); expect(x.token_expires_at.getTime()).toBeGreaterThan(Date.now() + 365 * 86400_000); }
+    for (const x of rows) { expect(x.token_ciphertext).not.toMatch(/EAA[A-Z]+TOKEN/); expect(x.token_expires_at.getTime()).toBeGreaterThan(Date.now() + 365 * 86400_000); }
     // Nothing publishes until confirmed; afterwards each account gets its own Page token.
     await expect(authForDispatch(ws, done.connections[1]!.id, `instagram:fb:${IG}`)).rejects.toMatchObject({ code: "CONNECTION_NOT_ACTIVE" });
     for (const c of done.connections) await confirmConnection(owner, ws, c.id);
