@@ -619,6 +619,59 @@ test("T32: an invited Editor joins, can draft, and is refused publishing and tea
   await ctx.close();
 });
 
+test("T34: a website goes from starter to live, with working links, design and release history", async ({ page, browser }) => {
+  await login(page);
+  await page.goto("/pages");
+  await page.getByRole("button", { name: "Portfolio" }).click();
+  await page.getByLabel("Website name").fill("Ada Studio");
+  await page.getByRole("button", { name: "Create website" }).click();
+  await expect(page.getByRole("heading", { name: "Ada Studio" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Finish these before publishing" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Publish website" })).toBeDisabled();
+  const [site] = await sql<{ id: string }>(`SELECT id FROM sites WHERE slug='ada-studio'`);
+  for (const [name, label, text] of [["Home", "Text", "I design calm websites."], ["Work", null, null], ["Contact", "Text", "I reply within two working days."]] as const) {
+    await page.goto(`/pages?s=${site!.id}`);
+    await page.getByRole("listitem").filter({ hasText: /\d views?/ }).getByRole("link", { name: new RegExp(`^${name}`) }).click();
+    await expect(page.getByRole("button", { name: "Save draft" })).toBeVisible();
+    if (label) await page.getByRole("textbox", { name: label, exact: true }).first().fill(text);
+    else { await page.locator("summary", { hasText: "Points" }).click(); await page.getByRole("textbox", { name: "Point 1", exact: true }).fill("Harbour Books"); await page.getByLabel("Point 1 detail").fill("A calmer shop for a local bookseller."); }
+    await page.getByRole("button", { name: "Save draft" }).click();
+    await expect(page.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  }
+  await page.goto(`/pages?s=${site!.id}`);
+  await page.getByLabel(/Privacy policy link/).fill("https://example.com/privacy");
+  await page.getByLabel("Background").selectOption("dark");
+  await page.getByRole("button", { name: "Save design" }).click();
+  await expect(page.getByRole("heading", { name: "Finish these before publishing" })).toHaveCount(0);
+  page.on("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Publish website" }).click();
+  await expect(page.getByText("Release 1")).toBeVisible();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const v = await ctx.newPage();
+  await v.goto("/s/ada-studio");
+  await expect(v.getByText("I design calm websites.")).toBeVisible();
+  await v.getByRole("link", { name: "See my work" }).click();
+  await expect(v).toHaveURL(/\/s\/ada-studio\/work$/);
+  await expect(v.getByText("Harbour Books")).toBeVisible();
+  await v.getByRole("navigation", { name: "Website" }).getByRole("link", { name: "Contact" }).click();
+  await v.getByLabel("Name").fill("Bola");
+  await v.getByLabel("Email").fill("bola@example.test");
+  await v.getByLabel("Message").fill("Hello");
+  await v.getByRole("button", { name: "Send" }).click();
+  await expect(v.getByText("Thank you. We will reply by email.")).toBeVisible();
+  expect(await v.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await v.goto("/s/ada-studio");
+  fs.mkdirSync("docs/screenshots", { recursive: true });
+  await v.screenshot({ path: "docs/screenshots/website-390.png" });
+  expect((await v.goto("/s/ada-studio/missing"))!.status()).toBe(404);
+  expect(await (await v.request.get("/s/ada-studio/sitemap.xml")).text()).toContain("/s/ada-studio/work</loc>");
+  await v.goto(`/preview/${site!.id}`);
+  await expect(v).toHaveURL(/\/login/); // drafts are for the team only
+  await ctx.close();
+  await page.goto(`/pages?s=${site!.id}`);
+  await page.screenshot({ path: "docs/screenshots/website-manager.png" });
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);

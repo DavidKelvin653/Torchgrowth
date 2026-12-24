@@ -26,7 +26,7 @@ export const AREAS: Area[] = [
   { id: "workspace", label: "Workspace", home: "/studio", visible: 6, pages: [
     { href: "/studio", label: "Content", hint: "Write and schedule posts" },
     { href: "/calendar", label: "Calendar", hint: "Scheduled content" },
-    { href: "/pages", label: "Pages", hint: "Landing pages, forms, events and surveys" },
+    { href: "/pages", label: "Websites", hint: "Websites, landing pages, forms, events and surveys" },
     { href: "/crm", label: "Customers", hint: "Contacts, deals and segments" },
     { href: "/messaging", label: "Messages", hint: "Email, WhatsApp, inbox and tickets" },
     { href: "/commerce", label: "Store", hint: "Orders, offers and affiliates" },
@@ -78,7 +78,7 @@ export const QUICK_ACTIONS: NavPage[] = [
   { href: "/studio", label: "Write a post", hint: "Content" },
   { href: "/missions?new=1", label: "Start a mission", hint: "Growth" },
   { href: "/simulator", label: "Simulate a decision", hint: "Growth" },
-  { href: "/pages#new", label: "Create a page or form", hint: "Workspace" },
+  { href: "/pages#new", label: "Create a website, page or form", hint: "Workspace" },
   { href: "/approvals", label: "Review decisions", hint: "Arena" },
   { href: "/builder", label: "Create an agent", hint: "Agents" },
 ];

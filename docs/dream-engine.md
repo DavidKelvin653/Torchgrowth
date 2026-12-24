@@ -31,6 +31,16 @@ Extends the existing engine, Guardian, missions, attribution and approvals. No s
 ## Page builder
 `src/domain/pages.ts`, `/pages`, public at `/p/<slug>`. Structured blocks only, no HTML or scripts. Every save is a version; only the published version is public. Placeholders in [brackets] or a form without a privacy link block publishing. Public forms cannot change an existing contact or undo an unsubscribe. Marketing consent is an unticked box stored with its wording; the address is not verified by email.
 
+## Websites
+`src/domain/sites.ts`, `/pages?s=<id>`, public at `/s/<address>/<page>`, team-only preview at `/preview/<id>`. A website's pages are ordinary `site_pages`, so versions, forms, answers and A/B tests are shared with single pages.
+- **Releases:** publishing stores the look, the menu and the exact version of every page in one transaction. Going back to an earlier release publishes its content again as a new release; drafts are not touched. A removed page stays public until the next publish.
+- **Checks before publishing:** text in [brackets], links to missing pages, forms without a privacy link, and images that are missing or whose rights are not confirmed.
+- **Approval binding:** an agent's website proposal carries a fingerprint. If anything changed since, approval is refused.
+- **Images:** a library image is public only while a live page uses it, resized and with camera data removed.
+- **Look:** accent, background, typeface, corners. Colours are adjusted so text and buttons stay readable (tested for WCAG AA contrast).
+- **Search engines:** titles, descriptions, canonical addresses and `sitemap.xml` per website.
+- **Not built:** custom domains, nested pages, uploaded logos, blog, shop checkout.
+
 ## Team roles
 `src/lib/roles.ts` holds one table, checked by `authed` for every state-changing request. **Deny by default:** an unlisted change needs a Manager. Viewer reads; Editor prepares; Manager approves, publishes, sends and connects; Owner also manages people, autonomy, AI keys and budgets. A unit test reads every endpoint from disk and fails if a Viewer could change brand data. Every member, including Viewers, can see customer details.
 Invitations (`src/domain/team.ts`) are single-use links valid for 7 days. Only a hash is stored and Torch sends no email. Invited people get access to that brand only and cannot create brands or use the installation-wide stop.
@@ -51,7 +61,7 @@ Invitations (`src/domain/team.ts`) are single-use links valid for 7 days. Only a
 | 1 Existing systems preserved; 2 navigation; 3 UI, light and dark themes | Done. Older screens keep their card layout. Walkthrough built. |
 | 4 Arena boardroom | Built on existing Team, Debate, consult and @mentions. Agents can now submit proposals and check for existing work. |
 | 5 Business DNA; 6 Radar; 7 Autopilot; 9 Missions; 10 Simulator; 11 Revenue Doctor; 20 Briefing; 24 Control Centre | Done as described above. Radar does no open-web research: only your records and official APIs. |
-| 8, 23 Execution and page builder | Pages, forms, events and surveys done. Multi-page sites and custom mini-apps are not built. |
+| 8, 23 Execution and page builder | Websites, pages, forms, events and surveys done. Custom domains and mini-apps are not built. |
 | 12 Customers | Segments, scoring, carts and consent-based recovery. Value and a rule-based churn risk are built; a trained prediction model is not. |
 | 13 Products; 14 Partners | Ideas from bundles and repeated requests; existing affiliate programme. External partner search is not built. |
 | 15 Experiments | Posts, pages and email subjects. Price and audience tests are not built. |

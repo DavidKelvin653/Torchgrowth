@@ -147,7 +147,7 @@ You never contact people who did not apply.`,
 /** Every agent can read the business profile and hand work to the owner; the rest follows each role. */
 const DREAM_ALL = ["business_dna", "suggest_dna", "submit_proposal", "find_existing_work"];
 const DREAM_ROLE: Partial<Record<AgentKey, string[]>> = {
-  commander: ["revenue_diagnosis", "business_impact", "simulate_decision"], scout: ["revenue_diagnosis"], creative: ["draft_page"], boost: ["business_impact", "simulate_decision"], tracker: ["revenue_diagnosis", "business_impact"],
+  commander: ["revenue_diagnosis", "business_impact", "simulate_decision"], scout: ["revenue_diagnosis"], creative: ["draft_page", "draft_website"], boost: ["business_impact", "simulate_decision"], tracker: ["revenue_diagnosis", "business_impact"],
   sales: ["simulate_decision"], commerce: ["simulate_decision"], affiliate: ["simulate_decision"],
 };
 for (const k of AGENT_KEYS) AGENTS[k].tools = [...new Set([...AGENTS[k].tools, ...DREAM_ALL, ...(DREAM_ROLE[k] ?? [])])];

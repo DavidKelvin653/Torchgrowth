@@ -38,6 +38,7 @@ export const RULES: Rule[] = [
   { path: at("(simulator|doctor|memory|links|briefing)"), need: "editor", methods: ["POST"] }, { path: at("proposals"), need: "editor", methods: ["PUT"] },
   { path: at(`(experiments|findings)(/${id})?`), need: "editor" }, { path: at("launches"), need: "editor" }, { path: at(`launches/(${id}/plan|milestones/${id})`), need: "editor" },
   { path: at("pages"), need: "editor", ops: ["create", "save", "restore"] },
+  { path: at("sites"), need: "editor", ops: ["create", "update", "page.add", "arrange", "page.remove"] },
   { path: at("messaging"), need: "editor", ops: ["template.save", "campaign.create", "campaign.preview", "campaign.report", "sequence.save", "inbox.handover", "inbox.status", "ticket.create", "ticket.update"] },
   { path: at("commerce"), need: "editor", ops: ["order.record", "promotion.draft"] },
   { path: at("seo"), need: "editor", ops: ["audit", "import", "task.add", "task.status"] },

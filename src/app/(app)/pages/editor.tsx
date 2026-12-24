@@ -5,14 +5,15 @@ import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { Badge, Button, cn } from "@/components/ui";
 import { ErrorText, useAction, useApi } from "@/components/client";
-import { SitePage } from "@/components/site-page";
+import { SitePage, type SiteFrame } from "@/components/site-page";
 import type { FormBlock, PageContentT } from "@/domain/pages";
 
 type Block = PageContentT["blocks"][number];
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
-const LABEL: Record<Block["type"], string> = { hero: "Headline", points: "Points", text: "Text", event: "Date and place", price: "Price", faq: "Questions", form: "Form" };
+const LABEL: Record<Block["type"], string> = { hero: "Headline", points: "Points", text: "Text", event: "Date and place", price: "Price", image: "Image", quote: "Quote", faq: "Questions", form: "Form" };
 const FRESH: { [K in Block["type"]]: Block } = {
   hero: { type: "hero", headline: "[Headline]", text: null, button: null }, points: { type: "points", heading: null, items: [{ title: "[Point]", text: null }] }, text: { type: "text", heading: null, body: "[Text]" }, event: { type: "event", when: "[When]", where: "[Where]", host: null },
+  image: { type: "image", assetId: "", alt: "", caption: null }, quote: { type: "quote", text: "[What the customer really said]", by: "[Name, with permission]" },
   price: { type: "price", label: "[Product]", price: "[Price]", note: null }, faq: { type: "faq", items: [{ q: "[Question]", a: "[Answer]" }] }, form: { type: "form", heading: "Get in touch", fields: [{ key: "email", label: "Email", type: "email", required: true, options: [] }], button: "Send", thanks: "Thank you.", marketing: false },
 };
 
@@ -29,7 +30,8 @@ export function NewPage({ templates }: { templates: { id: string; label: string 
   );
 }
 
-export function PageEditor({ page, content, brand, consent, versions }: { page: { id: string; slug: string; title: string; version: number; live: number | null }; content: PageContentT; brand: string; consent: string; versions: { version: number; note: string | null; at: string; by: string }[] }) {
+export type Img = { id: string; name: string };
+export function PageEditor({ page, content, brand, consent, versions, images, site = null, siteId = null }: { images: Img[]; site?: SiteFrame | null; siteId?: string | null; page: { id: string; slug: string; title: string; version: number; live: number | null }; content: PageContentT; brand: string; consent: string; versions: { version: number; note: string | null; at: string; by: string }[] }) {
   const api = useApi();
   const { run, busy, error } = useAction();
   const [title, setTitle] = useState(page.title);
@@ -41,23 +43,24 @@ export function PageEditor({ page, content, brand, consent, versions }: { page: 
   const op = (body: Record<string, unknown>) => run(() => api("/api/pages", { body: { id: page.id, ...body } }));
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3"><Link href="/pages" className="text-sm text-muted hover:text-fg">All pages</Link><Badge tone={page.live ? "ok" : "muted"}>{page.live ? `version ${page.live} is live` : "draft"}</Badge>{page.live && <a href={`/p/${page.slug}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-sm text-ember">/p/{page.slug}<ExternalLink size={14} aria-hidden /></a>}
-        <div className="ml-auto flex flex-wrap gap-2">{page.live && <Button size="sm" variant="ghost" disabled={busy} onClick={() => { if (confirm("Take this page offline?")) void op({ op: "unpublish" }); }}>Unpublish</Button>}
+      <div className="flex flex-wrap items-center gap-3"><Link href={siteId ? `/pages?s=${siteId}` : "/pages"} className="text-sm text-muted hover:text-fg">{site ? `Back to ${site.name}` : "All pages"}</Link><Badge tone={page.live ? "ok" : "muted"}>{page.live ? `version ${page.live} is live` : "draft"}</Badge>{page.live && <a href={site ? `${site.base}/${site.here}` : `/p/${page.slug}`} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-sm text-ember">{site ? `${site.base}/${site.here}` : `/p/${page.slug}`}<ExternalLink size={14} aria-hidden /></a>}
+        <div className="ml-auto flex flex-wrap gap-2">{!site && page.live && <Button size="sm" variant="ghost" disabled={busy} onClick={() => { if (confirm("Take this page offline?")) void op({ op: "unpublish" }); }}>Unpublish</Button>}
           <Button size="sm" disabled={busy || !dirty} onClick={() => void op({ op: "save", page: { base: page.version, title, content: c } })}>Save draft</Button>
-          <Button size="sm" variant="primary" disabled={busy || dirty || page.live === page.version} title={dirty ? "Save your changes first" : undefined} onClick={() => { if (confirm(`Publish version ${page.version}? Anyone with the link can see it.`)) void op({ op: "publish", version: page.version }); }}>Publish</Button></div></div>
+          {!site && <Button size="sm" variant="primary" disabled={busy || dirty || page.live === page.version} title={dirty ? "Save your changes first" : undefined} onClick={() => { if (confirm(`Publish version ${page.version}? Anyone with the link can see it.`)) void op({ op: "publish", version: page.version }); }}>Publish</Button>}</div></div>
+      {site && <p className="mt-2 text-sm text-muted">Save here, then publish the whole website from its overview.</p>}
       <ErrorText error={error} />
       <div className="mt-4 flex gap-1 lg:hidden" role="group" aria-label="View">{(["edit", "preview"] as const).map((t) => <button key={t} aria-pressed={tab === t} className={cn("chip capitalize", tab === t && "chip-on")} onClick={() => setTab(t)}>{t}</button>)}</div>
       <div className="mt-4 grid gap-8 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
         <div className={cn(tab === "preview" && "hidden lg:block")}>
           <Text label="Page name" value={title} onChange={(v) => setTitle(v ?? "")} />
           {c.blocks.map((b, i) => <details key={i} className="border-t border-line" open={i === 0}><summary className="flex min-h-12 cursor-pointer items-center gap-2 font-medium">{LABEL[b.type]}<span className="min-w-0 flex-1 truncate text-sm font-normal text-muted">{"headline" in b ? b.headline : "heading" in b ? b.heading : ""}</span></summary>
-            <div className="space-y-3 pb-4"><Fields b={b} set={(x) => put(i, x)} />
+            <div className="space-y-3 pb-4"><Fields b={b} images={images} set={(x) => put(i, x)} />
               <div className="flex gap-1"><Icon label="Move up" off={i === 0} on={() => move(i, -1)}><ArrowUp size={16} /></Icon><Icon label="Move down" off={i === c.blocks.length - 1} on={() => move(i, 1)}><ArrowDown size={16} /></Icon><Icon label={`Remove ${LABEL[b.type]}`} off={c.blocks.length === 1} on={() => setC({ ...c, blocks: c.blocks.filter((_, k) => k !== i) })}><Trash2 size={16} /></Icon></div></div></details>)}
           <div className="border-t border-line py-4"><p className="mb-2 text-sm text-muted">Add a section</p><div className="flex flex-wrap gap-2">{(Object.keys(LABEL) as Block["type"][]).filter((t) => t !== "form" || !c.blocks.some((b) => b.type === "form")).map((t) => <button key={t} disabled={c.blocks.length >= 15} className="chip" onClick={() => setC({ ...c, blocks: [...c.blocks, structuredClone(FRESH[t])] })}><Plus size={14} aria-hidden />{LABEL[t]}</button>)}</div></div>
-          <div className="space-y-3 border-t border-line py-4"><Text label="Privacy policy link (needed for forms)" value={c.privacyUrl} onChange={(v) => setC({ ...c, privacyUrl: v })} placeholder="https://" /><Text label="Description for search engines" value={c.description} onChange={(v) => setC({ ...c, description: v })} /></div>
+          <div className="space-y-3 border-t border-line py-4"><Text label={site ? "Privacy policy link (only if different from the website's)" : "Privacy policy link (needed for forms)"} value={c.privacyUrl} onChange={(v) => setC({ ...c, privacyUrl: v })} placeholder="https://" /><Text label="Description for search engines" value={c.description} onChange={(v) => setC({ ...c, description: v })} /></div>
           <details className="border-t border-line py-3 text-sm"><summary className="cursor-pointer font-medium">Version history</summary><ul className="mt-2 divide-y divide-line">{versions.map((v) => <li key={v.version} className="flex items-center gap-3 py-2"><span className="min-w-0 flex-1">Version {v.version} by {v.by}<span className="block truncate text-xs text-muted">{v.at}{v.note ? ` · ${v.note}` : ""}</span></span>{v.version === page.version ? <span className="text-xs text-muted">current</span> : <Button size="sm" variant="ghost" disabled={busy || dirty} onClick={() => void op({ op: "restore", version: v.version })}>Restore</Button>}</li>)}</ul></details>
         </div>
-        <div className={cn("min-w-0 overflow-hidden rounded-[14px] border border-line", tab === "edit" && "hidden lg:block")} aria-label="Preview"><SitePage title={title} brand={brand} content={c} slug={null} consent={consent} /></div>
+        <div className={cn("min-w-0 overflow-hidden rounded-[14px] border border-line", tab === "edit" && "hidden lg:block")} aria-label="Preview"><SitePage title={title} brand={brand} content={{ ...c, blocks: c.blocks.filter((b) => b.type !== "image" || b.assetId) }} slug={null} consent={consent} site={site} images="private" /></div>
       </div>
     </>
   );
@@ -70,14 +73,16 @@ function Text({ label, value, onChange, long, placeholder }: { label: string; va
 }
 
 /** Empty required text is kept as an empty string, so saving reports it instead of silently inventing a value. */
-function Fields({ b, set }: { b: Block; set: (b: Block) => void }) {
+function Fields({ b, images, set }: { b: Block; images: Img[]; set: (b: Block) => void }) {
   switch (b.type) {
     case "hero": return <><Text label="Headline" value={b.headline} onChange={(v) => set({ ...b, headline: v ?? "" })} /><Text label="Text" long value={b.text} onChange={(v) => set({ ...b, text: v })} /><div className="grid grid-cols-2 gap-2 [&>*]:min-w-0"><Text label="Button" value={b.button?.label ?? null} onChange={(v) => set({ ...b, button: v ? { label: v, href: b.button?.href ?? "#form" } : null })} />{b.button && <Text label="Goes to" value={b.button.href} onChange={(v) => set({ ...b, button: { ...b.button!, href: v ?? "#form" } })} />}</div></>;
     case "text": return <><Text label="Heading" value={b.heading} onChange={(v) => set({ ...b, heading: v })} /><Text label="Text" long value={b.body} onChange={(v) => set({ ...b, body: v ?? "" })} /></>;
     case "event": return <><Text label="When" value={b.when} onChange={(v) => set({ ...b, when: v ?? "" })} /><Text label="Where" value={b.where} onChange={(v) => set({ ...b, where: v ?? "" })} /><Text label="Host" value={b.host} onChange={(v) => set({ ...b, host: v })} /></>;
     case "price": return <><Text label="Name" value={b.label} onChange={(v) => set({ ...b, label: v ?? "" })} /><Text label="Price" value={b.price} onChange={(v) => set({ ...b, price: v ?? "" })} /><Text label="Note" value={b.note} onChange={(v) => set({ ...b, note: v })} /></>;
-    case "points": return <><Text label="Heading" value={b.heading} onChange={(v) => set({ ...b, heading: v })} />{b.items.map((p, i) => <div key={i} className="grid grid-cols-[1fr_auto] gap-1"><div className="space-y-1.5"><input aria-label={`Point ${i + 1}`} className="input" value={p.title} onChange={(e) => set({ ...b, items: b.items.map((x, k) => (k === i ? { ...x, title: e.target.value } : x)) })} /><input aria-label={`Point ${i + 1} detail`} placeholder="Detail (optional)" className="input" value={p.text ?? ""} onChange={(e) => set({ ...b, items: b.items.map((x, k) => (k === i ? { ...x, text: e.target.value || null } : x)) })} /></div><Icon label={`Remove point ${i + 1}`} off={b.items.length === 1} on={() => set({ ...b, items: b.items.filter((_, k) => k !== i) })}><Trash2 size={16} /></Icon></div>)}<Button size="sm" type="button" disabled={b.items.length >= 8} onClick={() => set({ ...b, items: [...b.items, { title: "", text: null }] })}>Add point</Button></>;
+    case "points": return <><Text label="Heading" value={b.heading} onChange={(v) => set({ ...b, heading: v })} />{b.items.map((p, i) => <div key={i} className="grid grid-cols-[1fr_auto] gap-1"><div className="space-y-1.5"><input aria-label={`Point ${i + 1}`} className="input" value={p.title} onChange={(e) => set({ ...b, items: b.items.map((x, k) => (k === i ? { ...x, title: e.target.value } : x)) })} /><input aria-label={`Point ${i + 1} detail`} placeholder="Detail (optional)" className="input" value={p.text ?? ""} onChange={(e) => set({ ...b, items: b.items.map((x, k) => (k === i ? { ...x, text: e.target.value || null } : x)) })} /><input aria-label={`Point ${i + 1} link`} placeholder="Link, e.g. /about (optional)" className="input" value={p.href ?? ""} onChange={(e) => set({ ...b, items: b.items.map((x, k) => (k === i ? { ...x, href: e.target.value || null } : x)) })} /></div><Icon label={`Remove point ${i + 1}`} off={b.items.length === 1} on={() => set({ ...b, items: b.items.filter((_, k) => k !== i) })}><Trash2 size={16} /></Icon></div>)}<Button size="sm" type="button" disabled={b.items.length >= 8} onClick={() => set({ ...b, items: [...b.items, { title: "", text: null }] })}>Add point</Button></>;
     case "faq": return <>{b.items.map((p, i) => <div key={i} className="grid grid-cols-[1fr_auto] gap-1"><div className="space-y-1.5"><input aria-label={`Question ${i + 1}`} className="input" value={p.q} onChange={(e) => set({ ...b, items: b.items.map((x, k) => (k === i ? { ...x, q: e.target.value } : x)) })} /><textarea aria-label={`Answer ${i + 1}`} className="input !min-h-[70px]" value={p.a} onChange={(e) => set({ ...b, items: b.items.map((x, k) => (k === i ? { ...x, a: e.target.value } : x)) })} /></div><Icon label={`Remove question ${i + 1}`} off={b.items.length === 1} on={() => set({ ...b, items: b.items.filter((_, k) => k !== i) })}><Trash2 size={16} /></Icon></div>)}<Button size="sm" type="button" disabled={b.items.length >= 12} onClick={() => set({ ...b, items: [...b.items, { q: "", a: "" }] })}>Add question</Button></>;
+    case "image": return <>{images.length ? <label className="label">Image from your library<select className="input mt-1.5" value={b.assetId} onChange={(e) => set({ ...b, assetId: e.target.value })}><option value="" disabled>Choose an image</option>{images.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label> : <p className="text-sm text-muted">Upload an image in the <Link href="/library" className="text-ember">Library</Link> first.</p>}<Text label="Describe the image for people who cannot see it" value={b.alt} onChange={(v) => set({ ...b, alt: v ?? "" })} /><Text label="Caption" value={b.caption} onChange={(v) => set({ ...b, caption: v })} /></>;
+    case "quote": return <><Text label="Quote" long value={b.text} onChange={(v) => set({ ...b, text: v ?? "" })} /><Text label="Who said it" value={b.by} onChange={(v) => set({ ...b, by: v ?? "" })} /><p className="text-xs text-muted">Use real quotes only, with permission.</p></>;
     case "form": return <FormFields b={b} set={set} />;
   }
 }

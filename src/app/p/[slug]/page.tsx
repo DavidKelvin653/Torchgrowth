@@ -1,5 +1,5 @@
 import { cookies, headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { deviceClass } from "@/domain/conversions";
 import { assign } from "@/domain/page-tests";
 import { consentText, countView, publicPage } from "@/domain/pages";
@@ -14,8 +14,9 @@ export default async function PublicPage({ params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const p = await publicPage(slug);
   if (!p) notFound();
+  if (p.site) permanentRedirect(`/s/${p.site}/${p.path}`);
   await countView(p.id);
   const jar = await cookies();
   const t = await assign(p.id, (id) => jar.get(`tg_x_${id}`)?.value, deviceClass((await headers()).get("user-agent")) === "bot");
-  return <main className="min-h-dvh bg-[#fff]"><SitePage title={p.title} brand={p.brand} content={t?.content ?? p.content} test={t ? { id: t.id, arm: t.arm } : null} slug={slug} consent={consentText(p.brand)} /></main>;
+  return <main className="grid min-h-dvh"><SitePage title={p.title} brand={p.brand} content={t?.content ?? p.content} test={t ? { id: t.id, arm: t.arm } : null} slug={slug} consent={consentText(p.brand)} /></main>;
 }

@@ -12,9 +12,13 @@ import { logInteraction, recordConsent, upsertContact } from "./customers";
 const s = (max: number, min = 1) => z.string().trim().min(min).max(max);
 const Field = z.object({ key: z.string().regex(/^[a-z][a-z0-9_]{0,29}$/), label: s(120), type: z.enum(["text", "email", "phone", "long", "choice", "rating"]), required: z.boolean().default(false), options: z.array(s(80)).max(10).default([]) }).strict()
   .refine((x) => x.type !== "choice" || x.options.length >= 2, "Choice questions need at least two options");
+/** A form on this page, a page of the same website ("/about"), or an https address. */
+const Href = z.union([z.literal("#form"), z.string().regex(/^\/([a-z0-9][a-z0-9-]{0,40})?$/), z.string().url().max(500).refine((u) => u.startsWith("https://"))], { error: "Use #form, a page such as /about, or an address that starts with https://" });
 export const Block = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("hero"), headline: s(120), text: s(400).nullable().default(null), button: z.object({ label: s(40), href: z.union([z.literal("#form"), z.string().url().max(500).refine((u) => u.startsWith("https://"), "Links must start with https://")]) }).strict().nullable().default(null) }).strict(),
-  z.object({ type: z.literal("points"), heading: s(120).nullable().default(null), items: z.array(z.object({ title: s(80), text: s(240).nullable().default(null) }).strict()).min(1).max(8) }).strict(),
+  z.object({ type: z.literal("hero"), headline: s(120), text: s(400).nullable().default(null), button: z.object({ label: s(40), href: Href }).strict().nullable().default(null) }).strict(),
+  z.object({ type: z.literal("points"), heading: s(120).nullable().default(null), items: z.array(z.object({ title: s(80), text: s(240).nullable().default(null), href: Href.nullable().optional() }).strict()).min(1).max(8) }).strict(),
+  z.object({ type: z.literal("image"), assetId: z.string().uuid(), alt: s(200), caption: s(200).nullable().default(null) }).strict(),
+  z.object({ type: z.literal("quote"), text: s(500), by: s(120) }).strict(),
   z.object({ type: z.literal("text"), heading: s(120).nullable().default(null), body: s(3000) }).strict(),
   z.object({ type: z.literal("event"), when: s(120), where: s(200), host: s(120).nullable().default(null) }).strict(),
   z.object({ type: z.literal("price"), label: s(80), price: s(40), note: s(200).nullable().default(null) }).strict(),
@@ -38,7 +42,7 @@ export const PAGE_TEMPLATES: Record<string, { label: string; content: PageConten
 };
 
 const Slug = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{2,60}$/, "Address: 3–61 letters, numbers or dashes");
-export type PageRow = { id: string; workspace_id: string; slug: string; title: string; template: string; current_version: number; live_version: number | null; published_at: Date | null; views: number; created_by: string; updated_at: Date };
+export type PageRow = { id: string; workspace_id: string; slug: string; title: string; template: string; current_version: number; live_version: number | null; site_id: string | null; path: string | null; in_menu: boolean; position: number; published_at: Date | null; views: number; created_by: string; updated_at: Date };
 
 export async function createPage(workspaceId: string, actor: string, raw: unknown) {
   const b = z.object({ title: s(120, 2), slug: Slug, template: z.enum(Object.keys(PAGE_TEMPLATES) as [string, ...string[]]), content: PageContent.optional() }).strict().parse(raw);
@@ -52,7 +56,7 @@ export async function createPage(workspaceId: string, actor: string, raw: unknow
   });
 }
 
-export const listPages = (workspaceId: string) => q<PageRow & { submissions: number }>(`SELECT p.*, (SELECT count(*)::int FROM site_submissions x WHERE x.page_id=p.id) submissions FROM site_pages p WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 200`, [workspaceId]);
+export const listPages = (workspaceId: string) => q<PageRow & { submissions: number }>(`SELECT p.*, (SELECT count(*)::int FROM site_submissions x WHERE x.page_id=p.id) submissions FROM site_pages p WHERE workspace_id=$1 AND site_id IS NULL ORDER BY updated_at DESC LIMIT 200`, [workspaceId]);
 export async function getPage(workspaceId: string, id: string) {
   const p = await q1<PageRow>(`SELECT * FROM site_pages WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
   if (!p) throw notFound("Page");
@@ -81,22 +85,41 @@ export async function restoreVersion(workspaceId: string, actor: string, id: str
   return savePage(workspaceId, actor, id, { base: page.current_version, content: v.content, note: `Restored version ${version}` });
 }
 
-export function publishProblems(c: PageContentT): string[] {
+export const linksOf = (c: PageContentT) => c.blocks.flatMap((b) => (b.type === "hero" && b.button ? [b.button.href] : b.type === "points" ? b.items.flatMap((i) => (i.href ? [i.href] : [])) : []));
+export const imagesOf = (c: PageContentT) => c.blocks.flatMap((b) => (b.type === "image" ? [b.assetId] : []));
+/** `site` is given for a page of a website: its privacy link and the paths that exist. */
+export function publishProblems(c: PageContentT, site?: { privacyUrl: string | null; paths: string[] }): string[] {
   const out: string[] = [];
   const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
   if (strings(c).some((t) => /\[[^\]]{2,}\]/.test(t))) out.push("Replace the text in [brackets]");
   const form = c.blocks.find((b): b is FormBlock => b.type === "form");
-  if (form && !c.privacyUrl) out.push("Add your privacy policy link: this page collects personal data");
+  if (form && !c.privacyUrl && !site?.privacyUrl) out.push("Add your privacy policy link: this page collects personal data");
   if (form?.marketing && !form.fields.some((f) => f.type === "email")) out.push("Marketing consent needs an email field");
-  if (c.blocks.some((b) => b.type === "hero" && b.button?.href === "#form") && !form) out.push("The button points to a form, but there is none");
+  const links = linksOf(c);
+  if (links.includes("#form") && !form) out.push("The button points to a form, but there is none");
+  for (const l of new Set(links.filter((x) => x.startsWith("/")))) if (!site) out.push(`"${l}" is a website link, but this is a single page`); else if (!site.paths.includes(l.slice(1))) out.push(`The link ${l} goes to a page that does not exist`);
   return out;
 }
 
+/** Only images from this brand's library whose rights the owner confirmed may become public. */
+export async function imageProblems(workspaceId: string, c: PageContentT): Promise<string[]> {
+  const ids = [...new Set(imagesOf(c))];
+  if (!ids.length) return [];
+  const ok = await q<{ id: string }>(`SELECT id FROM assets WHERE workspace_id=$1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL AND validation_status='VALID' AND rights_confirmed AND kind LIKE '%image%'`, [workspaceId, ids]);
+  return ok.length === ids.length ? [] : ["An image is missing, or you have not confirmed the right to use it (Library)"];
+}
+/** A library image is public only while a live page (or a running A/B test) shows it. */
+export const publicImage = (assetId: string) => q1<{ storage_key: string }>(
+  `SELECT a.storage_key FROM assets a WHERE a.id=$1 AND a.deleted_at IS NULL AND a.validation_status='VALID' AND a.rights_confirmed AND a.kind LIKE '%image%' AND EXISTS (
+     SELECT 1 FROM site_pages p JOIN site_page_versions v ON v.page_id=p.id LEFT JOIN page_experiments e ON e.page_id=p.id AND e.status='running'
+      WHERE p.workspace_id=a.workspace_id AND (v.version=p.live_version OR v.version IN (e.version_a, e.version_b)) AND p.live_version IS NOT NULL AND v.content->'blocks' @> jsonb_build_array(jsonb_build_object('type','image','assetId',$1::text)))`, [assetId]);
+
 export async function publishPage(workspaceId: string, userId: string, id: string, version: number) {
-  const { versions } = await getPage(workspaceId, id);
+  const { page, versions } = await getPage(workspaceId, id);
+  if (page.site_id) throw new AppError("PUBLISH_THE_SITE", "This page belongs to a website. Publish the website instead.", 409);
   const v = versions.find((x) => x.version === version);
   if (!v) throw notFound("Version");
-  const bad = publishProblems(PageContent.parse(v.content));
+  const bad = [...publishProblems(PageContent.parse(v.content)), ...(await imageProblems(workspaceId, PageContent.parse(v.content)))];
   if (bad.length) throw new AppError("NOT_READY", bad.join(". "), 422);
   const r = await q1<{ slug: string }>(`UPDATE site_pages SET live_version=$3, published_by=$4, published_at=now(), updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING slug`, [workspaceId, id, version, userId]);
   await q(`UPDATE page_experiments SET status='stopped', verdict='Ended because a new version was published.', ended_at=now() WHERE page_id=$1 AND status='running'`, [id]);
@@ -104,14 +127,15 @@ export async function publishPage(workspaceId: string, userId: string, id: strin
   return { slug: r!.slug, version };
 }
 export async function unpublishPage(workspaceId: string, userId: string, id: string) {
+  if ((await getPage(workspaceId, id)).page.site_id) throw new AppError("PUBLISH_THE_SITE", "This page belongs to a website. Remove it there, then publish.", 409);
   const r = await q1(`UPDATE site_pages SET live_version=NULL, updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id`, [workspaceId, id]);
   if (!r) throw notFound("Page");
   await audit({ workspaceId, actor: `user:${userId}`, action: "page.unpublish", entityType: "page", entityId: id });
 }
 
 export async function publicPage(slug: string) {
-  const r = await q1<{ id: string; workspace_id: string; title: string; version: number; brand: string; content: unknown }>(
-    `SELECT p.id, p.workspace_id, p.title, v.version, w.name brand, v.content FROM site_pages p JOIN site_page_versions v ON v.page_id=p.id AND v.version=p.live_version JOIN workspaces w ON w.id=p.workspace_id WHERE p.slug=$1 AND w.status='ACTIVE'`, [slug]);
+  const r = await q1<{ id: string; workspace_id: string; title: string; version: number; brand: string; site: string | null; path: string | null; content: unknown }>(
+    `SELECT p.id, p.workspace_id, p.title, (SELECT slug FROM sites WHERE id=p.site_id) site, p.path, v.version, w.name brand, v.content FROM site_pages p JOIN site_page_versions v ON v.page_id=p.id AND v.version=p.live_version JOIN workspaces w ON w.id=p.workspace_id WHERE p.slug=$1 AND w.status='ACTIVE'`, [slug]);
   return r ? { ...r, content: PageContent.parse(r.content) } : null;
 }
 export const countView = (id: string) => q(`UPDATE site_pages SET views=views+1 WHERE id=$1`, [id]);
@@ -149,7 +173,7 @@ export async function submitForm(slug: string, raw: unknown) {
       contactId = known?.id ?? (await upsertContact(p.workspace_id, "public:page", { email: mail, phone, name: typeof clean.name === "string" ? clean.name.slice(0, 120) : null }, "signup", c)).contact.id;
       const optedOut = consent && ((await q1(`SELECT 1 FROM suppressions WHERE workspace_id=$1 AND channel='email' AND address=$2`, [p.workspace_id, mail], c)) || (await q1<{ status: string }>(`SELECT status FROM consents WHERE contact_id=$1 AND channel='email' AND purpose='marketing' ORDER BY recorded_at DESC LIMIT 1`, [contactId], c))?.status === "withdrawn");
       const own = consent && !optedOut && (await q1<{ email: string | null }>(`SELECT email FROM contacts WHERE id=$1`, [contactId], c))?.email === mail;
-      if (own) await recordConsent(p.workspace_id, "public:page", contactId, { channel: "email", purpose: "marketing", status: "granted", source: "page form", evidence: `Ticked "${consentText(p.brand)}" on ${new URL(env().APP_BASE_URL).origin}/p/${slug} (version ${p.version}). Address not verified by email.` }, c);
+      if (own) await recordConsent(p.workspace_id, "public:page", contactId, { channel: "email", purpose: "marketing", status: "granted", source: "page form", evidence: `Ticked "${consentText(p.brand)}" on ${new URL(env().APP_BASE_URL).origin}${p.site ? `/s/${p.site}/${p.path}` : `/p/${slug}`} (version ${p.version}). Address not verified by email.` }, c);
       await logInteraction(p.workspace_id, contactId, "signup", `Sent the form on "${p.title}"`, { refType: "page", refId: p.id }, c);
     }
     await q(`INSERT INTO site_submissions(workspace_id, page_id, contact_id, answers, marketing_consent, experiment_id, arm) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [p.workspace_id, p.id, contactId, JSON.stringify(clean), consent, t ? b.test!.id : null, t ? b.test!.arm : null], c);

@@ -20,6 +20,7 @@ export const rankOf = (s: Scores) => Math.round(SCORE_KEYS.reduce((n, k) => n + 
 export const Action = z.discriminatedUnion("type", [
   z.object({ type: z.literal("mission"), objective: z.string().min(10).max(4000), title: z.string().min(1).max(120), successMetrics: z.array(z.string().max(200)).max(6), agents: z.array(z.string()).max(6), maxTokens: z.number().int().min(1000).max(500_000) }),
   z.object({ type: z.literal("publish_page"), pageId: z.string().uuid(), version: z.number().int().min(1) }),
+  z.object({ type: z.literal("publish_site"), siteId: z.string().uuid(), fingerprint: z.string().length(64) }),
   z.object({ type: z.literal("open"), href: z.string().regex(/^\/[a-z]/) }),
 ]);
 export type ActionT = z.infer<typeof Action>;
@@ -95,6 +96,11 @@ async function run(workspaceId: string, userId: string, p: ProposalRow, maxToken
     const { publishPage } = await import("./pages");
     const page = await publishPage(workspaceId, userId, a.pageId, a.version);
     return { summary: `Page is live at /p/${page.slug}`, href: `/p/${page.slug}` };
+  }
+  if (a.type === "publish_site") {
+    const { publishSite } = await import("./sites");
+    const r = await publishSite(workspaceId, userId, a.siteId, { fingerprint: a.fingerprint, note: p.title });
+    return { summary: `Website is live at /s/${r.slug}`, href: `/s/${r.slug}` };
   }
   return { summary: "Accepted. Open it to finish the work.", href: a.href };
 }

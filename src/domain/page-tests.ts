@@ -3,7 +3,7 @@ import { q, q1 } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { AppError, notFound } from "@/lib/errors";
 import { twoProportionP } from "./growth";
-import { getPage, PageContent, publishProblems, type FormBlock, type PageContentT } from "./pages";
+import { getPage, imageProblems, PageContent, publishProblems, type FormBlock, type PageContentT } from "./pages";
 
 /**
  * Page A/B tests. The sample size is fixed before the start and results are judged once, when both versions reach it and
@@ -21,7 +21,8 @@ export async function startTest(workspaceId: string, userId: string, pageId: str
   const v = versions.find((x) => x.version === b.versionB);
   if (!v || b.versionB === page.live_version) throw new AppError("BAD_VERSION", "Choose a saved version that is different from the live one", 422);
   const content = PageContent.parse(v.content), live = PageContent.parse(versions.find((x) => x.version === page.live_version)?.content ?? v.content);
-  const bad = publishProblems(content);
+  const site = page.site_id ? await (await import("./sites")).siteRules(page.site_id) : undefined;
+  const bad = [...publishProblems(content, site), ...(await imageProblems(workspaceId, content))];
   if (bad.length) throw new AppError("NOT_READY", bad.join(". "), 422);
   const form = (c: PageContentT) => c.blocks.some((x): x is FormBlock => x.type === "form");
   if (!form(content) || !form(live)) throw new AppError("NO_GOAL", "Both versions need a form: sent forms are the result being measured", 422);
