@@ -3,7 +3,7 @@
 Stages 1 and 2 of `docs/full-fit-spec.md` (parts 1.1, 1.3, 1.6 and 2). **Everything here was tested only against simulated Meta and Paystack servers.** Neither Yes test has been run: both need live accounts, real customers and real money.
 
 ## Rules in the code
-- An invoice counts money from two sources only: Paystack's own answer about a transaction, or a manager who recorded cash or a transfer under their own sign-in. Webhook contents, screenshots, chats and agents never mark anything paid. No agent tool can touch payments.
+- An invoice counts money from two sources only: Paystack's own answer about a transaction, or a manager who recorded cash or a transfer under their own sign-in. Webhook contents, screenshots, chats and agents never mark anything paid. No agent tool confirms, records, refunds or reviews a payment, and none can set a price.
 - Amounts are whole numbers in the smallest unit (`src/lib/minor.ts`).
 - One function (`settle` in `src/payments/payments.ts`) changes an invoice's paid state, by adding up its confirmed payments.
 - A sent version is locked by a database trigger. A correction is a new version, and the customer keeps the old one until it is sent.
@@ -36,3 +36,16 @@ Outside WhatsApp's 24-hour window, the templates `invoice_sent`, `invoice_remind
 
 ## Not built
 Automatic answers (1.2), orders inside the chat (1.4), transcription (1.5), invoices from bookings (no bookings yet), currency conversion, and any use of WorkBridge's Paystack code (that repository is not available here).
+
+## What the agents can do with it
+These are extra tools for the existing agents, in `src/agents/tools-money.ts`. All of them go through the Guardian.
+
+| Tool | Agents | Runs |
+|---|---|---|
+| `money_overview`, `invoice_list`, `invoice_details`, `customers_waiting` | Commander, Tracker, CRM, Sales, Commerce, Support, WhatsApp, as each needs | By itself (read) |
+| `invoice_draft` | Sales | By itself from Assistant level up. Uses saved product prices only; it has no field for a price, discount, tax or delivery fee. |
+| `invoice_send`, `invoice_remind` | Sales | Only after a person approves, at every autonomy level. The approval names the invoice, customer and amount, and nothing goes out if one of them changed. |
+
+- The Radar proposes missions for overdue invoices, unanswered quotes and customers waiting over two hours (three or more). They are low risk, so Executive level may start them by itself; the sensitive steps inside still ask.
+- The briefing shows payments confirmed, money owed and late, payments to check and customers waiting.
+- Test invoices and simulated chats never count in either.

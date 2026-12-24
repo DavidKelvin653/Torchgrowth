@@ -423,3 +423,4 @@ import "./tools-crm";
 import "./tools-messaging";
 import "./tools-s3";
 import "./tools-dream";
+import "./tools-money";

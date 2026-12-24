@@ -41,6 +41,13 @@ export default async function BriefingPage({ searchParams }: { searchParams: Pro
         <Figure label="New leads" now={d.leads.now} before={d.leads.before} text={String(d.leads.now)} />
         <div><p className="text-sm text-muted">Agent cost</p><p className="mt-1 text-3xl font-semibold tracking-tight">${d.agentCostUsd.toFixed(2)}</p><p className="mt-1 text-sm text-muted">{d.agentTokens.toLocaleString("en-GB")} tokens</p></div>
       </div>
+      {d.money && (d.money.confirmed.length > 0 || d.money.owed.length > 0 || d.money.review > 0 || d.money.waiting > 0) && <section className="mt-10" aria-labelledby="money"><h2 id="money" className="text-xl font-semibold">Money and customers</h2>
+        <ul className="mt-2 divide-y divide-line">
+          {d.money.confirmed.length > 0 && <li><Link href="/money" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Payments confirmed</span><b className="font-medium">{d.money.confirmed.join(" + ")}</b></Link></li>}
+          {d.money.owed.length > 0 && <li><Link href="/money" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Customers owe you</span><span className="text-right"><b className="font-medium">{d.money.owed.join(" + ")}</b>{d.money.late.length > 0 && <span className="block text-sm text-bad">{d.money.late.join(" + ")} is late</span>}</span></Link></li>}
+          {d.money.review > 0 && <li><Link href="/money" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Payments to check</span><b className="font-medium">{d.money.review}</b></Link></li>}
+          {d.money.waiting > 0 && <li><Link href="/messaging?tab=inbox" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Customers waiting for a reply</span><b className="font-medium">{d.money.waiting}</b></Link></li>}
+        </ul></section>}
       <section className="mt-10" aria-labelledby="decide"><h2 id="decide" className="text-xl font-semibold">Your decisions</h2>
         {proposals.length || approvals.length ? <>{proposals.slice(0, 3).map((p) => <ProposalCard key={p.id} p={proposalView(p)} />)}
           {(approvals.length > 0 || proposals.length > 3) && <Link href="/approvals" className="mt-3 inline-block text-sm font-medium text-ember">{approvals.length + Math.max(0, proposals.length - 3)} more waiting in Decisions</Link>}</> : <p className="mt-2 text-muted">Nothing needs you right now.</p>}</section>

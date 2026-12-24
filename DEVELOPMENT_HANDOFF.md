@@ -87,3 +87,7 @@ Fixed during Phase A: reconciliation accepted only linkedin.com links and said "
 ## Full-fit spec, stages 1 and 2 (branch `business-builder`)
 Built: migrations 030 and 031, `src/payments/`, `src/messaging/{service,meta}.ts`, pages `/money`, `/i/<token>`, `/receipt/<token>`, Messages tab "Replies and costs". Details and rules: `docs/money-and-whatsapp.md`. Tests: `payments.test.ts`, `live-messaging.test.ts`, `money.test.ts`, browser test T36.
 Yes tests for stages 1 and 2: **not passed** (need a live WhatsApp number, a Paystack account and real customers). The spec says to finish each Yes test before the next stage, so stage 3 waits for them.
+
+### Agents use the money and inbox features (24 Dec 2026)
+Owner's rule: autonomy is preserved and business features are extra tools. Compared with `dream-engine`, no agent, tool, permission, autonomy level or job was removed; `tests/fixtures/autonomy-baseline.json` freezes that (15 agents, 89 tools, 18 jobs) and `autonomy-preserved.test.ts` fails if any goes missing.
+Added: seven tools in `src/agents/tools-money.ts` (Sales owns the three that act; each action tool has one owner), radar signals `late_invoices`, `open_quotes`, `waiting_customers`, and a money section in the briefing. Sending an invoice or a reminder needs a person at every autonomy level.

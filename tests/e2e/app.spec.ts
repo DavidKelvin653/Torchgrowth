@@ -801,6 +801,13 @@ test("T36: an invoice goes from draft to a customer's page, a recorded payment, 
   await expect(page.getByText(/still sees the old version/)).toHaveCount(0);
   await guest.reload(); await expect(guest.getByRole("heading", { name: "₦26,000" })).toBeVisible();
   await guest.screenshot({ path: "docs/screenshots/invoice-customer.png" });
+  // The briefing says what is owed without being asked.
+  const invoiceUrl = page.url();
+  await page.goto("/briefing");
+  await page.getByRole("button", { name: /^(Update daily)$/ }).first().click();
+  await expect(page.getByRole("link", { name: /Customers owe you.*₦26,000/ })).toBeVisible();
+  await page.screenshot({ path: "docs/screenshots/briefing-money.png" });
+  await page.goto(invoiceUrl);
   await page.getByRole("button", { name: "Record cash or transfer" }).click();
   await page.getByLabel("Amount", { exact: true }).fill("26,000");
   await page.getByRole("button", { name: "Record under my name" }).click();

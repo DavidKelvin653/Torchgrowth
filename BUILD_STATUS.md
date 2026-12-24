@@ -4,6 +4,7 @@ Last updated: 17 Dec 2026 (session 8: MVP 4 Phases A–D, Facebook Pages + TikTo
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
+Branch business-builder, agents use money and inbox features (24 Dec 2026): unit+integration 487/487 PASS (58 files), E2E 23/23 PASS, build PASS; no real AI model, WhatsApp or Paystack used
 Branch business-builder (24 Dec 2026): website builder, results and hosting limits (docs/hosting.md): unit+integration 424/424 PASS (54 files), E2E 22/22 PASS, all local and simulated
 Implemented: see "Implemented" below
 Verification (session 6, current code): lint PASS · typecheck PASS · unit+integration 410/410 PASS (52 files; commercial renders use real FFmpeg) · next build PASS · Playwright E2E 21/21 PASS (24 Dec 2026, branch dream-engine). Meta Unified Login (Facebook Pages + Instagram via Facebook Login for Business) is tested only against a SIMULATED Graph API; not live-verified. Facebook and TikTok tested against simulated APIs only. Agents, collaboration, memory and missions tested with SIMULATED models only (AI SDK mocks; a fake OpenAI-compatible server in E2E, with a mission executed by the real worker); no real AI provider called (320/390/768/1440 px overflow checks include every new page)

@@ -4,16 +4,30 @@ import { notify } from "@/lib/audit";
 import { log } from "@/lib/log";
 import { diagnose } from "./doctor";
 import { periodStats, primaryCurrency } from "./metrics";
+import { show } from "@/lib/minor";
+import { moneySummary, toReview } from "@/payments/records";
 
 export type Briefing = { period: "daily" | "weekly"; from: string; to: string; currency: string | null; revenue: { now: number; before: number }; sales: { now: number; before: number }; leads: { now: number; before: number }; attributed: number; headline: string;
-  risks: { title: string; detail: string; href: string }[]; finished: { title: string; outcome: string | null; id: string }[]; active: { id: string; title: string; done: number; total: number; blocked: string | null }[]; upcoming: { at: string; what: string; href: string }[]; agentCostUsd: number; agentTokens: number };
+  risks: { title: string; detail: string; href: string }[]; finished: { title: string; outcome: string | null; id: string }[]; active: { id: string; title: string; done: number; total: number; blocked: string | null }[]; upcoming: { at: string; what: string; href: string }[]; agentCostUsd: number; agentTokens: number;
+  /** Missing in briefings saved before invoices existed. Test and simulated records are never counted. */
+  money?: { confirmed: string[]; owed: string[]; late: string[]; review: number; waiting: number } };
+
+async function moneyNow(workspaceId: string, from: Date, to: Date): Promise<Briefing["money"]> {
+  const [paid, sum, review, waiting] = await Promise.all([
+    q<{ currency: string; n: string }>(`SELECT p.currency, sum(p.amount-p.refunded)::text n FROM payments p LEFT JOIN invoices i ON i.id=p.invoice_id WHERE p.workspace_id=$1 AND p.status='confirmed' AND p.mode<>'test' AND COALESCE(NOT i.test, true) AND p.paid_at >= $2 AND p.paid_at < $3 GROUP BY 1 HAVING sum(p.amount-p.refunded) > 0 ORDER BY sum(p.amount-p.refunded) DESC`, [workspaceId, from, to]),
+    moneySummary(workspaceId), toReview(workspaceId),
+    q1<{ n: number }>(`SELECT count(*)::int n FROM inbox_threads t WHERE t.workspace_id=$1 AND t.status<>'closed' AND t.waiting_since IS NOT NULL AND NOT COALESCE((SELECT m.simulated FROM inbox_messages m WHERE m.thread_id=t.id AND m.direction='in' ORDER BY m.at DESC LIMIT 1), false)`, [workspaceId]),
+  ]);
+  const late = sum.debt.map((d) => ({ currency: d.currency, n: Number(d.total) - Number(d.not_due) })).filter((d) => d.n > 0);
+  return { confirmed: paid.map((p) => show(p.n, p.currency)), owed: sum.debt.map((d) => show(d.total, d.currency)), late: late.map((d) => show(d.n, d.currency)), review: review.filter((p) => p.mode !== "test").length, waiting: waiting!.n };
+}
 
 /** Built only from recorded data, with no model call, so it costs nothing and cannot invent anything. */
 export async function buildBriefing(workspaceId: string, tz: string, period: "daily" | "weekly", localDate: string): Promise<Briefing> {
   const end = DateTime.fromISO(localDate, { zone: tz }).startOf("day"), days = period === "daily" ? 1 : 7, start = end.minus({ days });
   const [from, to, prev] = [start.toJSDate(), end.toJSDate(), start.minus({ days }).toJSDate()];
   const currency = await primaryCurrency(workspaceId);
-  const [a, b, dx, finished, active, posts, launches, findings, usage] = await Promise.all([
+  const [a, b, dx, finished, active, posts, launches, findings, usage, moneyLine] = await Promise.all([
     periodStats(workspaceId, from, to, currency), periodStats(workspaceId, prev, from, currency), diagnose(workspaceId, to),
     q<{ id: string; title: string; outcome: string | null }>(`SELECT id, title, left(outcome, 220) outcome FROM missions WHERE workspace_id=$1 AND status='completed' AND updated_at >= $2 AND updated_at < $3 ORDER BY updated_at DESC LIMIT 5`, [workspaceId, from, to]),
     q<{ id: string; title: string; done: number; total: number; blocked: string | null }>(`SELECT m.id, m.title, count(t.id) FILTER (WHERE t.status='done')::int done, count(t.id)::int total, m.last_error blocked FROM missions m LEFT JOIN mission_tasks t ON t.mission_id=m.id AND t.run_no=m.run_no WHERE m.workspace_id=$1 AND m.status IN ('planning','active','paused') GROUP BY m.id ORDER BY m.updated_at DESC LIMIT 6`, [workspaceId]),
@@ -21,13 +35,14 @@ export async function buildBriefing(workspaceId: string, tz: string, period: "da
     q<{ id: string; at: Date; name: string }>(`SELECT id, launch_at at, name FROM launches WHERE workspace_id=$1 AND status='planning' AND launch_at >= $2 AND launch_at < $2::timestamptz + interval '14 days' ORDER BY launch_at LIMIT 3`, [workspaceId, to]),
     q<{ title: string; detail: string }>(`SELECT title, left(COALESCE(detail,''),160) detail FROM bot_findings WHERE workspace_id=$1 AND status='open' AND severity='danger' ORDER BY updated_at DESC LIMIT 3`, [workspaceId]),
     q1<{ cost: string; tokens: string }>(`SELECT COALESCE(sum(cost_usd),0)::text AS cost, COALESCE(sum(input_tokens+output_tokens),0)::text tokens FROM ai_usage WHERE workspace_id=$1 AND created_at >= $2 AND created_at < $3`, [workspaceId, from, to]),
+    moneyNow(workspaceId, from, to),
   ]);
   const word = period === "daily" ? "Yesterday" : "Last week", than = period === "daily" ? "the day before" : "the week before";
   const headline = a.sales === 0 && b.sales === 0 ? `${word}: no sales recorded${a.leads ? `, ${a.leads} new lead${a.leads === 1 ? "" : "s"}` : ""}.` : b.revenue === 0 ? `${word}: ${a.sales} sale${a.sales === 1 ? "" : "s"}.` : a.revenue === b.revenue ? `${word}: revenue matched ${than}.` : `${word}: revenue ${a.revenue > b.revenue ? "rose" : "fell"} ${Math.round(Math.abs((a.revenue - b.revenue) / b.revenue) * 100)}% on ${than}.`;
   return { period, from: start.toISODate()!, to: end.minus({ days: 1 }).toISODate()!, currency, revenue: { now: a.revenue, before: b.revenue }, sales: { now: a.sales, before: b.sales }, leads: { now: a.leads, before: b.leads }, attributed: a.attributedRevenue, headline,
     risks: [...dx.checks.filter((c) => c.status === "problem").slice(0, 3).map((c) => ({ title: c.title, detail: c.finding, href: "/doctor" })), ...findings.map((f) => ({ title: f.title, detail: f.detail, href: "/bots" }))].slice(0, 4),
     finished, active, upcoming: [...posts.map((p) => ({ at: p.at.toISOString(), what: p.caption, href: `/posts/${p.id}` })), ...launches.map((l) => ({ at: l.at.toISOString(), what: `Launch: ${l.name}`, href: `/launches?l=${l.id}` }))].sort((x, y) => x.at.localeCompare(y.at)).slice(0, 6),
-    agentCostUsd: Number(usage?.cost ?? 0), agentTokens: Number(usage?.tokens ?? 0) };
+    agentCostUsd: Number(usage?.cost ?? 0), agentTokens: Number(usage?.tokens ?? 0), money: moneyLine };
 }
 
 export async function saveBriefing(workspaceId: string, tz: string, period: "daily" | "weekly", localDate: string) {

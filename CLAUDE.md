@@ -10,3 +10,4 @@ Invoices, Paystack, reminders, WhatsApp receiving, waiting customers and message
 Commands: `pnpm dev`, `pnpm worker`, `pnpm db:migrate`, `pnpm owner:create --email …`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (needs Postgres DB `torch_test`), `pnpm test:e2e` (needs DB server; set `PW_CHROMIUM_PATH` if Playwright's bundled browser is absent), `pnpm build`.
 
 Invariants: never send without approval/authorization; never blind-retry ambiguous sends; never fake analytics or receipts; mock provider never in production.
+Autonomy is preserved (owner's rule): new business features are extra tools for the agents. Never disable, remove or downgrade an existing agent, tool, autonomy level or background job, whatever the priorities are; `tests/integration/autonomy-preserved.test.ts` holds the baseline, so add to it and never delete from it. No agent confirms a payment, changes a price, gives a discount or issues a refund.
