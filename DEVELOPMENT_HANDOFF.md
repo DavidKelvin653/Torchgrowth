@@ -95,3 +95,10 @@ Added: seven tools in `src/agents/tools-money.ts` (Sales owns the three that act
 ### Stage 3, proof of value (24 Dec 2026)
 Built before the stage 1 and 2 Yes tests passed, with the owner's explicit approval ("Yes, build stage 3 now"). Migration `032_proof_of_value.sql`; `src/domain/{recovery,money-finder}.ts`; Money tabs "Find money" and "Paid after follow-up"; best next step in the briefing. Tests: `proof-of-value.test.ts`, browser test T37. Rules: `docs/money-and-whatsapp.md`.
 Yes tests for stages 1, 2 and 3: **not passed** (they need live customers and money). Next in the spec: stage 4, the paid pilot, which is the owner's to start.
+
+### Stage 5, orders, stock, automatic answers and voice notes (24 Dec 2026)
+Built ahead of the paid pilot (stage 4) because the owner said "Just build other things". Branch `business-builder`, migrations 033 to 035. Rules: `docs/orders-and-stock.md`.
+- Orders in chat, stock by option, counter sales: `src/orders/`, tests `orders-stock.test.ts`, T38.
+- Automatic answers: `src/messaging/{questions,auto-reply}.ts`, tests `auto-replies.test.ts` (over 200 questions, no invented price), T39. All off by default, no AI writes them.
+- Voice notes: `src/messaging/voice.ts`, `meterAudio` in the AI engine, tests `voice-notes.test.ts` (SIMULATED speech server). Off by default. Not tested with real speech.
+Checks: unit+integration 522/522 (62 files), E2E 26/26, build, types and lint pass. Yes tests for stages 1 to 5: **not passed** (need live customers, money and speakers).

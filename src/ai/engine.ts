@@ -125,10 +125,10 @@ type Reservation = { id: number; input: number; output: number };
  * used + in-flight reservations + this call's conservative maximum (tokens and cost). Paid models without
  * prices are refused (cost cannot be bounded).
  */
-async function reserve(call: EngineCall, p: ProviderRow, model: string, est: { input: number; output: number }): Promise<Reservation> {
+async function reserve(call: EngineCall, p: ProviderRow, model: string, est: { input: number; output: number; /** Known in advance, for work that is not priced per token. */ cost?: number }): Promise<Reservation> {
   const budget = await getBudget(call.workspaceId);
   const tokens = est.input + est.output;
-  const cost = costOf(p, est.input, est.output);
+  const cost = est.cost ?? costOf(p, est.input, est.output);
   const record = async (status: "blocked", error: string) => {
     await q(`INSERT INTO ai_usage(workspace_id, provider_id, provider_kind, model, agent, purpose, status, error, finished_at, mission_id, user_id, campaign_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now(),$9,$10,$11)`,
       [call.workspaceId, p.id, p.kind, model, call.agent ?? null, call.purpose, status, error, call.missionId ?? null, call.userId ?? null, call.campaignId ?? null]);
@@ -183,6 +183,13 @@ async function finish(r: Reservation, p: ProviderRow, workspaceId: string, statu
     log("warn", "ai provider suspended for unexpected usage", { provider: p.kind, input, output, reservedInput: r.input, reservedOutput: r.output });
   }
   return cost;
+}
+
+/** Speech is priced per minute, not per token. It counts towards the same spending limits, and is reserved before it starts. */
+export async function meterAudio<T>(o: { workspaceId: string; provider: ProviderRow; model: string; cost: number; /** The provider refused, so nothing was used. Any other failure counts as paid. */ isFree: (e: unknown) => boolean }, run: () => Promise<T>): Promise<T> {
+  const r = await reserve({ workspaceId: o.workspaceId, purpose: "voice_note", tier: "light", system: "", messages: [] }, o.provider, o.model, { input: 0, output: 0, cost: o.cost });
+  const done = async (status: "ok" | "error", error?: string, free = false) => { await finish(r, o.provider, o.workspaceId, status, 0, 0, error); await q(`UPDATE ai_usage SET cost_usd=$2 WHERE id=$1`, [r.id, free ? 0 : o.cost]); };
+  try { const v = await run(); await done("ok"); return v; } catch (e) { await done("error", describe(e), o.isFree(e)); throw e; }
 }
 
 /** Releases reservations left by a process that stopped mid-call (spending reconciliation). */

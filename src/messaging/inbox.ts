@@ -23,7 +23,7 @@ export async function receiveInbound(workspaceId: string, channel: Ch, address: 
     const { contact } = await upsertContact(workspaceId, `inbound:${channel}`, channel === "email" ? { email: address, name: opts.name ?? null } : { phone: address, name: opts.name ?? null }, channel === "email" ? "webhook" : "whatsapp", c);
     const th = await q1<{ id: string; assigned_to: string }>(`INSERT INTO inbox_threads(workspace_id, contact_id, channel, status, last_inbound_at) VALUES ($1,$2,$3,'open',$4)
         ON CONFLICT (workspace_id, contact_id, channel) DO UPDATE SET last_inbound_at=GREATEST(inbox_threads.last_inbound_at, EXCLUDED.last_inbound_at) RETURNING id, assigned_to`, [workspaceId, contact.id, channel, at], c);
-    const saved = await q1(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated, at, external_id, media_kind, media_id, media_state) VALUES ($1,'in',$2,'contact',$3,$4,$5,$6,$7,$8) ON CONFLICT (thread_id, external_id) WHERE external_id IS NOT NULL DO NOTHING RETURNING id`, [th!.id, text, opts.simulated, at, opts.externalId ?? null, opts.media?.kind ?? null, opts.media?.id ?? null, opts.media ? "waiting" : null], c);
+    const saved = await q1<{ id: string }>(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated, at, external_id, media_kind, media_id, media_state) VALUES ($1,'in',$2,'contact',$3,$4,$5,$6,$7,$8) ON CONFLICT (thread_id, external_id) WHERE external_id IS NOT NULL DO NOTHING RETURNING id`, [th!.id, text, opts.simulated, at, opts.externalId ?? null, opts.media?.kind ?? null, opts.media?.id ?? null, opts.media ? "waiting" : null], c);
     if (!saved) return { duplicate: true, contactId: contact.id, threadId: th!.id, stopped: false };
     // The wait starts with the first unanswered message. A new wait can alert again.
     await q(`UPDATE inbox_threads SET status='open', updated_at=now()${wait ? ", alerted_at=CASE WHEN waiting_since IS NULL THEN NULL ELSE alerted_at END, escalated_at=CASE WHEN waiting_since IS NULL THEN NULL ELSE escalated_at END, closing_alert_at=NULL, waiting_since=COALESCE(waiting_since, $2)" : ""} WHERE id=$1`, wait ? [th!.id, at] : [th!.id], c);
@@ -36,7 +36,7 @@ export async function receiveInbound(workspaceId: string, channel: Ch, address: 
       await q(`UPDATE message_enrollments e SET status='stopped', stop_reason='STOP' FROM message_sequences s WHERE s.id=e.sequence_id AND s.channel='whatsapp' AND e.contact_id=$1 AND e.status='active'`, [contact.id], c);
       await q(`UPDATE outbound_messages SET status='skipped', reason='Recipient sent STOP' WHERE contact_id=$1 AND channel='whatsapp' AND purpose='marketing' AND status='queued'`, [contact.id], c);
     }
-    else { const { spotPromise } = await import("@/payments/reminders"); await spotPromise(c, workspaceId, contact.id, text); }
+    else { if (wait && channel === "whatsapp") await (await import("./auto-reply")).considerIn(c, workspaceId, saved.id); const { spotPromise } = await import("@/payments/reminders"); await spotPromise(c, workspaceId, contact.id, text); }
     return { duplicate: false, contactId: contact.id, threadId: th!.id, stopped };
   });
 }
@@ -51,9 +51,9 @@ export async function threadMessages(workspaceId: string, threadId: string) {
   const t = await q1<{ id: string }>(`SELECT id FROM inbox_threads WHERE workspace_id=$1 AND id=$2`, [workspaceId, threadId]);
   if (!t) throw notFound("Conversation");
   // Replies that are waiting, stopped or unclear are shown too, so nobody believes a message arrived when it did not.
-  return q<{ id: string; direction: string; body: string; author: string; simulated: boolean; at: Date; status: string | null; reason: string | null; media_kind: string | null; media_state: string | null }>(
-    `SELECT m.id, m.direction, m.body, m.author, m.simulated, m.at, o.status, o.reason, m.media_kind, m.media_state FROM inbox_messages m LEFT JOIN outbound_messages o ON o.id=m.outbound_id WHERE m.thread_id=$1
-     UNION ALL SELECT o.id, 'out', o.body, 'system', o.simulated, o.queued_at, o.status, o.reason, NULL, NULL FROM outbound_messages o WHERE o.thread_id=$1 AND NOT EXISTS (SELECT 1 FROM inbox_messages m WHERE m.outbound_id=o.id) ORDER BY at`, [threadId]);
+  return q<{ id: string; direction: string; body: string; author: string; simulated: boolean; at: Date; status: string | null; reason: string | null; auto: boolean | null; media_kind: string | null; media_state: string | null; transcript: string | null; transcript_state: string | null; transcript_parts: { t: string; u: boolean }[] | null; transcript_clear: boolean | null; transcript_note: string | null }>(
+    `SELECT m.id, m.direction, m.body, m.author, m.simulated, m.at, o.status, o.reason, o.auto, m.media_kind, m.media_state, m.transcript, m.transcript_state, m.transcript_parts, m.transcript_clear, m.transcript_note FROM inbox_messages m LEFT JOIN outbound_messages o ON o.id=m.outbound_id WHERE m.thread_id=$1
+     UNION ALL SELECT o.id, 'out', o.body, 'system', o.simulated, o.queued_at, o.status, o.reason, o.auto, NULL, NULL, NULL, NULL, NULL::jsonb, NULL::boolean, NULL FROM outbound_messages o WHERE o.thread_id=$1 AND NOT EXISTS (SELECT 1 FROM inbox_messages m WHERE m.outbound_id=o.id) ORDER BY at`, [threadId]);
 }
 
 /** A reply in an open conversation (owner or approved agent action). Queued like any message and checked at send time. */
@@ -65,7 +65,7 @@ export async function reply(workspaceId: string, actor: string, threadId: string
     if (!th.last_inbound_at) throw new AppError("NO_INBOUND", "Replies are only for people who wrote to you", 409);
     if (th.channel === "whatsapp" && Date.now() - th.last_inbound_at.getTime() > 24 * 3600_000) throw new AppError("OUTSIDE_SERVICE_WINDOW", "More than 24 hours since their last WhatsApp message: only an approved template may be sent now", 409);
     // Several quick replies become one message, because each message can cost money.
-    const joined = th.channel === "whatsapp" ? await q1<{ id: string }>(`UPDATE outbound_messages SET body=body || E'\\n' || $2 WHERE id=(SELECT id FROM outbound_messages WHERE thread_id=$1 AND status='queued' AND invoice_kind IS NULL AND template_id IS NULL AND queued_at > now() - interval '2 minutes' AND length(body) + length($2) < 4000 ORDER BY queued_at DESC LIMIT 1 FOR UPDATE SKIP LOCKED) AND status='queued' RETURNING id`, [threadId, text], c) : null;
+    const auto = actor === "system:auto_reply", joined = th.channel === "whatsapp" && !auto ? await q1<{ id: string }>(`UPDATE outbound_messages SET body=body || E'\\n' || $2 WHERE id=(SELECT id FROM outbound_messages WHERE thread_id=$1 AND status='queued' AND NOT auto AND invoice_kind IS NULL AND template_id IS NULL AND queued_at > now() - interval '2 minutes' AND length(body) + length($2) < 4000 ORDER BY queued_at DESC LIMIT 1 FOR UPDATE SKIP LOCKED) AND status='queued' RETURNING id`, [threadId, text], c) : null;
     // Marked now, while it is known: a reply to someone who was kept waiting, or the one check-in with a quiet customer.
     const followUp = actor === "system:follow_up" ? "quiet_lead" : th.rescued ? "late_reply" : null;
     if (joined && followUp) await q(`UPDATE outbound_messages SET follow_up=COALESCE(follow_up, $2) WHERE id=$1`, [joined.id, followUp], c);
@@ -75,9 +75,9 @@ export async function reply(workspaceId: string, actor: string, threadId: string
     const contact = (await q1<{ email: string | null; phone: string | null }>(`SELECT email, phone FROM contacts WHERE id=$1`, [th.contact_id], c))!;
     const address = th.channel === "email" ? contact.email : contact.phone;
     if (!address) throw new AppError("NO_ADDRESS", "Contact has no address for this channel", 409);
-    const r = await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, thread_id, purpose, address, subject, body, status, provider, simulated, token, follow_up)
-        VALUES ($1,$2,$3,$4,'service',$5,$6,$7,'queued',$8,$9,$10,$11) RETURNING id`,
-      [workspaceId, th.channel, th.contact_id, threadId, address, th.channel === "email" ? `Re: your message to ${ch.display_name}` : null, text, ch.provider, ch.provider === "simulated", randomToken(18).replace(/[^A-Za-z0-9_-]/g, ""), followUp], c);
+    const r = await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, thread_id, purpose, address, subject, body, status, provider, simulated, token, follow_up, auto)
+        VALUES ($1,$2,$3,$4,'service',$5,$6,$7,'queued',$8,$9,$10,$11,$12) RETURNING id`,
+      [workspaceId, th.channel, th.contact_id, threadId, address, th.channel === "email" ? `Re: your message to ${ch.display_name}` : null, text, ch.provider, ch.provider === "simulated", randomToken(18).replace(/[^A-Za-z0-9_-]/g, ""), followUp, auto], c);
     await q(`UPDATE inbox_threads SET status='pending', waiting_since=NULL, updated_at=now() WHERE id=$1`, [threadId], c);
     await audit({ workspaceId, actor, action: "inbox.reply", entityType: "inbox_thread", entityId: threadId }, c);
     return { outboundId: r!.id };
@@ -93,7 +93,7 @@ export async function handover(workspaceId: string, actor: string, threadId: str
 export async function setThreadStatus(workspaceId: string, threadId: string, status: "open" | "pending" | "closed", assignee?: string) {
   const person = assignee?.startsWith("user:") ? assignee.slice(5) : null;
   if (person && !(await q1(`SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, [workspaceId, person]))) throw notFound("Team member");
-  const r = await q1(`UPDATE inbox_threads SET status=$3, waiting_since=CASE WHEN $3='closed' THEN NULL ELSE waiting_since END, assigned_to=COALESCE($4, assigned_to), updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id`, [workspaceId, threadId, status, assignee ?? null]);
+  const r = await q1(`UPDATE inbox_threads SET status=$3, waiting_since=CASE WHEN $3='closed' THEN NULL ELSE waiting_since END, assigned_to=COALESCE($4, assigned_to), handover_reason=CASE WHEN $3='closed' OR $4='agent:support' THEN NULL ELSE handover_reason END, updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id`, [workspaceId, threadId, status, assignee ?? null]);
   if (!r) throw notFound("Conversation");
 }
 

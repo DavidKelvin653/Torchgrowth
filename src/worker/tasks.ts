@@ -118,7 +118,10 @@ export const taskList: TaskList = {
     const [{ followUpTick, waitingTick }, { fetchMedia }] = await Promise.all([import("@/messaging/service"), import("@/messaging/meta")]);
     const files = await fetchMedia(), alerts = await waitingTick(), followUps = await followUpTick();
     if (files || alerts || followUps) log("info", "inbox", { files, alerts, followUps });
+    // Last, because a slow provider must not delay the alerts.
+    const { transcribeNotes } = await import("@/messaging/voice"); await transcribeNotes();
   },
+  auto_reply: async (p) => { const { autoReply } = await import("@/messaging/auto-reply"); await autoReply((p as { messageId: string }).messageId); const { dispatchQueue } = await import("@/messaging/core"); await dispatchQueue(); },
   template_sync: async () => { const { syncAllTemplates } = await import("@/messaging/meta"); await syncAllTemplates(); },
   payment_events: async () => { const { processEvents } = await import("@/payments/payments"); await processEvents(); },
   payment_checks: async () => {

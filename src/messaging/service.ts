@@ -8,8 +8,8 @@ import { isSuppressed } from "@/domain/customers";
 import { reply } from "./inbox";
 
 /** Answering real customers in time, and what the messages cost. */
-export type InboxSettings = { workspace_id: string; wait_minutes: number; open_days: number[]; opens: string; closes: string; follow_up_on: boolean; follow_up_text: string; rate_marketing: string | null; rate_utility: string | null; rate_service: string | null; rate_currency: string; monthly_limit: string | null; warned_month: string | null };
-const NONE = { wait_minutes: 15, open_days: [1, 2, 3, 4, 5, 6], opens: "09:00:00", closes: "18:00:00", follow_up_on: false, follow_up_text: "Hello, just checking in. Do you still need help with this?", rate_marketing: null, rate_utility: null, rate_service: null, rate_currency: "NGN", monthly_limit: null, warned_month: null };
+export type InboxSettings = { workspace_id: string; wait_minutes: number; open_days: number[]; opens: string; closes: string; follow_up_on: boolean; follow_up_text: string; rate_marketing: string | null; rate_utility: string | null; rate_service: string | null; rate_currency: string; monthly_limit: string | null; warned_month: string | null; auto_daily_limit: number; voice_on: boolean; voice_provider_id: string | null; voice_model: string | null; voice_price_per_minute: string | null };
+const NONE = { wait_minutes: 15, open_days: [1, 2, 3, 4, 5, 6], opens: "09:00:00", closes: "18:00:00", follow_up_on: false, follow_up_text: "Hello, just checking in. Do you still need help with this?", rate_marketing: null, rate_utility: null, rate_service: null, rate_currency: "NGN", monthly_limit: null, warned_month: null, auto_daily_limit: 30, voice_on: false, voice_provider_id: null, voice_model: null, voice_price_per_minute: null };
 export const inboxSettings = async (workspaceId: string, c?: PoolClient): Promise<InboxSettings> => (await q1<InboxSettings>(`SELECT * FROM inbox_settings WHERE workspace_id=$1`, [workspaceId], c)) ?? { workspace_id: workspaceId, ...NONE };
 
 const Hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), Rate = z.number().min(0).max(100000).nullable();

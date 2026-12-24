@@ -40,7 +40,7 @@ export const RULES: Rule[] = [
   { path: at("pages"), need: "editor", ops: ["create", "save", "restore"] },
   { path: at("sites"), need: "editor", ops: ["create", "generate", "duplicate", "update", "page.add", "arrange", "page.remove"] },
   { path: at("messaging"), need: "editor", ops: ["template.save", "campaign.create", "campaign.preview", "campaign.report", "sequence.save", "inbox.handover", "inbox.status", "ticket.create", "ticket.update"] },
-  { path: at("payments/account"), need: "owner" },
+  { path: at("messaging/(auto-replies|voice)"), need: "owner" }, { path: at("payments/account"), need: "owner" },
   { path: at("payments"), need: "editor", ops: ["doc.create", "doc.save", "quote.invoice", "payment.check", "finder.hide"] },
   { path: at("orders"), need: "editor", ops: ["create", "change", "confirm", "progress", "sell"] },
   { path: at("stock"), need: "editor", ops: ["change", "count"] },

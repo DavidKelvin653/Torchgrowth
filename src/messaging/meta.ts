@@ -24,6 +24,7 @@ async function call(ch: ChannelRow, p: string, body?: unknown) {
 // ---- pictures and voice notes -----------------------------------------------------------------------
 const MAX = 16 * 1024 * 1024, TYPES = /^(image\/(jpeg|png|webp)|audio\/(ogg|mpeg|mp4|aac|amr))$/;
 const fileOf = (workspaceId: string, id: string) => path.join(path.resolve(env().ASSET_ROOT), "inbox", workspaceId, id);
+export const mediaPath = fileOf;
 /** Only Meta's own file servers get the access token. */
 const allowed = (url: string) => { const o = env().MESSAGING_API_BASE_OVERRIDE; if (o && url.startsWith(`${o}/`)) return true; try { const u = new URL(url); return u.protocol === "https:" && /(^|\.)(fbsbx\.com|fbcdn\.net|facebook\.com|whatsapp\.net)$/.test(u.hostname); } catch { return false; } };
 async function download(res: Response) {

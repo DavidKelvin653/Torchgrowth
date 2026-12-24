@@ -8,6 +8,9 @@ import { listThreads, listTickets, threadMessages } from "@/messaging/inbox";
 import { costSummary, holdingReply, inboxSettings } from "@/messaging/service";
 import { atLeast } from "@/lib/roles";
 import { CareSettings, SyncTemplates } from "./care";
+import { AutoReplies, VoiceNotes } from "./auto";
+import { voiceDraft, voiceProviders } from "@/messaging/voice";
+import { autoRules, autoSummary } from "@/messaging/auto-reply";
 import { listSegments } from "@/domain/customers";
 import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
 import { CampaignControls, ChannelActions, ChannelSetup, NewCampaign, NewSequence, NewTicket, ReplyBox, ReviewTemplate, SequenceToggle, SimulateInbound, TemplateForm, ThreadActions, TicketActions } from "./forms";
@@ -26,7 +29,7 @@ export default async function Messaging({ searchParams }: { searchParams: Promis
   const simBanner = <div role="note" className="mb-4 rounded-[14px] border border-info/40 bg-info/10 p-3 text-sm"><b>Simulation mode.</b> Messages are built, consent-checked, scheduled and tracked exactly as for real, but nothing leaves this server. Delivery outcomes come from the simulator (test addresses containing “bounce” or “complaint”, WhatsApp numbers ending 0000 fail); clicks and unsubscribes count only when someone really uses the links in the Simulator tab. Live sending is {live ? "enabled on this server but needs your per-channel authorization" : "disabled on this server"}.</div>;
   return (
     <>
-      <PageHeader title="Mail & WhatsApp" subtitle="Consent-based email and WhatsApp for Mail, WhatsApp and Support: templates, campaigns, sequences, a shared inbox and tickets. Every send needs your approval." />
+      <PageHeader title="Mail & WhatsApp" subtitle="Consent-based email and WhatsApp for Mail, WhatsApp and Support: templates, campaigns, sequences, a shared inbox and tickets. Every send needs your approval, except the automatic answers you switch on." />
       <nav className="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Messaging sections">{TABS.map(([k, l, I]) => <Link key={k} href={`/messaging?tab=${k}`} aria-current={tab === k ? "page" : undefined} className={`chip shrink-0 !min-h-10 ${tab === k ? "chip-on" : ""}`}><I size={15} aria-hidden />{l}</Link>)}</nav>
       {simBanner}
       {tab === "channels" && <div className="grid gap-4 xl:grid-cols-2">{([["email", email], ["whatsapp", wa]] as const).map(([k, ch]) => (
@@ -49,7 +52,7 @@ export default async function Messaging({ searchParams }: { searchParams: Promis
       </div>}
       {tab === "campaigns" && <CampaignsTab wsId={ws.id} tz={ws.timezone} templates={templates.filter((t) => t.status === "approved").map((t) => ({ id: t.id, channel: t.channel, name: t.name }))} segments={(await listSegments(ws.id)).map((s) => ({ id: s.id, name: s.name }))} />}
       {tab === "sequences" && <SequencesTab wsId={ws.id} templates={templates.map((t) => ({ id: t.id, channel: t.channel, name: `${t.name} (${t.status})` }))} />}
-      {tab === "care" && <CareTab wsId={ws.id} tz={ws.timezone} manage={atLeast(ws.role, "manager")} />}
+      {tab === "care" && <CareTab wsId={ws.id} tz={ws.timezone} manage={atLeast(ws.role, "manager")} owner={ws.role === "owner"} />}
       {tab === "inbox" && <InboxTab wsId={ws.id} tz={ws.timezone} selected={sp.t} />}
       {tab === "tickets" && <TicketsTab wsId={ws.id} tz={ws.timezone} />}
       {tab === "simulator" && <SimulatorTab wsId={ws.id} tz={ws.timezone} />}
@@ -87,25 +90,28 @@ async function InboxTab({ wsId, tz, selected }: { wsId: string; tz: string; sele
   const threads = await listThreads(wsId);
   const sel = selected && threads.find((t) => t.id === selected);
   const people = await q<{ id: string; email: string }>(`SELECT u.id, u.email FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role<>'viewer' ORDER BY u.email`, [wsId]);
-  const msgs = sel ? await threadMessages(wsId, sel.id) : [];
+  const msgs = sel ? await threadMessages(wsId, sel.id) : [], heard = msgs.at(-1);
+  const draft = sel && heard?.direction === "in" && heard.transcript ? await voiceDraft(wsId, sel.name, heard.transcript, heard.transcript_clear === true) : null;
   return <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
     <Card className="!p-2">{threads.length ? <ul>{threads.map((t) => <li key={t.id}><Link href={`/messaging?tab=inbox&t=${t.id}`} className={`block rounded-[10px] p-2.5 text-sm hover:bg-white/[.04] ${t.id === selected ? "bg-white/[.06]" : ""}`}>
       <span className="flex items-center gap-2"><b className="min-w-0 flex-1 truncate">{t.name ?? t.email ?? t.phone}</b><Badge>{t.channel}</Badge><Badge tone={ST[t.status]}>{t.status}</Badge></span>
       <span className="mt-0.5 block truncate text-xs text-muted">{t.assigned_to === "agent:support" ? "" : `${t.assigned_to === "owner" ? "Owner" : t.person ?? "Former team member"} · `}{t.last}</span>{t.waiting_since && t.status !== "closed" && <span className="mt-0.5 block text-xs text-warn">Waiting since {fmtDate(t.waiting_since, tz)}</span>}</Link></li>)}</ul> : <Empty title="No conversations yet">Inbound email and WhatsApp messages appear here. In simulation, use the Simulator tab.</Empty>}</Card>
     {sel ? <Card>
       <CardTitle title={sel.name ?? sel.email ?? sel.phone ?? "Conversation"} subtitle={`${sel.channel} · assigned to ${sel.assigned_to === "owner" ? "the owner" : sel.assigned_to === "agent:support" ? "the Support agent" : sel.person ?? "a former team member"}${sel.handover_reason ? ` · handover: ${sel.handover_reason}` : ""}`} />
-      <ul className="space-y-2">{msgs.map((m, k) => <li key={k} className={`max-w-[85%] rounded-[14px] px-3 py-2 text-sm ${m.direction === "in" ? "bg-white/[.05]" : "ml-auto bg-ember/15"}`}>{m.media_kind && m.media_state === "ready" && (m.media_kind === "image" ? <img src={`/api/messaging/media/${m.id}?ws=${wsId}`} alt="Picture from the customer" className="mb-2 max-h-80 rounded-lg" /> : <audio controls preload="none" className="mb-2 w-full" src={`/api/messaging/media/${m.id}?ws=${wsId}`} />)}{m.media_kind && m.media_state !== "ready" && <p className="text-warn">{m.media_state === "waiting" ? "Fetching the file…" : "The file could not be fetched. Open WhatsApp to see it."}</p>}<p className="whitespace-pre-wrap break-words">{m.body}</p><p className="mt-1 text-[11px] text-muted">{m.direction === "in" ? "Customer" : m.author} · {fmtDate(m.at, tz)}{m.simulated ? " · SIMULATED" : ""}{m.status ? ` · ${({ queued: "waiting to be sent", sending: "being sent", blocked: "not sent", skipped: "not sent", failed: "not sent", unclear: "may not have arrived" } as Record<string, string>)[m.status] ?? m.status}` : ""}{m.reason && ["blocked", "skipped", "failed", "unclear"].includes(m.status ?? "") ? `: ${m.reason}` : ""}</p></li>)}</ul>
-      {sel.channel === "whatsapp" && (!sel.last_inbound_at || Date.now() - sel.last_inbound_at.getTime() > 24 * 3600_000) ? <p className="mt-3 text-sm text-warn">The 24-hour WhatsApp reply window is closed: only an approved template can be sent.</p> : <ReplyBox key={sel.id} id={sel.id} ready={sel.waiting_since ? holdingReply(sel.name) : null} />}
+      <ul className="space-y-2">{msgs.map((m, k) => <li key={k} className={`max-w-[85%] rounded-[14px] px-3 py-2 text-sm ${m.direction === "in" ? "bg-white/[.05]" : "ml-auto bg-ember/15"}`}>{m.media_kind && m.media_state === "ready" && (m.media_kind === "image" ? <img src={`/api/messaging/media/${m.id}?ws=${wsId}`} alt="Picture from the customer" className="mb-2 max-h-80 rounded-lg" /> : <audio controls preload="none" className="mb-2 w-full" src={`/api/messaging/media/${m.id}?ws=${wsId}`} />)}{m.media_kind && m.media_state !== "ready" && <p className="text-warn">{m.media_state === "waiting" ? "Fetching the file…" : "The file could not be fetched. Open WhatsApp to see it."}</p>}{m.transcript_state === "ready" ? <><p className="whitespace-pre-wrap break-words">{m.transcript_parts?.map((p, k) => (p.u ? <mark key={k} className="rounded bg-warn/20 px-0.5 text-inherit underline decoration-warn decoration-dotted underline-offset-4">{p.t}</mark> : p.t))}</p><p className="mt-1 text-xs text-muted">{m.transcript_note ?? (m.transcript_clear ? "Written out from the voice note." : "Written out from the voice note. Marked words may be wrong, so listen to them.")}</p></> : <p className="whitespace-pre-wrap break-words">{m.body}</p>}{m.transcript_state === "failed" && <p className="text-xs text-muted">Not written out. {m.transcript_note}</p>}<p className="mt-1 text-[11px] text-muted">{m.direction === "in" ? "Customer" : m.auto ? "Automatic answer" : m.author} · {fmtDate(m.at, tz)}{m.simulated ? " · SIMULATED" : ""}{m.status ? ` · ${({ queued: "waiting to be sent", sending: "being sent", blocked: "not sent", skipped: "not sent", failed: "not sent", unclear: "may not have arrived" } as Record<string, string>)[m.status] ?? m.status}` : ""}{m.reason && ["blocked", "skipped", "failed", "unclear"].includes(m.status ?? "") ? `: ${m.reason}` : ""}</p></li>)}</ul>
+      {sel.channel === "whatsapp" && (!sel.last_inbound_at || Date.now() - sel.last_inbound_at.getTime() > 24 * 3600_000) ? <p className="mt-3 text-sm text-warn">The 24-hour WhatsApp reply window is closed: only an approved template can be sent.</p> : <ReplyBox key={sel.id} id={sel.id} ready={sel.waiting_since ? draft ?? holdingReply(sel.name) : null} />}
       <ThreadActions id={sel.id} contactId={sel.contact_id} assigned={sel.assigned_to} people={people} />
     </Card> : <Card className="hidden xl:block"><Empty title="Choose a conversation" /></Card>}
   </div>;
 }
 
-async function CareTab({ wsId, tz, manage }: { wsId: string; tz: string; manage: boolean }) {
-  const [s, c] = await Promise.all([inboxSettings(wsId), costSummary(wsId, tz)]), money = (n: number | null) => (n === null ? "Not known yet" : `${c.currency} ${n.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`), rate = (r: string | null) => (r === null ? "" : String(Number(r)));
+async function CareTab({ wsId, tz, manage, owner }: { wsId: string; tz: string; manage: boolean; owner: boolean }) {
+  const [s, c, rules, today, providers] = await Promise.all([inboxSettings(wsId), costSummary(wsId, tz), autoRules(wsId), autoSummary(wsId, tz), voiceProviders(wsId)]), money = (n: number | null) => (n === null ? "Not known yet" : `${c.currency} ${n.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`), rate = (r: string | null) => (r === null ? "" : String(Number(r)));
   return <div className="grid gap-10"><section><h2 className="text-lg font-semibold">WhatsApp costs this month</h2><p className="text-sm text-muted">Estimated from the prices you entered. Meta&apos;s bill is the exact amount.{c.unpriced ? ` ${c.unpriced} messages have no price yet.` : ""}</p>
     <dl className="mt-4 grid grid-cols-2 gap-6 sm:grid-cols-4">{[["Total", `${money(c.cost)}${c.limit ? ` of ${c.limit.toLocaleString("en-NG")}` : ""}`], ["Messages sent", String(c.messages)], ["Per customer", money(c.perChat)], ["Per sale", money(c.perSale)]].map(([k, v]) => <div key={k}><dt className="text-sm text-muted">{k}</dt><dd className="font-medium tabular-nums">{v}</dd></div>)}</dl></section>
-    <CareSettings manage={manage} s={{ waitMinutes: s.wait_minutes, openDays: s.open_days, opens: s.opens.slice(0, 5), closes: s.closes.slice(0, 5), followUpOn: s.follow_up_on, followUpText: s.follow_up_text, rateMarketing: rate(s.rate_marketing), rateUtility: rate(s.rate_utility), rateService: rate(s.rate_service), monthlyLimit: rate(s.monthly_limit), currency: s.rate_currency }} /></div>;
+    <CareSettings manage={manage} s={{ waitMinutes: s.wait_minutes, openDays: s.open_days, opens: s.opens.slice(0, 5), closes: s.closes.slice(0, 5), followUpOn: s.follow_up_on, followUpText: s.follow_up_text, rateMarketing: rate(s.rate_marketing), rateUtility: rate(s.rate_utility), rateService: rate(s.rate_service), monthlyLimit: rate(s.monthly_limit), currency: s.rate_currency }} />
+    <AutoReplies owner={owner} dailyLimit={s.auto_daily_limit} today={today} missed={today.missed} rules={rules.map((r) => ({ kind: r.kind, enabled: r.enabled, answer: r.fact ?? "" }))} />
+    <VoiceNotes owner={owner} providers={providers} s={{ on: s.voice_on, providerId: s.voice_provider_id ?? "", model: s.voice_model ?? "", price: rate(s.voice_price_per_minute) }} /></div>;
 }
 
 async function TicketsTab({ wsId, tz }: { wsId: string; tz: string }) {

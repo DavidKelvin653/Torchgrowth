@@ -924,6 +924,38 @@ test("T38: stock, a chat order the customer confirms, a counter sale and a stock
   await page.goto("/stock?view=sales"); await expect(page.getByText("₦12,000")).toBeVisible();
 });
 
+test("T39: automatic answers are off until the owner confirms them, and an unclear voice note is marked", async ({ page }) => {
+  await login(page);
+  page.setDefaultTimeout(15000);
+  await page.goto("/messaging?tab=care");
+  const box = page.getByRole("checkbox", { name: "When are you open?" });
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await page.getByLabel("Your opening hours, as customers should read them").fill("Monday to Saturday, 9am to 6pm.");
+  await page.getByRole("button", { name: "Confirm and save" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  const ask = async (t: string) => { await page.getByLabel("Question from a customer").fill(t); await page.getByRole("button", { name: "Try", exact: true }).click(); };
+  await ask("Good morning, what time do you open?");
+  await expect(page.getByText(/Monday to Saturday, 9am to 6pm\.\s+This is an automatic answer/)).toBeVisible();
+  await page.getByRole("heading", { name: "Try a question" }).evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: "docs/screenshots/automatic-answers.png" });
+  await ask("I want a refund");
+  await expect(page.getByText("Goes to you at once. Asks about a refund.")).toBeVisible();
+  await ask("are you open on Christmas day");
+  await expect(page.getByText(/Waits for a person\. Torch does not know the word "christmas"/)).toBeVisible();
+  await page.reload(); await expect(box).toBeChecked();
+  const cid = (await sql<{ id: string }>(`INSERT INTO contacts(workspace_id, name, phone, source) SELECT id, 'Ngozi Udo', '+2348030000039', 'owner' FROM workspaces ORDER BY created_at LIMIT 1 RETURNING id`))[0]!.id;
+  const tid = (await sql<{ id: string }>(`INSERT INTO inbox_threads(workspace_id, contact_id, channel, status, last_inbound_at, waiting_since) SELECT workspace_id, id, 'whatsapp', 'open', now(), now() FROM contacts WHERE id=$1 RETURNING id`, [cid]))[0]!.id;
+  await sql(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated, media_kind, media_state, media_type, transcript, transcript_state, transcript_parts, transcript_clear) VALUES ($1,'in','[Voice note]','contact',false,'audio','ready','audio/ogg','Bring two gowns to Allen Avenue on Friday','ready',$2,false)`, [tid, JSON.stringify([{ t: "Bring ", u: false }, { t: "two", u: true }, { t: " gowns to Allen Avenue on Friday", u: false }])]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/messaging?tab=inbox&t=${tid}`);
+  await expect(page.locator("mark")).toHaveText("two");
+  await expect(page.getByText(/To be sure I have the details right, I heard/)).toBeVisible();
+  await page.locator("mark").evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await page.screenshot({ path: "docs/screenshots/voice-note-mobile.png" });
+  for (const path of [`/messaging?tab=inbox&t=${tid}`, "/messaging?tab=care"]) { await page.goto(path); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true); }
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);

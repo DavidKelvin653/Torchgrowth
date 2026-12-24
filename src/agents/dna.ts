@@ -10,9 +10,9 @@ import { memoryHash } from "./memory";
  *  - statements: things only people know. Each carries a certainty. Agents may add `inferred` or `assumption`
  *    statements; only the owner can make one `verified` (also a database constraint).
  */
-export const DNA_CATEGORIES = ["objective", "offer", "pricing", "audience", "behaviour", "brand", "voice", "competitor", "positioning", "finance", "budget", "constraint", "worked", "failed", "feedback", "risk"] as const;
+export const DNA_CATEGORIES = ["objective", "offer", "pricing", "audience", "behaviour", "brand", "voice", "competitor", "positioning", "finance", "budget", "constraint", "worked", "failed", "feedback", "risk", "location", "hours", "payment"] as const;
 export type DnaCategory = (typeof DNA_CATEGORIES)[number];
-export const DNA_LABEL: Record<DnaCategory, string> = { objective: "Objectives", offer: "Products and services", pricing: "Pricing", audience: "Target audience", behaviour: "Customer behaviour", brand: "Brand identity", voice: "Communication style", competitor: "Competitors", positioning: "Market positioning", finance: "Financial goals", budget: "Budgets", constraint: "Constraints", worked: "What worked", failed: "What failed", feedback: "Customer feedback", risk: "Risks" };
+export const DNA_LABEL: Record<DnaCategory, string> = { objective: "Objectives", offer: "Products and services", pricing: "Pricing", audience: "Target audience", behaviour: "Customer behaviour", brand: "Brand identity", voice: "Communication style", competitor: "Competitors", positioning: "Market positioning", finance: "Financial goals", budget: "Budgets", constraint: "Constraints", worked: "What worked", failed: "What failed", feedback: "Customer feedback", risk: "Risks", location: "Where to find you", hours: "Opening hours", payment: "How to pay" };
 /** The questions a new owner is asked first; they fill the categories agents rely on most. */
 export const DNA_ESSENTIALS: { category: DnaCategory; ask: string }[] = [
   { category: "objective", ask: "What is the most important result for the next 90 days?" },
