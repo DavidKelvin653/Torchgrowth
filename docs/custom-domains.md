@@ -19,12 +19,13 @@
      This Caddy example has not been run here.
 4. **Check now.** Torch also checks new domains hourly for 7 days and working ones daily (the worker must be running).
 
-When you disconnect a domain, also remove it at the host. A name that still reaches the server but is not in Torch shows the normal Torch sign-in page.
+When you disconnect a domain, also remove it at the host. Until then it shows a neutral "Website unavailable" page.
 
 ## How it works
-- `src/proxy.ts` looks up the hostname (`src/lib/domain-routing.ts`, cached 20 seconds). A connected domain reaches only its own website, live-page images and the form endpoint. The Torch app, sign-in and API answer 404/405 there.
+- `src/proxy.ts` looks up the hostname (`src/lib/domain-routing.ts`, cached 20 seconds). **Refused by default:** Torch appears only at the hostnames in `APP_BASE_URL`, the `*_REDIRECT_URI` settings and `APP_EXTRA_HOSTS`. Unknown, unverified, expired and disconnected names get a neutral page. A connected domain reaches only its own website, that brand's live images and its own forms. Torch's session cookie is never passed on. The Torch app, sign-in and API answer 404/405 there.
 - `src/domain/domains.ts`: `pending` → `verified` (TXT seen) → `active` (https reaches this server). The first active domain becomes the main address: other domains redirect to it, and canonical links and the sitemap use it.
+- A main address that is unreachable for 24 hours steps back and another working domain takes over. If the database cannot be reached, an address answers "try again", never Torch.
 - Adding a name reserves nothing. Only proof through DNS does. If a domain is sold, the new owner's record takes it over once the old record is gone.
 - A failed DNS lookup never disconnects a domain. A record that is really missing does, after 7 days, with a notification.
 - The https check uses the guarded client (`src/lib/safe-http.ts`): no private addresses, no redirects.
-- **Do not add `/api/assets` to the proxy matcher.** Next.js silently cuts proxied request bodies at 10 MB, which would damage video uploads.
+- **Do not add the exact path `/api/assets` to the proxy matcher** (`authed()` checks its hostname instead). Next.js silently cuts proxied request bodies at 10 MB, which would damage video uploads.

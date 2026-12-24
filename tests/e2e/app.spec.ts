@@ -675,7 +675,8 @@ test("T34: a website goes from starter to live, with working links, design and r
   await page.getByRole("button", { name: "Add domain" }).click();
   await expect(page.getByText("_torch.www.ada-studio.example.com")).toBeVisible();
   const via = (path: string, method = "GET", headers: Record<string, string> = {}) => new Promise<{ status: number; body: string; location?: string }>((ok, no) => { const r = http.request({ host: "127.0.0.1", port: 3100, path, method, headers: { host: "www.ada-studio.example.com", ...headers } }, (res) => { let body = ""; res.on("data", (c) => (body += c)); res.on("end", () => ok({ status: res.statusCode!, body, location: res.headers.location })); }); r.on("error", no); r.end(); });
-  expect(await via("/")).toMatchObject({ status: 404, body: "This address is not connected to a website yet." });
+  expect(await via("/")).toMatchObject({ status: 404, body: expect.stringContaining("Website unavailable") });
+  for (const p of ["/", "/login", "/api/workspaces", "/api/assets", "/missing"]) { const r = await via(p, "GET", { host: "stranger.example.com" }); expect(r.status, p).toBe(404); expect(r.body, p).not.toMatch(/torch|sign in/i); }
   await sql(`UPDATE site_domains SET status='active', is_primary=true, checked_at=now()`);
   await expect(async () => expect((await via("/")).status).toBe(200)).toPass({ timeout: 40000 }); // lookups are cached for 20 seconds
   const home = (await via("/")).body;
@@ -687,9 +688,10 @@ test("T34: a website goes from starter to live, with working links, design and r
   expect((await via("/sitemap.xml")).body).toContain("<loc>https://www.ada-studio.example.com/work</loc>");
   expect((await via("/robots.txt")).body).toContain("Sitemap: https://www.ada-studio.example.com/sitemap.xml");
   for (const p of ["/login", "/crm", "/api/workspaces", "/s/ada-studio", "/preview/x", "/manifest.webmanifest", "/sw.js"]) expect((await via(p)).status, p).toBe(404);
+  expect((await via("/missing")).body).not.toMatch(/Torch Growth|manifest\.webmanifest/);
   expect((await via("/api/auth/login", "POST")).status).toBe(405);
   // The header that marks a connected domain cannot be forged from Torch's own address.
-  expect((await via("/s/ada-studio", "GET", { host: "localhost:3100", "x-torch-domain": "evil.example.com" })).body).toContain('href="/s/ada-studio/work"');
+  expect((await via("/s/ada-studio", "GET", { host: "localhost:3100", "x-torch-site": "evil" })).body).toContain('href="/s/ada-studio/work"');
   await page.reload();
   await expect(page.getByText("main address")).toBeVisible();
   await page.getByRole("heading", { name: "Your own domain" }).scrollIntoViewIfNeeded();
@@ -714,6 +716,8 @@ for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["76
       for (const path of PAGES.filter((_, i) => i % 3 === lane)) {
         await tab.goto(path);
         await tab.waitForLoadState("networkidle");
+        // Fixed-width fonts differ between devices; a wide one must fit too.
+        if (width === 320) await tab.addStyleTag({ content: "code, pre, .font-mono { letter-spacing: .12em; }" });
         const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(overflow, `${path} overflows by ${overflow}px at ${width}px`).toBeLessThanOrEqual(1);
         if (label === "390" || label === "1440") {

@@ -1,0 +1,47 @@
+# Backs up production, proves the backup restores, and rehearses the new migrations on the restored copy.
+# Runs only when someone pushes the branch "production-backup". Reads production, never writes to it.
+# Needs two repository secrets, and refuses to run while the repository is public. See docs/production-release.md.
+name: Production backup check
+on:
+  push:
+    branches: [production-backup]
+permissions: { contents: read }
+concurrency: production-backup
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SOURCE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      SCRATCH_URL: postgresql://postgres:scratch@localhost:5433/restore_check
+    steps:
+      - name: Check it is safe to run
+        run: |
+          [ "${{ github.event.repository.private }}" = "true" ] || { echo "::error::The repository is public. Make it private first: the backup is stored with this run."; exit 1; }
+          [ -n "$SOURCE_URL" ] || { echo "::error::Add the secret PRODUCTION_DATABASE_URL"; exit 1; }
+          [ ${#BACKUP_PASSPHRASE} -ge 24 ] || { echo "::error::Add the secret BACKUP_PASSPHRASE with at least 24 characters"; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Match the production PostgreSQL version
+        run: |
+          major=$(( $(psql "$SOURCE_URL" -XAtc "show server_version_num") / 10000 ))
+          echo "PostgreSQL $major"
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y "postgresql-client-$major" > /dev/null
+          echo "/usr/lib/postgresql/$major/bin" >> "$GITHUB_PATH"
+          docker run -d --name scratch -e POSTGRES_PASSWORD=scratch -e POSTGRES_DB=restore_check -p 5433:5432 "postgres:$major" > /dev/null
+          for _ in $(seq 60); do psql "$SCRATCH_URL" -XAtc "select 1" > /dev/null 2>&1 && exit 0; sleep 1; done; exit 1
+      - name: Back up, restore, compare, rehearse migrations
+        run: OUT="$RUNNER_TEMP/production.dump" scripts/verify-backup.sh
+      - name: Encrypt, and prove it opens again
+        run: |
+          cd "$RUNNER_TEMP"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in production.dump -out production.dump.enc -pass env:BACKUP_PASSPHRASE
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in production.dump.enc -pass env:BACKUP_PASSPHRASE | cmp - production.dump
+          rm production.dump
+      - uses: actions/upload-artifact@v4
+        with: { name: production-backup, path: "${{ runner.temp }}/production.dump.enc", retention-days: 30, if-no-files-found: error }

@@ -32,6 +32,8 @@ const schema = z.object({
   FACEBOOK_APP_ID: z.string().default(""),
   FACEBOOK_APP_SECRET: z.string().default(""),
   FACEBOOK_REDIRECT_URI: z.string().default(""),
+  /** Other hostnames that may show Torch itself, comma separated, for example while moving to a new address. */
+  APP_EXTRA_HOSTS: z.string().default(""),
   /** Where custom domains point (CNAME), when the host uses one fixed address. Leave empty if the host shows an address per domain, as Railway does. */
   CUSTOM_DOMAIN_TARGET: z.string().regex(/^[a-z0-9.-]+$/).optional().or(z.literal("")).default(""),
   /** Facebook Login for Business configuration ID (Meta Unified Login for Facebook Pages + Instagram). Not a secret, but server-side only. */

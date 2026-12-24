@@ -23,7 +23,7 @@ export default async function ConversionsPage({ searchParams }: { searchParams: 
           <div key={l} className="card p-4"><p className="text-2xl font-extrabold">{v}</p><p className="mt-1 text-sm text-muted">{l}</p></div>
         ))}
       </div>
-      <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <Card>
           <CardTitle icon={<MousePointerClick size={20} />} title="Links" subtitle="Conversion rate = sales ÷ human clicks (link previews and bots excluded)." />
           {s.links.length ? (

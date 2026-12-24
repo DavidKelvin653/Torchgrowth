@@ -5,7 +5,7 @@ import { z } from "zod";
 import { q, q1, tx } from "@/lib/db";
 import { audit, notify } from "@/lib/audit";
 import { randomToken } from "@/lib/crypto";
-import { appHost, clearDomainCache } from "@/lib/domain-routing";
+import { appHosts, clearDomainCache } from "@/lib/domain-routing";
 import { env } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
 import { safeRequest } from "@/lib/safe-http";
@@ -17,8 +17,8 @@ import { getSite } from "./sites";
  *  2. arrival: https://<domain> reaches this server. The certificate comes from the hosting provider or reverse proxy.
  * A domain is served as soon as (1) holds. If the record later disappears for GRACE_DAYS, Torch lets the name go.
  */
-export const MAX_DOMAINS = 5, GRACE_DAYS = 7;
-export type DomainRow = { id: string; workspace_id: string; site_id: string; hostname: string; token: string; status: "pending" | "verified" | "active" | "lost"; is_primary: boolean; detail: string | null; missing_since: Date | null; checked_at: Date | null };
+export const MAX_DOMAINS = 5, GRACE_DAYS = 7, UNREACHABLE_HOURS = 24;
+export type DomainRow = { id: string; workspace_id: string; site_id: string; hostname: string; token: string; status: "pending" | "verified" | "active" | "lost"; is_primary: boolean; detail: string | null; missing_since: Date | null; unreachable_since: Date | null; checked_at: Date | null };
 export type Dns = { txt(name: string): Promise<string[]>; probe(host: string): Promise<{ ok: true; body: string } | { ok: false; reason: string }> };
 
 const NO_RECORD = new Set(["ENOTFOUND", "ENODATA"]);
@@ -41,7 +41,7 @@ export function normalise(raw: string): string {
   const bad = (m: string): never => { throw new AppError("BAD_DOMAIN", m, 422); };
   if (!h || net.isIP(h) || !/^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(h)) bad("Enter a domain such as www.example.com");
   if (/\.(local|localhost|internal|lan|home|corp|test|invalid|example|onion|arpa)$/.test(h)) bad("This kind of address cannot be used on the public internet");
-  if (h === appHost()) bad("This address belongs to Torch itself. Use a different domain or subdomain.");
+  if (appHosts().has(h)) bad("This address belongs to Torch itself. Use a different domain or subdomain.");
   return h;
 }
 export const recordFor = (d: Pick<DomainRow, "hostname" | "token">) => ({ type: "TXT", name: `_torch.${d.hostname}`, value: `torch-site=${d.token}` });
@@ -64,9 +64,13 @@ export async function addDomain(workspaceId: string, userId: string, siteId: str
   await audit({ workspaceId, actor: `user:${userId}`, action: "domain.add", entityType: "site", entityId: siteId, metadata: { hostname } });
   return { id: r.id };
 }
+/** When a website loses its main address, its oldest other working domain takes over, so redirects never lead nowhere. */
+const promote = (siteId: string) => q(`UPDATE site_domains SET is_primary=true WHERE id=(SELECT id FROM site_domains WHERE site_id=$1 AND status='active' ORDER BY verified_at, id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM site_domains WHERE site_id=$1 AND is_primary)`, [siteId]);
+
 export async function removeDomain(workspaceId: string, userId: string, id: string) {
   const d = await load(workspaceId, id);
   await q(`DELETE FROM site_domains WHERE id=$1`, [id]);
+  await promote(d.site_id);
   clearDomainCache();
   await audit({ workspaceId, actor: `user:${userId}`, action: "domain.remove", entityType: "site", entityId: d.site_id, metadata: { hostname: d.hostname } });
 }
@@ -84,6 +88,7 @@ async function check(d: DomainRow, dns: Dns, now: Date): Promise<{ status: Domai
   const held = d.status === "verified" || d.status === "active";
   const done = async (status: DomainRow["status"], detail: string, more = "", args: unknown[] = []) => {
     await q(`UPDATE site_domains SET status=$2, detail=$3, checked_at=$4${more} WHERE id=$1`, [d.id, status, detail, now, ...args]);
+    await promote(d.site_id);
     clearDomainCache();
     return { status, detail };
   };
@@ -104,6 +109,7 @@ async function check(d: DomainRow, dns: Dns, now: Date): Promise<{ status: Domai
       const theirs = recordFor(holder);
       if (found.includes(theirs.value)) return done(d.status, "Another website still uses this domain. Remove its older torch-site record first.");
       await q(`UPDATE site_domains SET status='lost', is_primary=false, detail='Another website proved that it owns this domain.' WHERE id=$1`, [holder.id]);
+      await promote(holder.site_id);
       await notify({ workspaceId: holder.workspace_id, severity: "warning", kind: "domain_lost", message: `${d.hostname} was disconnected: its owner connected it to another website.` });
     }
     try { await q(`UPDATE site_domains SET status='verified', verified_at=$2, missing_since=NULL WHERE id=$1`, [d.id, now]); }
@@ -113,17 +119,18 @@ async function check(d: DomainRow, dns: Dns, now: Date): Promise<{ status: Domai
   }
   const p = await dns.probe(d.hostname);
   if (p.ok && p.body === d.id) {
-    // The first working domain becomes the main address.
-    const first = !(await q1(`SELECT 1 FROM site_domains WHERE site_id=$1 AND is_primary`, [d.site_id]));
-    return done("active", "Working over https.", `, missing_since=NULL${first ? ", is_primary=true" : ""}`);
+    // The first working domain becomes the main address (promote).
+    return done("active", "Working over https.", ", missing_since=NULL, unreachable_since=NULL");
   }
-  // A working domain stays active through a short outage: stepping back would change addresses back and forth.
-  return done(d.status === "active" ? "active" : "verified", `Ownership confirmed. ${p.ok ? "Another server answers at this address." : p.reason}`, ", missing_since=NULL");
+  // A working domain stays active through a short outage, so addresses do not change back and forth. After a day it steps
+  // back, and another domain becomes the main address. Ownership is not affected.
+  const since = d.unreachable_since ?? now, stays = d.status === "active" && +now - +since < UNREACHABLE_HOURS * 3600_000;
+  return done(stays ? "active" : "verified", `Ownership confirmed. ${p.ok ? "Another server answers at this address." : p.reason}`, `, missing_since=NULL, unreachable_since=$5${stays ? "" : ", is_primary=false"}`, [d.status === "active" ? since : null]);
 }
 
-/** Hourly: new connections every hour for a week, working ones once a day. */
+/** Hourly: new connections every hour for a week, working ones once a day, or hourly while something is wrong. */
 export async function recheckDomains(dns: Dns = liveDns, now = new Date()) {
-  const due = await q<DomainRow>(`SELECT * FROM site_domains WHERE (status IN ('pending','verified') AND created_at > $1::timestamptz - interval '7 days') OR (status IN ('verified','active') AND (checked_at IS NULL OR checked_at < $1::timestamptz - interval '23 hours')) ORDER BY checked_at NULLS FIRST LIMIT 100`, [now]);
+  const due = await q<DomainRow>(`SELECT * FROM site_domains WHERE (status IN ('pending','verified') AND created_at > $1::timestamptz - interval '7 days') OR (status='active' AND (missing_since IS NOT NULL OR unreachable_since IS NOT NULL)) OR (status IN ('verified','active') AND (checked_at IS NULL OR checked_at < $1::timestamptz - interval '23 hours')) ORDER BY checked_at NULLS FIRST LIMIT 100`, [now]);
   let changed = 0;
   for (const d of due) if ((await check(d, dns, now)).status !== d.status) changed++;
   return { checked: due.length, changed };

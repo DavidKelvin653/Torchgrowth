@@ -1,6 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { DOMAIN_HEADER } from "@/lib/domain-routing";
+import { SITE_HEADER } from "@/lib/domain-routing";
 import { siteBase } from "@/domain/domains";
 import { deviceClass } from "@/domain/conversions";
 import { assign } from "@/domain/page-tests";
@@ -14,10 +14,11 @@ const load = async ({ params }: P) => { const { site, path = [] } = await params
 
 export async function generateMetadata(props: P) {
   const r = await load(props), p = r?.p;
-  if (!p) return { title: "Not found", robots: { index: false } };
-  const url = `${await siteBase(r.site)}${p.path ? `/${p.path}` : ""}`, title = p.path ? `${p.title} · ${p.name}` : p.name, description = p.content.description ?? undefined;
-  // Visitors must not be offered the Torch app, its icon or its offline mode on a customer's website.
-  return { manifest: null, icons: null, appleWebApp: null, other: { "torch-public": "1" }, title: { absolute: title }, description, alternates: { canonical: url }, openGraph: { title, description, url, siteName: p.name, type: "website" } };
+  // Nothing of Torch on a customer's website: not its name, app, icon or offline mode.
+  const plain = { manifest: null, icons: null, appleWebApp: null, other: { "torch-public": "1" } };
+  if (!p) return { ...plain, title: { absolute: "Page not found" }, description: null, robots: { index: false } };
+  const url = `${await siteBase(r.site)}${p.path ? `/${p.path}` : ""}`, title = p.path ? `${p.title} · ${p.name}` : p.name, description = p.content.description ?? null;
+  return { ...plain, title: { absolute: title }, description, alternates: { canonical: url }, openGraph: { title, description: description ?? undefined, url, siteName: p.name, type: "website" } };
 }
 export default async function PublicSite(props: P) {
   const r = await load(props);
@@ -27,5 +28,5 @@ export default async function PublicSite(props: P) {
   const jar = await cookies(), h = await headers();
   const t = await assign(p.id, (id) => jar.get(`tg_x_${id}`)?.value, deviceClass(h.get("user-agent")) === "bot");
   return <main className="grid min-h-dvh"><SitePage title={p.title} brand={p.brand} content={t?.content ?? p.content} test={t ? { id: t.id, arm: t.arm } : null} slug={p.slug} consent={consentText(p.brand)}
-    site={{ name: p.name, look: p.look, base: h.get(DOMAIN_HEADER) ? "" : `/s/${site}`, menu: p.menu, here: p.path, footer: p.settings.footer, privacyUrl: p.settings.privacyUrl }} /></main>;
+    site={{ name: p.name, look: p.look, base: h.get(SITE_HEADER) ? "" : `/s/${site}`, menu: p.menu, here: p.path, footer: p.settings.footer, privacyUrl: p.settings.privacyUrl }} /></main>;
 }

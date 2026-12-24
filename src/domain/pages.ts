@@ -109,10 +109,12 @@ export async function imageProblems(workspaceId: string, c: PageContentT): Promi
   return ok.length === ids.length ? [] : ["An image is missing, or you have not confirmed the right to use it (Library)"];
 }
 /** A library image is public only while a live page (or a running A/B test) shows it. */
-export const publicImage = (assetId: string) => q1<{ storage_key: string }>(
+/** On a connected domain, `site` limits it to that website's brand. */
+export const publicImage = (assetId: string, site: string | null = null) => q1<{ storage_key: string }>(
   `SELECT a.storage_key FROM assets a WHERE a.id=$1 AND a.deleted_at IS NULL AND a.validation_status='VALID' AND a.rights_confirmed AND a.kind LIKE '%image%' AND EXISTS (
      SELECT 1 FROM site_pages p JOIN site_page_versions v ON v.page_id=p.id LEFT JOIN page_experiments e ON e.page_id=p.id AND e.status='running'
-      WHERE p.workspace_id=a.workspace_id AND (v.version=p.live_version OR v.version IN (e.version_a, e.version_b)) AND p.live_version IS NOT NULL AND v.content->'blocks' @> jsonb_build_array(jsonb_build_object('type','image','assetId',$1::text)))`, [assetId]);
+      WHERE p.workspace_id=a.workspace_id AND (v.version=p.live_version OR v.version IN (e.version_a, e.version_b)) AND p.live_version IS NOT NULL AND v.content->'blocks' @> jsonb_build_array(jsonb_build_object('type','image','assetId',$1::text)))
+     AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM sites s WHERE s.slug=$2 AND s.workspace_id=a.workspace_id))`, [assetId, site]);
 
 export async function publishPage(workspaceId: string, userId: string, id: string, version: number) {
   const { page, versions } = await getPage(workspaceId, id);
@@ -144,9 +146,11 @@ export const countView = (id: string) => q(`UPDATE site_pages SET views=views+1 
  * A public form submission. The sender is anonymous, so it never changes an existing customer's details and never
  * lifts an earlier unsubscribe. Marketing consent is a separate, unticked box with its wording stored as evidence.
  */
-export async function submitForm(slug: string, raw: unknown) {
+/** On a connected domain, `site` limits it to that website's own forms. */
+export async function submitForm(slug: string, raw: unknown, site: string | null = null) {
   const b = z.object({ answers: z.record(z.string().max(30), z.union([z.string().max(3000), z.number()])), marketing: z.boolean().default(false), website: z.string().max(0).default(""), test: z.object({ id: z.string().uuid(), arm: z.enum(["A", "B"]) }).strict().nullable().default(null) }).strict().parse(raw);
   const live = await publicPage(slug);
+  if (site !== null && live?.site !== site) throw notFound("Form");
   // In an A/B test the visitor answers the form of the version they were shown.
   const t = live && b.test ? await q1<{ version: number; content: unknown }>(`SELECT v.version, v.content FROM page_experiments e JOIN site_page_versions v ON v.page_id=e.page_id AND v.version=CASE $3 WHEN 'A' THEN e.version_a ELSE e.version_b END WHERE e.id=$1 AND e.page_id=$2 AND e.status='running'`, [b.test.id, live.id, b.test.arm]) : null;
   const p = live && t ? { ...live, version: t.version, content: PageContent.parse(t.content) } : live;

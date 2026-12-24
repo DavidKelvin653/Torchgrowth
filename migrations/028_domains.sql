@@ -10,6 +10,7 @@ CREATE TABLE site_domains (
   is_primary    boolean NOT NULL DEFAULT false,
   detail        text,
   missing_since timestamptz,
+  unreachable_since timestamptz,
   checked_at    timestamptz,
   verified_at   timestamptz,
   created_by    uuid REFERENCES users(id),

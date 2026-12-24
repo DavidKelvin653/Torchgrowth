@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { AppError } from "./errors";
 import { SESSION_COOKIE, sessionFromToken, type SessionUser } from "./auth";
 import { env } from "./env";
+import { isAppHost, unavailable } from "./domain-routing";
 import { log } from "./log";
 import { safeEqual } from "./crypto";
 import { q1 } from "./db";
@@ -64,6 +65,8 @@ export async function currentUser(): Promise<SessionUser | null> {
 export function authed<P = Record<string, string>>(fn: (ctx: Ctx<P>) => Promise<Response | unknown>) {
   return async (req: NextRequest, routeCtx: { params: Promise<P> }) => {
     const requestId = randomUUID();
+    // Second check behind the proxy, and the only one for uploads, which skip it.
+    if (!isAppHost(req.headers.get("host"))) return unavailable(404);
     try {
       const user = await currentUser();
       if (!user) throw new AppError("UNAUTHENTICATED", "Sign in required", 401);
