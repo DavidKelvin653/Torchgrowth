@@ -6,6 +6,9 @@ import { listApprovals } from "@/agents/guardian";
 import { listProposals } from "@/domain/proposals";
 import { money } from "@/domain/metrics";
 import type { Briefing } from "@/domain/briefing";
+import { moneyFinder } from "@/domain/money-finder";
+import { atLeast } from "@/lib/roles";
+import { FinderRow } from "@/components/finder";
 import { proposalView } from "@/lib/proposal-view";
 import { ProposalCard } from "@/components/proposal-card";
 import { OpButton } from "@/components/op-button";
@@ -29,6 +32,8 @@ export default async function BriefingPage({ searchParams }: { searchParams: Pro
   const settings = await q1<{ daily: boolean; weekly: boolean; hour: number }>(`SELECT daily, weekly, hour FROM briefing_settings WHERE workspace_id=$1`, [ws.id]) ?? { daily: true, weekly: true, hour: 7 };
   const proposals = (await listProposals(ws.id)).filter((p) => p.status === "pending"), approvals = await listApprovals(ws.id);
   const d = cur?.data;
+  // Looked up now, not when the briefing was written, so it can never offer something that is already done.
+  const [best] = id && id === all[0]?.id ? await moneyFinder(ws.id, 1) : [];
   const actions = <div className="flex flex-wrap gap-2"><OpButton path="/api/briefing" body={{ op: "now", period: "daily" }}>Update daily</OpButton><OpButton path="/api/briefing" body={{ op: "now", period: "weekly" }}>Update weekly</OpButton></div>;
   if (!d) return <><h1 className="mb-4 text-3xl font-semibold tracking-tight">Briefing</h1><Empty title="Your first briefing is not ready yet">It arrives at {String(settings.hour).padStart(2, "0")}:00, or create one now.<div className="mt-3 flex justify-center">{actions}</div></Empty><div className="mt-8"><BriefingSettings initial={settings} /></div></>;
   return (
@@ -41,9 +46,11 @@ export default async function BriefingPage({ searchParams }: { searchParams: Pro
         <Figure label="New leads" now={d.leads.now} before={d.leads.before} text={String(d.leads.now)} />
         <div><p className="text-sm text-muted">Agent cost</p><p className="mt-1 text-3xl font-semibold tracking-tight">${d.agentCostUsd.toFixed(2)}</p><p className="mt-1 text-sm text-muted">{d.agentTokens.toLocaleString("en-GB")} tokens</p></div>
       </div>
+      {best && <section className="mt-10 rounded-[14px] border border-ember/40 px-4 py-4 sm:px-5" aria-labelledby="best"><h2 id="best" className="text-xl font-semibold">Best next step</h2><FinderRow key={best.key} item={best} primary can={{ act: atLeast(ws.role, "manager"), edit: atLeast(ws.role, "editor") }} /><Link href="/money?view=find" className="text-sm font-medium text-ember">See everything in Money Finder</Link></section>}
       {d.money && (d.money.confirmed.length > 0 || d.money.owed.length > 0 || d.money.review > 0 || d.money.waiting > 0) && <section className="mt-10" aria-labelledby="money"><h2 id="money" className="text-xl font-semibold">Money and customers</h2>
         <ul className="mt-2 divide-y divide-line">
           {d.money.confirmed.length > 0 && <li><Link href="/money" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Payments confirmed</span><b className="font-medium">{d.money.confirmed.join(" + ")}</b></Link></li>}
+          {(d.money.afterFollowUp?.length ?? 0) > 0 && <li><Link href="/money?view=recovered" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Paid after follow-up</span><b className="font-medium">{d.money.afterFollowUp!.join(" + ")}</b></Link></li>}
           {d.money.owed.length > 0 && <li><Link href="/money" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Customers owe you</span><span className="text-right"><b className="font-medium">{d.money.owed.join(" + ")}</b>{d.money.late.length > 0 && <span className="block text-sm text-bad">{d.money.late.join(" + ")} is late</span>}</span></Link></li>}
           {d.money.review > 0 && <li><Link href="/money" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Payments to check</span><b className="font-medium">{d.money.review}</b></Link></li>}
           {d.money.waiting > 0 && <li><Link href="/messaging?tab=inbox" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Customers waiting for a reply</span><b className="font-medium">{d.money.waiting}</b></Link></li>}

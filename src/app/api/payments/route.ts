@@ -2,6 +2,7 @@ import { z } from "zod";
 import { authed, limit, wsOf } from "@/lib/api";
 import { AppError } from "@/lib/errors";
 import { q1 } from "@/lib/db";
+import { hideItem } from "@/domain/money-finder";
 import { cancelDoc, createDoc, invoiceFromQuote, saveDoc, setDisputed } from "@/payments/invoices";
 import { checkPayment, decideReview, recordManual, recordManualRefund, voidManual } from "@/payments/payments";
 import { addExpense, removeExpense, saveSettings } from "@/payments/records";
@@ -32,6 +33,7 @@ export const POST = authed(async ({ req, user }) => {
     case "promise.decide": return decidePromise(ws.id, user.id, id(), b.answer);
     case "expense.add": return addExpense(ws.id, user.id, b.expense);
     case "expense.remove": return removeExpense(ws.id, user.id, id());
+    case "finder.hide": return hideItem(ws.id, user.id, z.string().min(3).max(200).parse(b.key), z.number().int().min(1).max(30).parse(b.days));
     case "settings": return saveSettings(ws.id, user.id, b.settings);
     default: throw new AppError("UNKNOWN_OP", "Unknown operation", 400);
   }

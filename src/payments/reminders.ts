@@ -102,6 +102,7 @@ export async function remind(workspaceId: string, invoiceId: string, kind: "sche
     if (i.disputed_at) return { queued: false, reason: "The invoice is disputed" };
     if (await q1(`SELECT 1 FROM invoice_reminders WHERE invoice_id=$1 AND for_date=$2`, [i.id, today], c)) return { queued: false, reason: "A reminder was already handled today" };
     const r = await send(c, ws, i, "reminder", { amount: show(nextAmount(i), i.currency), due: i.due_on ? when(i.due_on, today) : "now", link: publicUrl(i) }), ok = "outboundId" in r;
+    if (ok && i.due_on && today > i.due_on) await q(`UPDATE outbound_messages SET follow_up='overdue' WHERE id=$1`, [r.outboundId], c);
     await q(`INSERT INTO invoice_reminders(workspace_id, invoice_id, kind, for_date, status, reason, outbound_id) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [workspaceId, i.id, kind, today, ok ? "queued" : "not_sent", ok ? null : r.reason, ok ? r.outboundId : null], c);
     if (!ok && kind !== "manual") await notify({ workspaceId, severity: "warning", kind: "payments", message: `No reminder was sent for ${i.number}. ${r.reason}.`, entityType: "invoice", entityId: i.id }, c);
     return { queued: ok, reason: ok ? null : r.reason };

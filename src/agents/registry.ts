@@ -153,8 +153,8 @@ const DREAM_ROLE: Partial<Record<AgentKey, string[]>> = {
 };
 /** Money and waiting customers: added to what each agent already does. */
 const MONEY_ROLE: Partial<Record<AgentKey, string[]>> = {
-  commander: ["money_overview", "invoice_list", "customers_waiting"], tracker: ["money_overview"], crm: ["invoice_list", "invoice_details"], whatsapp: ["customers_waiting"],
-  sales: ["money_overview", "invoice_list", "invoice_details", "invoice_draft", "invoice_send", "invoice_remind", "customers_waiting"],
+  commander: ["money_finder", "money_overview", "invoice_list", "customers_waiting"], tracker: ["money_overview", "money_finder"], crm: ["invoice_list", "invoice_details"], whatsapp: ["customers_waiting"],
+  sales: ["money_finder", "money_overview", "invoice_list", "invoice_details", "invoice_draft", "invoice_send", "invoice_remind", "customers_waiting"],
   commerce: ["money_overview", "invoice_list", "invoice_details"],
   support: ["customers_waiting", "invoice_list", "invoice_details"],
 };

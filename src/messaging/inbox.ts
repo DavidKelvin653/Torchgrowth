@@ -60,21 +60,24 @@ export async function threadMessages(workspaceId: string, threadId: string) {
 export async function reply(workspaceId: string, actor: string, threadId: string, body: string) {
   const text = z.string().trim().min(1).max(4000).parse(body);
   return tx(async (c) => {
-    const th = await q1<{ id: string; contact_id: string; channel: Ch; last_inbound_at: Date | null }>(`SELECT id, contact_id, channel, last_inbound_at FROM inbox_threads WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, [workspaceId, threadId], c);
+    const th = await q1<{ id: string; contact_id: string; channel: Ch; last_inbound_at: Date | null; rescued: boolean }>(`SELECT id, contact_id, channel, last_inbound_at, (waiting_since IS NOT NULL AND alerted_at IS NOT NULL) rescued FROM inbox_threads WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, [workspaceId, threadId], c);
     if (!th) throw notFound("Conversation");
     if (!th.last_inbound_at) throw new AppError("NO_INBOUND", "Replies are only for people who wrote to you", 409);
     if (th.channel === "whatsapp" && Date.now() - th.last_inbound_at.getTime() > 24 * 3600_000) throw new AppError("OUTSIDE_SERVICE_WINDOW", "More than 24 hours since their last WhatsApp message: only an approved template may be sent now", 409);
     // Several quick replies become one message, because each message can cost money.
     const joined = th.channel === "whatsapp" ? await q1<{ id: string }>(`UPDATE outbound_messages SET body=body || E'\\n' || $2 WHERE id=(SELECT id FROM outbound_messages WHERE thread_id=$1 AND status='queued' AND invoice_kind IS NULL AND template_id IS NULL AND queued_at > now() - interval '2 minutes' AND length(body) + length($2) < 4000 ORDER BY queued_at DESC LIMIT 1 FOR UPDATE SKIP LOCKED) AND status='queued' RETURNING id`, [threadId, text], c) : null;
+    // Marked now, while it is known: a reply to someone who was kept waiting, or the one check-in with a quiet customer.
+    const followUp = actor === "system:follow_up" ? "quiet_lead" : th.rescued ? "late_reply" : null;
+    if (joined && followUp) await q(`UPDATE outbound_messages SET follow_up=COALESCE(follow_up, $2) WHERE id=$1`, [joined.id, followUp], c);
     if (joined) { await audit({ workspaceId, actor, action: "inbox.reply", entityType: "inbox_thread", entityId: threadId, metadata: { joined: true } }, c); return { outboundId: joined.id }; }
     const ch = await getChannel(workspaceId, th.channel);
     if (!ch) throw new AppError("CHANNEL_NOT_READY", `Set up ${th.channel} first`, 409);
     const contact = (await q1<{ email: string | null; phone: string | null }>(`SELECT email, phone FROM contacts WHERE id=$1`, [th.contact_id], c))!;
     const address = th.channel === "email" ? contact.email : contact.phone;
     if (!address) throw new AppError("NO_ADDRESS", "Contact has no address for this channel", 409);
-    const r = await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, thread_id, purpose, address, subject, body, status, provider, simulated, token)
-        VALUES ($1,$2,$3,$4,'service',$5,$6,$7,'queued',$8,$9,$10) RETURNING id`,
-      [workspaceId, th.channel, th.contact_id, threadId, address, th.channel === "email" ? `Re: your message to ${ch.display_name}` : null, text, ch.provider, ch.provider === "simulated", randomToken(18).replace(/[^A-Za-z0-9_-]/g, "")], c);
+    const r = await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, thread_id, purpose, address, subject, body, status, provider, simulated, token, follow_up)
+        VALUES ($1,$2,$3,$4,'service',$5,$6,$7,'queued',$8,$9,$10,$11) RETURNING id`,
+      [workspaceId, th.channel, th.contact_id, threadId, address, th.channel === "email" ? `Re: your message to ${ch.display_name}` : null, text, ch.provider, ch.provider === "simulated", randomToken(18).replace(/[^A-Za-z0-9_-]/g, ""), followUp], c);
     await q(`UPDATE inbox_threads SET status='pending', waiting_since=NULL, updated_at=now() WHERE id=$1`, [threadId], c);
     await audit({ workspaceId, actor, action: "inbox.reply", entityType: "inbox_thread", entityId: threadId }, c);
     return { outboundId: r!.id };

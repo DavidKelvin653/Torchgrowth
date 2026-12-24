@@ -49,3 +49,9 @@ These are extra tools for the existing agents, in `src/agents/tools-money.ts`. A
 - The Radar proposes missions for overdue invoices, unanswered quotes and customers waiting over two hours (three or more). They are low risk, so Executive level may start them by itself; the sensitive steps inside still ask.
 - The briefing shows payments confirmed, money owed and late, payments to check and customers waiting.
 - Test invoices and simulated chats never count in either.
+
+## Proof of value (stage 3)
+- **Paid after follow-up** (`src/domain/recovery.ts`, Money tab). A follow-up is marked on the message when it is queued: a reminder after the due date, the first reply to a customer whose wait raised an alert, or the one automatic check-in. A confirmed payment counts if it came within seven days after one of these was really sent. Each payment counts once, for the last follow-up before it, minus refunds, with Paystack's and hand-recorded money shown apart. Test payments, simulated messages and unclear sends never count. Timing does not prove the cause, so nothing may say "earned by Torch".
+- **Money Finder** (`src/domain/money-finder.ts`, Money tab "Find money"). Late invoices, unanswered quotes, waiting chats, late regulars, unfinished orders and Radar missions in one list with one action each. The weights in `WEIGHT` are our starting rule, not measured. "Not now" hides an item for 7 days; writing on your own WhatsApp hides it for 3. Late regulars and unfinished orders appear only with marketing consent; STOP is always respected.
+- **Morning briefing** shows the first item with its button, looked up when the page opens. The notification names it. The briefing lives inside the app; it is not sent by WhatsApp or email.
+- Agents read the list with `money_finder`.

@@ -48,14 +48,14 @@ const ready = () => q(`INSERT INTO messaging_channels(workspace_id, channel, pro
 
 describe("money and customers as agent tools", () => {
   beforeEach(async () => {
-    await resetDb(); owner = await seedOwner(); ws = await seedWorkspace(owner, "Brand A"); other = await seedWorkspace(owner, "Brand B");
+    await resetDb(); owner = await seedOwner(); ws = await seedWorkspace(owner, "Brand A", "UTC"); other = await seedWorkspace(owner, "Brand B");
     customer = (await upsertContact(ws, "test", { phone: "+2348012345678", name: "Ada Obi" }, "owner")).contact.id;
     product = (await q1<{ id: string }>(`INSERT INTO products(workspace_id, name, kind, price, currency) VALUES ($1,'Ankara gown','other',25000.50,'NGN') RETURNING id`, [ws]))!.id;
   });
 
   it("offers no tool that confirms a payment, changes a price, discounts, refunds or touches payment settings", () => {
     const money = Object.keys(TOOLS).filter((t) => !(t in baseline.tools)).sort();
-    expect(money).toEqual(["customers_waiting", "invoice_details", "invoice_draft", "invoice_list", "invoice_remind", "invoice_send", "money_overview"]);
+    expect(money).toEqual(["customers_waiting", "invoice_details", "invoice_draft", "invoice_list", "invoice_remind", "invoice_send", "money_finder", "money_overview"]);
     for (const t of ["invoice_send", "invoice_remind"]) { expect(TOOLS[t]!.sensitive).toBe(true); expect(t in GRANTABLE).toBe(false); }
     for (const extra of [{ price: 1 }, { discount: 500 }]) expect(TOOLS.invoice_draft!.input.safeParse({ kind: "invoice", contactId: customer, items: [{ productId: product, quantity: 1 }], ...extra }).success).toBe(false);
     expect(TOOLS.invoice_draft!.input.safeParse({ kind: "invoice", contactId: customer, items: [{ productId: product, quantity: 1, unitPrice: 1 }] }).success).toBe(false);
@@ -111,7 +111,7 @@ describe("money and customers as agent tools", () => {
     for (let i = 0; i < 3; i++) await receiveInbound(ws, "whatsapp", `+23480111111${i}0`, "How much is the gown?", { simulated: true });
     await q(`UPDATE inbox_threads SET waiting_since = now() - interval '5 hours'`);
     expect(await detect(ws)).toEqual([]);
-    expect((await buildBriefing(ws, "UTC", "daily", day(0))).money).toEqual({ confirmed: [], owed: [], late: [], review: 0, waiting: 0 });
+    expect((await buildBriefing(ws, "UTC", "daily", day(0))).money).toEqual({ confirmed: [], owed: [], late: [], review: 0, waiting: 0, afterFollowUp: [] });
 
     await q(`UPDATE inbox_messages SET simulated=false`);
     await invoice({}, day(-9)); await setDisputed(ws, `user:${owner}`, await invoice({}, day(-2)), true);

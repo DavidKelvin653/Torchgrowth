@@ -5,6 +5,8 @@ import { CURRENCIES, show, toMinor } from "@/lib/minor";
 import { createDoc, getDoc, nextAmount, owed } from "@/payments/invoices";
 import { remind, sendDoc } from "@/payments/reminders";
 import { listDocs, moneySummary, openPromises, toReview, type ListRow } from "@/payments/records";
+import { moneyFinder } from "@/domain/money-finder";
+import { FOLLOW_UP, recovered } from "@/domain/recovery";
 import { costSummary, inboxSettings, openMinutes } from "@/messaging/service";
 import { actor, def, Empty, fail, guarded, ok, uuid } from "./tools-kit";
 
@@ -18,11 +20,12 @@ const row = (i: ListRow) => ({ invoiceId: i.id, number: i.number, kind: i.kind, 
 
 def({
   id: "money_overview", title: "Money overview", permission: "read", input: Empty,
-  description: "Money customers owe by age, money in and out this month, payments a person must review, promises to pay and WhatsApp message costs. Real records only; test invoices and test payments are left out. Amounts in different currencies are never added together.",
+  description: "Money customers owe by age, money in and out this month, payments a person must review, promises to pay, payments that came within 7 days after a follow-up, and WhatsApp message costs. Say 'paid after follow-up', never that the follow-up caused it. Real records only; test invoices and test payments are left out. Amounts in different currencies are never added together.",
   run: (ctx) => guarded(async () => {
-    const [m, review, promises, cost] = await Promise.all([moneySummary(ctx.workspaceId), toReview(ctx.workspaceId), openPromises(ctx.workspaceId), costSummary(ctx.workspaceId, ctx.tz)]);
+    const [m, review, promises, cost, back] = await Promise.all([moneySummary(ctx.workspaceId), toReview(ctx.workspaceId), openPromises(ctx.workspaceId), costSummary(ctx.workspaceId, ctx.tz), recovered(ctx.workspaceId)]);
     return ok({ owed: m.debt.map((d) => ({ invoices: d.n, total: show(d.total, d.currency), notDue: show(d.not_due, d.currency), upTo30DaysLate: show(d.d30, d.currency), days31To60: show(d.d60, d.currency), over60Days: show(d.older, d.currency) })),
       thisMonth: m.moved.map((x) => ({ moneyIn: show(x.money_in, x.currency), moneyOut: show(x.money_out, x.currency) })), needsReview: review.length,
+      paidAfterFollowUp: { totals: back.totals.map((t) => ({ total: show(t.total, t.currency), confirmedByPaystack: show(t.byPaystack, t.currency), recordedByHand: show(t.byHand, t.currency), payments: t.payments })), latest: back.rows.slice(0, 10).map((r) => ({ invoice: r.number, amount: show(r.net, r.currency), after: FOLLOW_UP[r.follow_up] })) },
       promisesToConfirm: promises.map((p) => ({ invoice: p.number, promisedOn: p.promised_on, said: customerText(p.quote) })), whatsapp: { currency: cost.currency, cost: cost.cost, messages: cost.messages, messagesWithoutPrice: cost.unpriced, monthlyLimit: cost.limit }, url: "/money" },
     m.debt.length ? `${m.debt.reduce((n, d) => n + d.n, 0)} unpaid invoice(s): ${m.debt.map((d) => show(d.total, d.currency)).join(" and ")}` : "No unpaid invoices");
   }),
@@ -52,6 +55,11 @@ def({
         LEFT JOIN LATERAL (SELECT simulated, body FROM inbox_messages WHERE thread_id=t.id AND direction='in' ORDER BY at DESC LIMIT 1) m ON true WHERE t.workspace_id=$1 AND t.waiting_since IS NOT NULL AND t.status<>'closed' ORDER BY t.waiting_since LIMIT 30`, [ctx.workspaceId]);
     return ok(t.map((x) => ({ threadId: x.id, contactId: x.contact_id, customer: named(x.name), channel: x.channel, waitedOpenMinutes: openMinutes(x.waiting_since, now, ctx.tz, s), windowHoursLeft: x.channel === "whatsapp" ? Math.max(0, Math.round((24 - (now.getTime() - x.last_inbound_at.getTime()) / 3600_000) * 10) / 10) : null, assignedTo: x.assigned_to, lastMessage: customerText(x.last ?? ""), ...(x.simulated ? { simulated: "SIMULATED, not a real customer" } : {}) })), `${t.length} waiting`);
   }),
+});
+def({
+  id: "money_finder", title: "Money Finder", permission: "read", input: Empty,
+  description: "One list of money within reach, best first: late invoices, unanswered quotes, waiting customers, regulars who are late, unfinished orders and open Radar ideas. The order is a simple rule, not a prediction. Amounts are what is owed or usual, not what will be earned.",
+  run: (ctx) => guarded(async () => { const l = await moneyFinder(ctx.workspaceId, 25); return ok(l.map((x) => ({ kind: x.kind, id: x.key.slice(x.key.indexOf(":") + 1), title: x.title, detail: x.detail, amount: x.amount, amountIs: x.amountLabel })), `${l.length} item(s)`); }),
 });
 def({
   id: "invoice_draft", title: "Draft an invoice or quote", permission: "draft",

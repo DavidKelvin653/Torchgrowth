@@ -91,3 +91,7 @@ Yes tests for stages 1 and 2: **not passed** (need a live WhatsApp number, a Pay
 ### Agents use the money and inbox features (24 Dec 2026)
 Owner's rule: autonomy is preserved and business features are extra tools. Compared with `dream-engine`, no agent, tool, permission, autonomy level or job was removed; `tests/fixtures/autonomy-baseline.json` freezes that (15 agents, 89 tools, 18 jobs) and `autonomy-preserved.test.ts` fails if any goes missing.
 Added: seven tools in `src/agents/tools-money.ts` (Sales owns the three that act; each action tool has one owner), radar signals `late_invoices`, `open_quotes`, `waiting_customers`, and a money section in the briefing. Sending an invoice or a reminder needs a person at every autonomy level.
+
+### Stage 3, proof of value (24 Dec 2026)
+Built before the stage 1 and 2 Yes tests passed, with the owner's explicit approval ("Yes, build stage 3 now"). Migration `032_proof_of_value.sql`; `src/domain/{recovery,money-finder}.ts`; Money tabs "Find money" and "Paid after follow-up"; best next step in the briefing. Tests: `proof-of-value.test.ts`, browser test T37. Rules: `docs/money-and-whatsapp.md`.
+Yes tests for stages 1, 2 and 3: **not passed** (they need live customers and money). Next in the spec: stage 4, the paid pilot, which is the owner's to start.

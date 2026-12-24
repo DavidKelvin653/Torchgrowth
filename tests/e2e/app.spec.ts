@@ -834,6 +834,40 @@ test("T36: an invoice goes from draft to a customer's page, a recorded payment, 
   await ctx.close();
 });
 
+test("T37: a late invoice becomes the best next step, can be put aside, and stays honest when nothing was recovered", async ({ page }) => {
+  await login(page);
+  page.setDefaultTimeout(15000);
+  await page.goto("/money/new");
+  await page.getByRole("combobox", { name: /^Customer/ }).selectOption("new");
+  await page.getByLabel("Name", { exact: true }).fill("Chioma Eze");
+  await page.getByLabel("WhatsApp number").fill("0803 000 0037");
+  await page.getByLabel("Item 1", { exact: true }).fill("Aso ebi");
+  await page.getByLabel("Price each").fill("45000");
+  await page.getByLabel(/^Due/).fill("2026-01-05");
+  await page.getByRole("button", { name: "Save invoice" }).click();
+  await page.getByRole("button", { name: "Get a link to share" }).click();
+  await expect(page.getByRole("link", { name: "See what the customer sees" })).toBeVisible();
+  await page.goto("/briefing");
+  await page.getByRole("button", { name: "Update daily" }).first().click();
+  const best = page.getByRole("region", { name: "Best next step" });
+  await expect(best.getByText("Chioma Eze has not paid")).toBeVisible();
+  await expect(best.getByText("₦45,000")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Customers owe you.*₦45,000/ })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: "docs/screenshots/briefing-best-step.png" });
+  // WhatsApp is not set up here, so Torch says so and offers the person's own WhatsApp instead of claiming it was sent.
+  await best.getByRole("button", { name: "Send a reminder" }).click();
+  await expect(best.getByRole("link", { name: "Write on your WhatsApp" })).toHaveAttribute("href", /wa\.me\/2348030000037/);
+  await page.goto("/money?view=find");
+  await expect(page.getByText(/Torch could not send today's reminder/)).toBeVisible();
+  await page.screenshot({ path: "docs/screenshots/money-finder.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ["/money?view=find", "/money?view=recovered", "/briefing"]) { await page.goto(path); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true); if (path.endsWith("find")) await page.screenshot({ path: "docs/screenshots/money-finder-mobile.png" }); }
+  await page.goto("/money?view=recovered"); await expect(page.getByText("No payments after a follow-up yet")).toBeVisible();
+  await page.goto("/money?view=find"); await page.getByRole("button", { name: "Not now: Chioma Eze has not paid" }).click();
+  await expect(page.getByText("Chioma Eze has not paid")).toHaveCount(0);
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
