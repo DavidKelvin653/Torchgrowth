@@ -7,7 +7,7 @@ import { canMessage, logInteraction, upsertContact } from "./customers";
 import { createTrackedLink, recordConversion } from "./conversions";
 
 /**
- * Torch Commerce and Torch Affiliate (specialists S3). Torch does not run a checkout or move money: orders and carts
+ * Commerce and Affiliate (specialists S3). Torch does not run a checkout or move money: orders and carts
  * arrive from the owner's store (signed webhook) or the owner's own entries; promotions are records of codes the owner
  * runs in their store; affiliate commissions are a ledger the owner settles outside Torch.
  */

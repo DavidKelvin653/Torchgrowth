@@ -5,7 +5,7 @@ import { audit } from "@/lib/audit";
 import { checkEndpoint, safeRequest } from "@/lib/safe-http";
 
 /**
- * Torch SEO (specialists S3). Audits only websites the owner registered and confirmed as theirs, through the
+ * SEO (specialists S3). Audits only websites the owner registered and confirmed as theirs, through the
  * hardened HTTP client (public HTTPS only, size and time limits). Keyword data comes only from the owner's Google
  * Search Console export (CSV) or their own entries: Torch has no search-volume database and never invents one.
  */

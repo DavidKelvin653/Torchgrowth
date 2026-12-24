@@ -14,6 +14,7 @@ import type { ToolEvent } from "./run";
 import { buildAgentContext, maybeQueueCompression } from "./context";
 import { pickTeam } from "./collab";
 import { brandContext } from "@/domain/brands";
+import { dnaContext } from "./dna";
 
 /** Torch Arena conversations: persistent, resumable, workspace-scoped. */
 export const HISTORY_MESSAGES = 12;
@@ -83,6 +84,7 @@ export async function workspaceContext(workspaceId: string) {
     `Connected accounts: ${conns.length ? conns.map((c) => `${c.provider}${c.display_name ? ` (${c.display_name})` : ""}${c.status !== "ACTIVE" ? ` [${c.status}]` : ""}`).join(", ") : "none"}.`,
     `Products: ${products.length ? products.map((p) => `${p.name} (${p.kind})`).join(", ") : "none recorded"}.`,
     await brandContext(workspaceId),
+    await dnaContext(workspaceId),
   ].filter(Boolean).join("\n");
 }
 

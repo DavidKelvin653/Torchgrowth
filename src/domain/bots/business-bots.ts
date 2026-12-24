@@ -99,11 +99,11 @@ export const githubBot: BotDefinition = {
 };
 
 /**
- * Torch Guardian: safety watchdog. Its only automatic action is protective: it pauses a campaign after
+ * Guardian: safety watchdog. Its only automatic action is protective: it pauses a campaign after
  * three consecutive failed posts. It never publishes, resumes or widens anything.
  */
 export const guardianBot: BotDefinition = {
-  key: "guardian", name: "Torch Guardian", purpose: "Watches account health, failures, quotas, policy risks and other bots; pauses a campaign after repeated failures.",
+  key: "guardian", name: "Guardian", purpose: "Watches account health, failures, quotas, policy risks and other bots; pauses a campaign after repeated failures.",
   defaultIntervalMinutes: 30, defaultDailyRunLimit: 60,
   availability: async () => ready(),
   async run(ctx) {

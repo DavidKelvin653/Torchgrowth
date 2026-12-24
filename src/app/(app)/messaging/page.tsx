@@ -23,7 +23,7 @@ export default async function Messaging({ searchParams }: { searchParams: Promis
   const simBanner = <div role="note" className="mb-4 rounded-[14px] border border-info/40 bg-info/10 p-3 text-sm"><b>Simulation mode.</b> Messages are built, consent-checked, scheduled and tracked exactly as for real, but nothing leaves this server. Delivery outcomes come from the simulator (test addresses containing “bounce” or “complaint”, WhatsApp numbers ending 0000 fail); clicks and unsubscribes count only when someone really uses the links in the Simulator tab. Live sending is {live ? "enabled on this server but needs your per-channel authorization" : "disabled on this server"}.</div>;
   return (
     <>
-      <PageHeader title="Mail & WhatsApp" subtitle="Consent-based email and WhatsApp for Torch Mail, Torch WhatsApp and Torch Support: templates, campaigns, sequences, a shared inbox and tickets. Every send needs your approval." />
+      <PageHeader title="Mail & WhatsApp" subtitle="Consent-based email and WhatsApp for Mail, WhatsApp and Support: templates, campaigns, sequences, a shared inbox and tickets. Every send needs your approval." />
       <nav className="mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Messaging sections">{TABS.map(([k, l, I]) => <Link key={k} href={`/messaging?tab=${k}`} aria-current={tab === k ? "page" : undefined} className={`chip shrink-0 !min-h-10 ${tab === k ? "chip-on" : ""}`}><I size={15} aria-hidden />{l}</Link>)}</nav>
       {simBanner}
       {tab === "channels" && <div className="grid gap-4 xl:grid-cols-2">{([["email", email], ["whatsapp", wa]] as const).map(([k, ch]) => (
@@ -41,7 +41,7 @@ export default async function Messaging({ searchParams }: { searchParams: Promis
         <Card>{templates.length ? <ul className="space-y-3">{templates.map((t) => <li key={t.id} className="rounded-[12px] border border-line p-3 text-sm">
           <p className="flex flex-wrap items-center gap-2"><b>{t.name}</b><Badge>{t.channel}</Badge><Badge>{t.category}</Badge><Badge>{t.language}</Badge><Badge tone={ST[t.status]}>{t.status}{t.status === "approved" && t.channel === "whatsapp" && t.review_simulated ? " (simulated review)" : ""}</Badge></p>
           {t.subject && <p className="mt-1"><span className="text-muted">Subject:</span> {t.subject}</p>}<p className="mt-1 whitespace-pre-wrap text-muted">{t.body.slice(0, 400)}</p>{t.review_note && <p className="mt-1 text-xs">{t.review_note}</p>}
-          {t.status === "draft" && <ReviewTemplate id={t.id} channel={t.channel} />}</li>)}</ul> : <Empty title="No templates yet">Create one, or ask Torch Mail or Torch WhatsApp in the Arena to draft it.</Empty>}</Card>
+          {t.status === "draft" && <ReviewTemplate id={t.id} channel={t.channel} />}</li>)}</ul> : <Empty title="No templates yet">Create one, or ask Mail or WhatsApp in the Arena to draft it.</Empty>}</Card>
       </div>}
       {tab === "campaigns" && <CampaignsTab wsId={ws.id} tz={ws.timezone} templates={templates.filter((t) => t.status === "approved").map((t) => ({ id: t.id, channel: t.channel, name: t.name }))} segments={(await listSegments(ws.id)).map((s) => ({ id: s.id, name: s.name }))} />}
       {tab === "sequences" && <SequencesTab wsId={ws.id} templates={templates.map((t) => ({ id: t.id, channel: t.channel, name: `${t.name} (${t.status})` }))} />}
@@ -86,7 +86,7 @@ async function InboxTab({ wsId, tz, selected }: { wsId: string; tz: string; sele
       <span className="flex items-center gap-2"><b className="min-w-0 flex-1 truncate">{t.name ?? t.email ?? t.phone}</b><Badge>{t.channel}</Badge><Badge tone={ST[t.status]}>{t.status}</Badge></span>
       <span className="mt-0.5 block truncate text-xs text-muted">{t.assigned_to === "owner" ? "👤 You · " : ""}{t.last}</span></Link></li>)}</ul> : <Empty title="No conversations yet">Inbound email and WhatsApp messages appear here. In simulation, use the Simulator tab.</Empty>}</Card>
     {sel ? <Card>
-      <CardTitle title={sel.name ?? sel.email ?? sel.phone ?? "Conversation"} subtitle={`${sel.channel} · assigned to ${sel.assigned_to === "owner" ? "you" : "Torch Support"}${sel.handover_reason ? ` · handover: ${sel.handover_reason}` : ""}`} />
+      <CardTitle title={sel.name ?? sel.email ?? sel.phone ?? "Conversation"} subtitle={`${sel.channel} · assigned to ${sel.assigned_to === "owner" ? "you" : "Support"}${sel.handover_reason ? ` · handover: ${sel.handover_reason}` : ""}`} />
       <ul className="space-y-2">{msgs.map((m, k) => <li key={k} className={`max-w-[85%] rounded-[14px] px-3 py-2 text-sm ${m.direction === "in" ? "bg-white/[.05]" : "ml-auto bg-ember/15"}`}><p className="whitespace-pre-wrap break-words">{m.body}</p><p className="mt-1 text-[11px] text-muted">{m.direction === "in" ? "Customer" : m.author} · {fmtDate(m.at, tz)}{m.simulated ? " · SIMULATED" : ""}{m.status ? ` · ${m.status}` : ""}</p></li>)}</ul>
       {sel.channel === "whatsapp" && (!sel.last_inbound_at || Date.now() - sel.last_inbound_at.getTime() > 24 * 3600_000) ? <p className="mt-3 text-sm text-warn">The 24-hour WhatsApp reply window is closed: only an approved template can be sent.</p> : <ReplyBox id={sel.id} />}
       <ThreadActions id={sel.id} contactId={sel.contact_id} />
@@ -97,7 +97,7 @@ async function InboxTab({ wsId, tz, selected }: { wsId: string; tz: string; sele
 async function TicketsTab({ wsId, tz }: { wsId: string; tz: string }) {
   const tickets = await listTickets(wsId);
   return <Card>{tickets.length ? <ul className="divide-y divide-line">{tickets.map((t) => <li key={t.id} className="flex flex-wrap items-center gap-2 py-2 text-sm"><Badge tone={t.priority === "urgent" ? "bad" : t.priority === "high" ? "warn" : "muted"}>{t.priority}</Badge><b className="min-w-0 flex-1 truncate">{t.subject}</b><Badge tone={ST[t.status]}>{t.status}</Badge>
-    <span className="text-xs text-muted">{t.name ?? t.email ?? t.phone} · {t.assignee === "owner" ? "you" : "Torch Support"} · {fmtDate(t.updated_at, tz)}</span><TicketActions id={t.id} status={t.status} /></li>)}</ul> : <Empty title="No tickets">Tickets are opened from a conversation, or by Torch Support.</Empty>}</Card>;
+    <span className="text-xs text-muted">{t.name ?? t.email ?? t.phone} · {t.assignee === "owner" ? "you" : "Support"} · {fmtDate(t.updated_at, tz)}</span><TicketActions id={t.id} status={t.status} /></li>)}</ul> : <Empty title="No tickets">Tickets are opened from a conversation, or by Support.</Empty>}</Card>;
 }
 
 async function SimulatorTab({ wsId, tz }: { wsId: string; tz: string }) {

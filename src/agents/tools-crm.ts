@@ -3,7 +3,7 @@ import { q } from "@/lib/db";
 import { actor, def, Empty, guarded, ok, uuid } from "./tools-kit";
 import { tagsAdded, consentState, createDeal, getContact, LIFECYCLES, logInteraction, masked, moveDeal, pipeline, rescore, saveSegment, searchContacts, SegmentRules, segmentContacts, timeline } from "@/domain/customers";
 
-// ---- Torch CRM: customer records (agents see masked contact details only) ------------------------
+// ---- CRM: customer records (agents see masked contact details only) ------------------------
 def({
   id: "crm_find_contacts", title: "Find contacts", permission: "read",
   input: z.object({ query: z.string().trim().max(80).optional(), lifecycle: z.enum(LIFECYCLES).optional(), tag: z.string().max(30).optional(), minScore: z.number().int().optional(), limit: z.number().int().min(1).max(50).default(20) }).strict(),
@@ -48,7 +48,7 @@ def({
   run: (ctx, i) => guarded(async () => ok(await saveSegment(ctx.workspaceId, actor(ctx), i.name, i.rules), `Segment "${i.name}" saved`)),
 });
 
-// ---- Torch Sales: pipeline and lead priorities ---------------------------------------------------
+// ---- Sales: pipeline and lead priorities ---------------------------------------------------
 def({
   id: "sales_pipeline", title: "Sales pipeline", permission: "read", input: Empty,
   description: "Open and closed deals by stage with counts, values per currency and win rate. Contact details are masked.",

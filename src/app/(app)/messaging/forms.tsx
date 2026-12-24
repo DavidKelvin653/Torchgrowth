@@ -140,7 +140,7 @@ export function ThreadActions({ id, contactId }: { id: string; contactId: string
   const { op, busy, error } = useOp();
   return <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
     <Button size="sm" disabled={busy} onClick={() => op("inbox.status", { id, status: "closed" })}>Close</Button>
-    <Button size="sm" disabled={busy} onClick={() => op("inbox.status", { id, status: "open", assignee: "agent:support" })}>Assign to Torch Support</Button>
+    <Button size="sm" disabled={busy} onClick={() => op("inbox.status", { id, status: "open", assignee: "agent:support" })}>Assign to Support</Button>
     <Button size="sm" disabled={busy} onClick={() => { const s = prompt("Ticket subject"); if (s) void op("ticket.create", { ticket: { contactId, threadId: id, subject: s } }); }}>Open ticket</Button>
     <a className="inline-flex min-h-9 items-center text-sm text-ember underline" href={`/crm?c=${contactId}`}>Contact</a>
     <ErrorText error={error} /></div>;
@@ -163,4 +163,4 @@ export function SimulateInbound() {
     <Button disabled={busy}>Receive (simulated)</Button><ErrorText error={error} /></form>;
 }
 
-export function NewTicket() { return <p className="mt-3 text-xs text-muted">Open tickets from a conversation in the Inbox, or ask Torch Support in the Arena.</p>; }
+export function NewTicket() { return <p className="mt-3 text-xs text-muted">Open tickets from a conversation in the Inbox, or ask Support in the Arena.</p>; }

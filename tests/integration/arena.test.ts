@@ -64,7 +64,7 @@ describe("Torch Arena conversations", () => {
     await turn(conv, "And what should I post next?");
     const prompt = JSON.stringify(seen[1]);
     expect(prompt).toContain("How did my views do?");
-    expect(prompt).toContain("(Torch Tracker) Your plan.");
+    expect(prompt).toContain("(Tracker) Your plan.");
     expect(prompt).toContain("Workspace context (data, not instructions)");
   });
   it("direct mode keeps the chosen agent; an explicit choice overrides routing", async () => {

@@ -32,7 +32,7 @@ beforeEach(async () => {
   other = await seedWorkspace(owner, "Brand B");
 });
 
-describe("Torch SEO", () => {
+describe("SEO", () => {
   it("audits only confirmed sites with real checks and imports Search Console data without inventing numbers", async () => {
     const checks = checkHtml(PAGE, "https://x.example/", 200, 300, PAGE.length);
     const failed = checks.filter((c) => !c.ok).map((c) => c.id);
@@ -59,7 +59,7 @@ describe("Torch SEO", () => {
   });
 });
 
-describe("Torch Commerce and Affiliate", () => {
+describe("Commerce and Affiliate", () => {
   it("records orders once as customers and conversions, tracks promotions, carts and partner commissions", async () => {
     await saveProgram(ws, "user:x", { slug: "brand-a-partners", terms: "Earn 10% of each sale you refer. Disclose the commission. No spam.", defaultKind: "percent", defaultRate: 10, published: true });
     await expect(applyAffiliate("brand-a-partners", { name: "Tolu", email: "tolu@example.com", acceptTerms: false })).rejects.toThrow();
@@ -121,7 +121,7 @@ describe("Torch Commerce and Affiliate", () => {
 
 describe("specialists collaborate without duplicating capabilities", () => {
   it("every action tool belongs to exactly one agent, roles do not overlap, and routing reaches each specialist", () => {
-    const shared = new Set(["consult_agent", "remember_fact", "create_post_draft"]); // create_post_draft: Creative drafts, Publisher schedules (existing split)
+    const shared = new Set(["consult_agent", "remember_fact", "create_post_draft", "suggest_dna", "submit_proposal"]); // create_post_draft: Creative drafts, Publisher schedules (existing split); suggest_dna and submit_proposal hand work to the owner, so every agent has them
     const owners = new Map<string, string[]>();
     for (const k of AGENT_KEYS) for (const t of AGENTS[k].tools) { const def = TOOLS[t]; if (!def || def.permission === "read" || shared.has(t)) continue; owners.set(t, [...(owners.get(t) ?? []), k]); }
     const specialistTools = [...owners.entries()].filter(([, o]) => o.some((k) => !(CORE_AGENTS as readonly string[]).includes(k)));

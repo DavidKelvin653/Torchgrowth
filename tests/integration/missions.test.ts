@@ -41,7 +41,7 @@ beforeEach(async () => {
     active++; maxActive = Math.max(maxActive, active);
     await new Promise((r) => setTimeout(r, 40));
     active--;
-    const who = /You are Torch (\w+)/.exec(all)?.[1]?.toLowerCase();
+    const who = /You are (Commander|Scout|Creative|Boost|Tracker|Publisher|Guardian)/.exec(all)?.[1]?.toLowerCase();
     if (failAgent && who === failAgent) throw new Error("model crashed");
     return reply(`${who} result`);
   } }));
@@ -88,7 +88,7 @@ describe("Mission Mode", () => {
     const d = await getMission(ws, id);
     expect(d.tasks.map((t) => [t.agent, t.status, t.attempts])).toEqual([["scout", "done", 1], ["creative", "failed", 2], ["tracker", "skipped", 0]]);
     expect(d.mission.status).toBe("completed");
-    expect(d.mission.outcome).toMatch(/Draft hooks \(Torch Creative\): failed/);
+    expect(d.mission.outcome).toMatch(/Draft hooks \(Creative\): failed/);
   });
   it("pauses (not fails) when no AI provider is available, and tells the owner", async () => {
     await q(`UPDATE ai_providers SET enabled=false`);
@@ -176,7 +176,7 @@ describe("Team and Debate Arenas", () => {
     const msg = (await q1<{ id: string }>(`INSERT INTO messages(conversation_id, workspace_id, role, agent, status) VALUES ($1,$2,'assistant','commander','streaming') RETURNING id`, [conv, ws]))!.id;
     const out = await runDebate({ workspaceId: ws, tz: "UTC", userId: owner, conversationId: conv }, ["boost", "creative"], [{ role: "user", content: "Paid or organic?" }], "ctx", msg);
     expect(out.map((c) => `${c.agent}:${c.kind}`)).toEqual(["boost:proposal", "creative:proposal", "boost:critique", "creative:critique"]);
-    expect(prompts.filter((p) => p.includes("round 2") && p.includes("You are Torch Boost"))[0]).toContain("creative result");
+    expect(prompts.filter((p) => p.includes("round 2") && p.includes("You are Boost"))[0]).toContain("creative result");
   });
 });
 

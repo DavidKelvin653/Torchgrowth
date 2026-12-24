@@ -49,7 +49,7 @@ for (const [p, channel, label] of [["mail", "email", "email"], ["wa", "whatsapp"
   });
 }
 
-// ---- Torch Support: inbox, tickets, handover ------------------------------------------------------
+// ---- Support: inbox, tickets, handover ------------------------------------------------------
 const maskAddr = (e: string | null, p: string | null) => maskEmail(e) ?? maskPhone(p);
 def({
   id: "support_inbox", title: "Customer inbox", permission: "read", input: z.object({ status: z.enum(["open", "pending", "closed"]).optional() }).strict(),

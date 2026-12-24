@@ -63,7 +63,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Pro
                 <span className="mt-1 block text-xs text-muted">{m.tasks_done}/{m.tasks_total} tasks · {Number(m.tokens).toLocaleString("en-GB")} tokens</span>
                 {m.tasks_total > 0 && <span className="mt-1.5 block h-1.5 rounded-full bg-elevated"><span className="block h-1.5 rounded-full bg-ember" style={{ width: `${Math.round((m.tasks_done / m.tasks_total) * 100)}%` }} /></span>}
               </Link></li>
-            ))}</ul> : <Empty title="No missions yet">Start one here or in Torch Arena's Mission mode.</Empty>}
+            ))}</ul> : <Empty title="No missions yet">Start one here or in the Arena's Mission mode.</Empty>}
           </Card>
         </div>
         {selected ? (
@@ -125,7 +125,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Pro
             {k === "badges" && <Award size={16} className={tab === k ? "" : "text-ember"} aria-hidden />}{l}</Link>
         ))}
       </nav>
-      {selected && aiSection}
+      {(selected || sp.new) && aiSection}
       {tab !== "badges" && <>
         <section className="stat-tile mb-5 p-4 sm:p-5">
           <div className="flex items-center gap-3">
@@ -160,7 +160,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Pro
             {b.earned ? <Award size={34} aria-hidden /> : <Lock size={28} aria-hidden />}</span>
           <b className={`text-sm ${b.earned ? "" : "text-muted"}`}>{b.name}</b><span className="text-[11px] text-muted">{b.earned ? "Earned" : b.detail}</span>
         </li>))}</ul>
-      {!selected && tab !== "badges" && aiSection}
+      {!selected && !sp.new && tab !== "badges" && aiSection}
     </>
   );
 }

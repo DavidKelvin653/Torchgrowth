@@ -1,0 +1,156 @@
+import { z } from "zod";
+import { q, q1, tx } from "@/lib/db";
+import { audit } from "@/lib/audit";
+import { env } from "@/lib/env";
+import { AppError, notFound } from "@/lib/errors";
+import { logInteraction, recordConsent, upsertContact } from "./customers";
+
+/**
+ * Page builder. A page is structured blocks (never HTML or scripts), so generated content cannot inject code. Every save
+ * is an immutable version; only a version the owner publishes is public. Agents can create and edit drafts only.
+ */
+const s = (max: number, min = 1) => z.string().trim().min(min).max(max);
+const Field = z.object({ key: z.string().regex(/^[a-z][a-z0-9_]{0,29}$/), label: s(120), type: z.enum(["text", "email", "phone", "long", "choice", "rating"]), required: z.boolean().default(false), options: z.array(s(80)).max(10).default([]) }).strict()
+  .refine((x) => x.type !== "choice" || x.options.length >= 2, "Choice questions need at least two options");
+export const Block = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("hero"), headline: s(120), text: s(400).nullable().default(null), button: z.object({ label: s(40), href: z.union([z.literal("#form"), z.string().url().max(500).refine((u) => u.startsWith("https://"), "Links must start with https://")]) }).strict().nullable().default(null) }).strict(),
+  z.object({ type: z.literal("points"), heading: s(120).nullable().default(null), items: z.array(z.object({ title: s(80), text: s(240).nullable().default(null) }).strict()).min(1).max(8) }).strict(),
+  z.object({ type: z.literal("text"), heading: s(120).nullable().default(null), body: s(3000) }).strict(),
+  z.object({ type: z.literal("event"), when: s(120), where: s(200), host: s(120).nullable().default(null) }).strict(),
+  z.object({ type: z.literal("price"), label: s(80), price: s(40), note: s(200).nullable().default(null) }).strict(),
+  z.object({ type: z.literal("faq"), items: z.array(z.object({ q: s(200), a: s(800) }).strict()).min(1).max(12) }).strict(),
+  z.object({ type: z.literal("form"), heading: s(120), fields: z.array(Field).min(1).max(12), button: s(40), thanks: s(300), marketing: z.boolean().default(false) }).strict(),
+]);
+export const PageContent = z.object({ description: s(200).nullable().default(null), privacyUrl: z.string().url().max(300).refine((u) => u.startsWith("https://"), "Use an https:// address").nullable().default(null), blocks: z.array(Block).min(1).max(15) }).strict()
+  .refine((c) => c.blocks.filter((b) => b.type === "form").length <= 1, "Use one form per page")
+  .refine((c) => c.blocks.every((b) => b.type !== "form" || new Set(b.fields.map((f) => f.key)).size === b.fields.length), "Form field keys must be different");
+export type PageContentT = z.infer<typeof PageContent>;
+export type FormBlock = Extract<z.infer<typeof Block>, { type: "form" }>;
+
+const email = { key: "email", label: "Email", type: "email" as const, required: true, options: [] }, name = { key: "name", label: "Name", type: "text" as const, required: false, options: [] };
+/** Starters use bracketed placeholders, and a page containing one cannot be published. */
+export const PAGE_TEMPLATES: Record<string, { label: string; content: PageContentT }> = {
+  landing: { label: "Landing page", content: { description: null, privacyUrl: null, blocks: [{ type: "hero", headline: "[The result your customer wants]", text: "[Who it is for and how it helps]", button: { label: "Get started", href: "#form" } }, { type: "points", heading: null, items: [{ title: "[Benefit one]", text: null }, { title: "[Benefit two]", text: null }, { title: "[Benefit three]", text: null }] }, { type: "form", heading: "Get in touch", fields: [name, email], button: "Send", thanks: "Thank you. We will reply by email.", marketing: true }] } },
+  product: { label: "Product page", content: { description: null, privacyUrl: null, blocks: [{ type: "hero", headline: "[Product name]", text: "[What it does]", button: null }, { type: "price", label: "[Product name]", price: "[Price]", note: null }, { type: "faq", items: [{ q: "[Common question]", a: "[Clear answer]" }] }] } },
+  event: { label: "Event registration", content: { description: null, privacyUrl: null, blocks: [{ type: "hero", headline: "[Event name]", text: "[What people will learn]", button: { label: "Register", href: "#form" } }, { type: "event", when: "[Date, time and time zone]", where: "[Place or online]", host: null }, { type: "form", heading: "Register", fields: [{ ...name, required: true }, email], button: "Register", thanks: "You are registered.", marketing: true }] } },
+  survey: { label: "Survey", content: { description: null, privacyUrl: null, blocks: [{ type: "hero", headline: "[Survey title]", text: "[Why you are asking and how long it takes]", button: null }, { type: "form", heading: "Your answers", fields: [{ key: "rating", label: "How satisfied are you?", type: "rating", required: true, options: [] }, { key: "improve", label: "What should we improve?", type: "long", required: false, options: [] }], button: "Send answers", thanks: "Thank you for your answers.", marketing: false }] } },
+  leads: { label: "Lead capture", content: { description: null, privacyUrl: null, blocks: [{ type: "hero", headline: "[What people get]", text: null, button: null }, { type: "form", heading: "Send it to me", fields: [email], button: "Send it", thanks: "Thank you. We have your request.", marketing: true }] } },
+};
+
+const Slug = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{2,60}$/, "Address: 3–61 letters, numbers or dashes");
+export type PageRow = { id: string; workspace_id: string; slug: string; title: string; template: string; current_version: number; live_version: number | null; published_at: Date | null; views: number; created_by: string; updated_at: Date };
+
+export async function createPage(workspaceId: string, actor: string, raw: unknown) {
+  const b = z.object({ title: s(120, 2), slug: Slug, template: z.enum(Object.keys(PAGE_TEMPLATES) as [string, ...string[]]), content: PageContent.optional() }).strict().parse(raw);
+  const content = b.content ?? PAGE_TEMPLATES[b.template]!.content;
+  return tx(async (c) => {
+    const r = await q1<{ id: string }>(`INSERT INTO site_pages(workspace_id, slug, title, template, created_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (slug) DO NOTHING RETURNING id`, [workspaceId, b.slug, b.title, b.template, actor], c);
+    if (!r) throw new AppError("SLUG_TAKEN", "That address is taken. Choose another.", 409);
+    await q(`INSERT INTO site_page_versions(page_id, version, content, note, created_by) VALUES ($1,1,$2,'Created',$3)`, [r.id, JSON.stringify(content), actor], c);
+    await audit({ workspaceId, actor, action: "page.create", entityType: "page", entityId: r.id, metadata: { slug: b.slug } }, c);
+    return { id: r.id, version: 1 };
+  });
+}
+
+export const listPages = (workspaceId: string) => q<PageRow & { submissions: number }>(`SELECT p.*, (SELECT count(*)::int FROM site_submissions x WHERE x.page_id=p.id) submissions FROM site_pages p WHERE workspace_id=$1 ORDER BY updated_at DESC LIMIT 200`, [workspaceId]);
+export async function getPage(workspaceId: string, id: string) {
+  const p = await q1<PageRow>(`SELECT * FROM site_pages WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
+  if (!p) throw notFound("Page");
+  const versions = await q<{ version: number; content: PageContentT; note: string | null; created_by: string; created_at: Date }>(`SELECT version, content, note, created_by, created_at FROM site_page_versions WHERE page_id=$1 ORDER BY version DESC LIMIT 50`, [id]);
+  return { page: p, versions, content: PageContent.parse(versions.find((v) => v.version === p.current_version)!.content) };
+}
+
+/** Saves a new version. `base` is the version being edited, so two editors never overwrite each other silently. */
+export async function savePage(workspaceId: string, actor: string, id: string, raw: unknown) {
+  const b = z.object({ base: z.number().int().min(1), title: s(120, 2).optional(), content: PageContent, note: z.string().trim().max(200).optional() }).strict().parse(raw);
+  return tx(async (c) => {
+    const p = await q1<{ current_version: number }>(`SELECT current_version FROM site_pages WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, [workspaceId, id], c);
+    if (!p) throw notFound("Page");
+    if (p.current_version !== b.base) throw new AppError("VERSION_CONFLICT", "This page changed since you opened it. Reload to see the latest version.", 409);
+    const v = p.current_version + 1;
+    await q(`INSERT INTO site_page_versions(page_id, version, content, note, created_by) VALUES ($1,$2,$3,$4,$5)`, [id, v, JSON.stringify(b.content), b.note ?? null, actor], c);
+    await q(`UPDATE site_pages SET current_version=$2, title=COALESCE($3,title), updated_at=now() WHERE id=$1`, [id, v, b.title ?? null], c);
+    await audit({ workspaceId, actor, action: "page.save", entityType: "page", entityId: id, metadata: { version: v } }, c);
+    return { version: v };
+  });
+}
+export async function restoreVersion(workspaceId: string, actor: string, id: string, version: number) {
+  const { page, versions } = await getPage(workspaceId, id);
+  const v = versions.find((x) => x.version === version);
+  if (!v) throw notFound("Version");
+  return savePage(workspaceId, actor, id, { base: page.current_version, content: v.content, note: `Restored version ${version}` });
+}
+
+export function publishProblems(c: PageContentT): string[] {
+  const out: string[] = [];
+  const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
+  if (strings(c).some((t) => /\[[^\]]{2,}\]/.test(t))) out.push("Replace the text in [brackets]");
+  const form = c.blocks.find((b): b is FormBlock => b.type === "form");
+  if (form && !c.privacyUrl) out.push("Add your privacy policy link: this page collects personal data");
+  if (form?.marketing && !form.fields.some((f) => f.type === "email")) out.push("Marketing consent needs an email field");
+  if (c.blocks.some((b) => b.type === "hero" && b.button?.href === "#form") && !form) out.push("The button points to a form, but there is none");
+  return out;
+}
+
+export async function publishPage(workspaceId: string, userId: string, id: string, version: number) {
+  const { versions } = await getPage(workspaceId, id);
+  const v = versions.find((x) => x.version === version);
+  if (!v) throw notFound("Version");
+  const bad = publishProblems(PageContent.parse(v.content));
+  if (bad.length) throw new AppError("NOT_READY", bad.join(". "), 422);
+  const r = await q1<{ slug: string }>(`UPDATE site_pages SET live_version=$3, published_by=$4, published_at=now(), updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING slug`, [workspaceId, id, version, userId]);
+  await audit({ workspaceId, actor: `user:${userId}`, action: "page.publish", entityType: "page", entityId: id, metadata: { version } });
+  return { slug: r!.slug, version };
+}
+export async function unpublishPage(workspaceId: string, userId: string, id: string) {
+  const r = await q1(`UPDATE site_pages SET live_version=NULL, updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id`, [workspaceId, id]);
+  if (!r) throw notFound("Page");
+  await audit({ workspaceId, actor: `user:${userId}`, action: "page.unpublish", entityType: "page", entityId: id });
+}
+
+export async function publicPage(slug: string) {
+  const r = await q1<{ id: string; workspace_id: string; title: string; version: number; brand: string; content: unknown }>(
+    `SELECT p.id, p.workspace_id, p.title, v.version, w.name brand, v.content FROM site_pages p JOIN site_page_versions v ON v.page_id=p.id AND v.version=p.live_version JOIN workspaces w ON w.id=p.workspace_id WHERE p.slug=$1 AND w.status='ACTIVE'`, [slug]);
+  return r ? { ...r, content: PageContent.parse(r.content) } : null;
+}
+export const countView = (id: string) => q(`UPDATE site_pages SET views=views+1 WHERE id=$1`, [id]);
+
+/**
+ * A public form submission. The sender is anonymous, so it never changes an existing customer's details and never
+ * lifts an earlier unsubscribe. Marketing consent is a separate, unticked box with its wording stored as evidence.
+ */
+export async function submitForm(slug: string, raw: unknown) {
+  const b = z.object({ answers: z.record(z.string().max(30), z.union([z.string().max(3000), z.number()])), marketing: z.boolean().default(false), website: z.string().max(0).default("") }).strict().parse(raw);
+  const p = await publicPage(slug);
+  const form = p?.content.blocks.find((x): x is FormBlock => x.type === "form");
+  if (!p || !form) throw notFound("Form");
+  const clean: Record<string, string | number> = {};
+  for (const f of form.fields) {
+    const v = b.answers[f.key];
+    const text = typeof v === "string" ? v.trim() : v;
+    if (text === undefined || text === "") { if (f.required) throw new AppError("REQUIRED", `${f.label} is required`, 422); continue; }
+    if (f.type === "email" && !z.string().email().max(254).safeParse(text).success) throw new AppError("BAD_EMAIL", "Enter a valid email address", 422);
+    if (f.type === "phone" && !/^\+[1-9][0-9]{6,14}$/.test(String(text).replace(/[\s()-]/g, ""))) throw new AppError("BAD_PHONE", "Enter the phone number with its country code, e.g. +2348012345678", 422);
+    if (f.type === "choice" && !f.options.includes(String(text))) throw new AppError("BAD_CHOICE", `Choose an option for ${f.label}`, 422);
+    if (f.type === "rating" && !(Number.isInteger(Number(text)) && Number(text) >= 1 && Number(text) <= 5)) throw new AppError("BAD_RATING", `Rate ${f.label} from 1 to 5`, 422);
+    clean[f.key] = f.type === "rating" ? Number(text) : String(text).slice(0, f.type === "long" ? 3000 : 300);
+  }
+  const by = (t: string) => { const f = form.fields.find((x) => x.type === t); return f && clean[f.key] !== undefined ? String(clean[f.key]) : null; };
+  const mail = by("email")?.toLowerCase() ?? null, phone = by("phone")?.replace(/[\s()-]/g, "") ?? null;
+  const consent = form.marketing && b.marketing && Boolean(mail);
+  await tx(async (c) => {
+    let contactId: string | null = null;
+    if (mail || phone) {
+      const known = await q1<{ id: string }>(`SELECT id FROM contacts WHERE workspace_id=$1 AND ((email IS NOT NULL AND email=$2) OR (phone IS NOT NULL AND phone=$3)) ORDER BY created_at LIMIT 1`, [p.workspace_id, mail, phone], c);
+      contactId = known?.id ?? (await upsertContact(p.workspace_id, "public:page", { email: mail, phone, name: typeof clean.name === "string" ? clean.name.slice(0, 120) : null }, "signup", c)).contact.id;
+      const optedOut = consent && ((await q1(`SELECT 1 FROM suppressions WHERE workspace_id=$1 AND channel='email' AND address=$2`, [p.workspace_id, mail], c)) || (await q1<{ status: string }>(`SELECT status FROM consents WHERE contact_id=$1 AND channel='email' AND purpose='marketing' ORDER BY recorded_at DESC LIMIT 1`, [contactId], c))?.status === "withdrawn");
+      const own = consent && !optedOut && (await q1<{ email: string | null }>(`SELECT email FROM contacts WHERE id=$1`, [contactId], c))?.email === mail;
+      if (own) await recordConsent(p.workspace_id, "public:page", contactId, { channel: "email", purpose: "marketing", status: "granted", source: "page form", evidence: `Ticked "${consentText(p.brand)}" on ${new URL(env().APP_BASE_URL).origin}/p/${slug} (version ${p.version}). Address not verified by email.` }, c);
+      await logInteraction(p.workspace_id, contactId, "signup", `Sent the form on "${p.title}"`, { refType: "page", refId: p.id }, c);
+    }
+    await q(`INSERT INTO site_submissions(workspace_id, page_id, contact_id, answers, marketing_consent) VALUES ($1,$2,$3,$4,$5)`, [p.workspace_id, p.id, contactId, JSON.stringify(clean), consent], c);
+  });
+  return { ok: true as const, thanks: form.thanks };
+}
+export const consentText = (brand: string) => `${brand} may email me news and offers. I can unsubscribe at any time.`;
+export const submissions = (workspaceId: string, pageId: string) => q<{ id: string; answers: Record<string, string | number>; marketing_consent: boolean; created_at: Date }>(`SELECT id, answers, marketing_consent, created_at FROM site_submissions WHERE workspace_id=$1 AND page_id=$2 ORDER BY created_at DESC LIMIT 200`, [workspaceId, pageId]);

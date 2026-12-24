@@ -4,17 +4,19 @@ import { audit } from "@/lib/audit";
 import { AppError } from "@/lib/errors";
 import { AGENTS, type AgentKey } from "./registry";
 import { TOOLS, type ToolCtx, type ToolResult } from "./tools";
+import { gate } from "./autonomy";
 import "./tools-ops"; // registers the Phase C operational tools
 
 /**
- * Torch Guardian: deterministic authorization for every agent tool call. AI instructions are never the
+ * Guardian: deterministic authorization for every agent tool call. AI instructions are never the
  * enforcement mechanism; this module is. Order of checks:
  *  1. known agent, enabled for the workspace; known tool in that agent's allow-list
  *  2. input validated against the tool's schema
  *  3. "spend" is always refused (owners create and fund ads themselves)
  *  4. emergency stop / inactive workspace block control and publish actions
  *  5. rate limits (per workspace and per run)
- *  6. sensitive tools → approval request (one open request per identical action)
+ *  6. autonomy level (Advisor … Executive) decides: allow, ask the owner, run under a pre-authorisation, or refuse
+ *  7. sensitive tools → approval request (one open request per identical action)
  * Every call, allowed or not, is logged in agent_tool_calls.
  */
 export const LIMITS = { perWorkspacePer10Min: 60, perRun: 8 } as const;
@@ -97,7 +99,16 @@ export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknow
     await log(ctx, toolId, rawInput, "invalid", undefined, msg, Date.now() - started);
     return { status: "invalid", error: msg };
   }
-  if (tool.sensitive) {
+  const g = await gate(ctx.workspaceId, ctx.tz, tool);
+  if (g.decision === "deny") {
+    await log(ctx, toolId, parsed.data, "denied", undefined, g.reason, Date.now() - started);
+    return { status: "denied", error: g.reason };
+  }
+  if (g.decision === "auto") {
+    await audit({ workspaceId: ctx.workspaceId, actor: `agent:${ctx.agent}`, action: "autonomy.auto_executed", entityType: "tool", entityId: toolId });
+    return runChecked(ctx, toolId, parsed.data, started);
+  }
+  if (g.decision === "approve") {
     const hash = actionHash(ctx.workspaceId, ctx.agent, toolId, parsed.data);
     const existing = await q1<{ id: string }>(`SELECT id FROM agent_approvals WHERE workspace_id=$1 AND input_hash=$2 AND status IN ('pending','approved')`, [ctx.workspaceId, hash]);
     const id = existing?.id ?? (await q1<{ id: string }>(

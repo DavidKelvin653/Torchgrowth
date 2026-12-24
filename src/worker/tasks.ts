@@ -110,6 +110,16 @@ export const taskList: TaskList = {
     const n = await enrollInactive();
     if (n) log("info", "inactive contacts enrolled", { n });
   },
+  opportunity_radar: async () => {
+    const { scanAll } = await import("@/domain/radar");
+    log("info", "opportunity radar", await scanAll());
+  },
+  briefings: async () => {
+    const { briefingTick } = await import("@/domain/briefing");
+    const { measureImpact } = await import("@/domain/proposals");
+    const n = await briefingTick(), measured = await measureImpact();
+    if (n || measured) log("info", "executive briefings", { created: n, measured });
+  },
   memory_maintenance: async () => {
     log("info", "memory maintenance", { learned: await learnForAllWorkspaces(), compressed: await compressConversations() });
   },
@@ -139,5 +149,7 @@ export const crontab = [
   "* * * * * messaging_dispatch ?max=1&jobKey=messaging_dispatch&jobKeyMode=replace",
   "13 * * * * affiliate_accrual ?max=1&jobKey=affiliate_accrual&jobKeyMode=replace",
   "43 6 * * * messaging_daily ?max=1&jobKey=messaging_daily&jobKeyMode=replace",
+  "11 */6 * * * opportunity_radar ?max=1&jobKey=opportunity_radar&jobKeyMode=replace",
+  "3 * * * * briefings ?max=1&jobKey=briefings&jobKeyMode=replace",
   "17 3 * * * memory_maintenance ?max=1&jobKey=memory_maintenance&jobKeyMode=replace",
 ].join("\n");

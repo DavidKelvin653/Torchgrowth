@@ -20,10 +20,10 @@ export type MentionItem = MentionRef & { label: string; sub: string; available: 
 export const MENTION_LIMIT = 12;
 
 const STUDIO_TOOLS: { id: string; label: string; sub: string; agent: AgentKey }[] = [
-  ...Object.entries(COMMERCIAL_TEMPLATES).map(([id, label]) => ({ id: `commercial:${id}`, label: `Commercial: ${label}`, sub: "Commercial Studio template (Torch Creative)", agent: "creative" as AgentKey })),
-  { id: "commercial:render", label: "Commercial: render a video", sub: "Commercial Studio renderer (Torch Creative)", agent: "creative" },
-  { id: "graphic:render", label: "Branded graphic", sub: "Graphic renderer (Torch Creative)", agent: "creative" },
-  { id: "video:template", label: "Template video", sub: "15-second branded video (Torch Creative)", agent: "creative" },
+  ...Object.entries(COMMERCIAL_TEMPLATES).map(([id, label]) => ({ id: `commercial:${id}`, label: `Commercial: ${label}`, sub: "Commercial Studio template (Creative)", agent: "creative" as AgentKey })),
+  { id: "commercial:render", label: "Commercial: render a video", sub: "Commercial Studio renderer (Creative)", agent: "creative" },
+  { id: "graphic:render", label: "Branded graphic", sub: "Graphic renderer (Creative)", agent: "creative" },
+  { id: "video:template", label: "Template video", sub: "15-second branded video (Creative)", agent: "creative" },
 ];
 
 type Ctx = { workspaceId: string; userId: string };
@@ -58,7 +58,7 @@ async function candidates(ctx: Ctx, query: string): Promise<MentionItem[]> {
   out.push(...missions.map((x) => ({ type: "mission" as const, id: x.id, label: x.title, sub: `Mission · ${x.status}`, available: true, reason: null })));
   const launches = await q<{ id: string; name: string; status: string }>(`SELECT id, name, status FROM launches WHERE workspace_id=$1 AND name ILIKE $2 ORDER BY launch_at DESC LIMIT 6`, [ctx.workspaceId, L]);
   out.push(...launches.map((x) => ({ type: "launch" as const, id: x.id, label: x.name, sub: `Launch · ${x.status}`, available: x.status !== "archived", reason: x.status === "archived" ? "Launch archived" : null })));
-  out.push(...STUDIO_TOOLS.filter((x) => m(x.label)).map((x) => ({ type: "tool" as const, id: x.id, label: x.label, sub: x.sub, available: !disabled.has(x.agent), reason: disabled.has(x.agent) ? "Torch Creative is switched off" : null })));
+  out.push(...STUDIO_TOOLS.filter((x) => m(x.label)).map((x) => ({ type: "tool" as const, id: x.id, label: x.label, sub: x.sub, available: !disabled.has(x.agent), reason: disabled.has(x.agent) ? "Creative is switched off" : null })));
   const projects = await q<{ id: string; name: string }>(`SELECT id, name FROM commercial_projects WHERE workspace_id=$1 AND name ILIKE $2 ORDER BY updated_at DESC LIMIT 6`, [ctx.workspaceId, L]);
   out.push(...projects.map((x) => ({ type: "commercial" as const, id: x.id, label: x.name, sub: "Commercial Studio project", available: true, reason: null })));
   const products = await q<{ id: string; name: string; status: string }>(`SELECT id, name, status FROM products WHERE workspace_id=$1 AND name ILIKE $2 ORDER BY name LIMIT 6`, [ctx.workspaceId, L]);

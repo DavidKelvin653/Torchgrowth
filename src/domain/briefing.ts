@@ -1,0 +1,52 @@
+import { DateTime } from "luxon";
+import { q, q1 } from "@/lib/db";
+import { notify } from "@/lib/audit";
+import { log } from "@/lib/log";
+import { diagnose } from "./doctor";
+import { periodStats, primaryCurrency } from "./metrics";
+
+export type Briefing = { period: "daily" | "weekly"; from: string; to: string; currency: string | null; revenue: { now: number; before: number }; sales: { now: number; before: number }; leads: { now: number; before: number }; attributed: number; headline: string;
+  risks: { title: string; detail: string; href: string }[]; finished: { title: string; outcome: string | null; id: string }[]; active: { id: string; title: string; done: number; total: number; blocked: string | null }[]; upcoming: { at: string; what: string; href: string }[]; agentCostUsd: number; agentTokens: number };
+
+/** Built only from recorded data, with no model call, so it costs nothing and cannot invent anything. */
+export async function buildBriefing(workspaceId: string, tz: string, period: "daily" | "weekly", localDate: string): Promise<Briefing> {
+  const end = DateTime.fromISO(localDate, { zone: tz }).startOf("day"), days = period === "daily" ? 1 : 7, start = end.minus({ days });
+  const [from, to, prev] = [start.toJSDate(), end.toJSDate(), start.minus({ days }).toJSDate()];
+  const currency = await primaryCurrency(workspaceId);
+  const [a, b, dx, finished, active, posts, launches, findings, usage] = await Promise.all([
+    periodStats(workspaceId, from, to, currency), periodStats(workspaceId, prev, from, currency), diagnose(workspaceId, to),
+    q<{ id: string; title: string; outcome: string | null }>(`SELECT id, title, left(outcome, 220) outcome FROM missions WHERE workspace_id=$1 AND status='completed' AND updated_at >= $2 AND updated_at < $3 ORDER BY updated_at DESC LIMIT 5`, [workspaceId, from, to]),
+    q<{ id: string; title: string; done: number; total: number; blocked: string | null }>(`SELECT m.id, m.title, count(t.id) FILTER (WHERE t.status='done')::int done, count(t.id)::int total, m.last_error blocked FROM missions m LEFT JOIN mission_tasks t ON t.mission_id=m.id AND t.run_no=m.run_no WHERE m.workspace_id=$1 AND m.status IN ('planning','active','paused') GROUP BY m.id ORDER BY m.updated_at DESC LIMIT 6`, [workspaceId]),
+    q<{ id: string; at: Date; caption: string }>(`SELECT p.id, p.scheduled_at at, left(r.caption, 80) caption FROM posts p JOIN post_revisions r ON r.id=p.latest_revision_id WHERE p.workspace_id=$1 AND p.status='SCHEDULED' AND p.scheduled_at >= $2 AND p.scheduled_at < $2::timestamptz + make_interval(days => $3) ORDER BY p.scheduled_at LIMIT 5`, [workspaceId, to, days]),
+    q<{ id: string; at: Date; name: string }>(`SELECT id, launch_at at, name FROM launches WHERE workspace_id=$1 AND status='planning' AND launch_at >= $2 AND launch_at < $2::timestamptz + interval '14 days' ORDER BY launch_at LIMIT 3`, [workspaceId, to]),
+    q<{ title: string; detail: string }>(`SELECT title, left(COALESCE(detail,''),160) detail FROM bot_findings WHERE workspace_id=$1 AND status='open' AND severity='danger' ORDER BY updated_at DESC LIMIT 3`, [workspaceId]),
+    q1<{ cost: string; tokens: string }>(`SELECT COALESCE(sum(cost_usd),0)::text AS cost, COALESCE(sum(input_tokens+output_tokens),0)::text tokens FROM ai_usage WHERE workspace_id=$1 AND created_at >= $2 AND created_at < $3`, [workspaceId, from, to]),
+  ]);
+  const word = period === "daily" ? "Yesterday" : "Last week", than = period === "daily" ? "the day before" : "the week before";
+  const headline = a.sales === 0 && b.sales === 0 ? `${word}: no sales recorded${a.leads ? `, ${a.leads} new lead${a.leads === 1 ? "" : "s"}` : ""}.` : b.revenue === 0 ? `${word}: ${a.sales} sale${a.sales === 1 ? "" : "s"}.` : a.revenue === b.revenue ? `${word}: revenue matched ${than}.` : `${word}: revenue ${a.revenue > b.revenue ? "rose" : "fell"} ${Math.round(Math.abs((a.revenue - b.revenue) / b.revenue) * 100)}% on ${than}.`;
+  return { period, from: start.toISODate()!, to: end.minus({ days: 1 }).toISODate()!, currency, revenue: { now: a.revenue, before: b.revenue }, sales: { now: a.sales, before: b.sales }, leads: { now: a.leads, before: b.leads }, attributed: a.attributedRevenue, headline,
+    risks: [...dx.checks.filter((c) => c.status === "problem").slice(0, 3).map((c) => ({ title: c.title, detail: c.finding, href: "/doctor" })), ...findings.map((f) => ({ title: f.title, detail: f.detail, href: "/bots" }))].slice(0, 4),
+    finished, active, upcoming: [...posts.map((p) => ({ at: p.at.toISOString(), what: p.caption, href: `/posts/${p.id}` })), ...launches.map((l) => ({ at: l.at.toISOString(), what: `Launch: ${l.name}`, href: `/launches?l=${l.id}` }))].sort((x, y) => x.at.localeCompare(y.at)).slice(0, 6),
+    agentCostUsd: Number(usage?.cost ?? 0), agentTokens: Number(usage?.tokens ?? 0) };
+}
+
+export async function saveBriefing(workspaceId: string, tz: string, period: "daily" | "weekly", localDate: string) {
+  const data = await buildBriefing(workspaceId, tz, period, localDate);
+  const r = await q1<{ created: boolean }>(`INSERT INTO briefings(workspace_id, period, local_date, data) VALUES ($1,$2,$3,$4) ON CONFLICT (workspace_id, period, local_date) DO UPDATE SET data=EXCLUDED.data RETURNING (xmax = 0) created`, [workspaceId, period, localDate, JSON.stringify(data)]);
+  return { data, created: r!.created };
+}
+
+/** Hourly: at each brand's chosen local hour, daily briefings and (on Mondays) weekly ones. Later hours catch up after downtime. */
+export async function briefingTick(now = new Date()) {
+  let n = 0;
+  for (const w of await q<{ id: string; timezone: string; daily: boolean; weekly: boolean; hour: number }>(`SELECT w.id, w.timezone, COALESCE(s.daily,true) daily, COALESCE(s.weekly,true) weekly, COALESCE(s.hour,7) AS hour FROM workspaces w LEFT JOIN briefing_settings s ON s.workspace_id=w.id WHERE w.status='ACTIVE'`)) {
+    const local = DateTime.fromJSDate(now, { zone: w.timezone });
+    if (local.hour < w.hour) continue;
+    for (const period of [...(w.daily ? ["daily" as const] : []), ...(w.weekly && local.weekday === 1 ? ["weekly" as const] : [])]) {
+      if (await q1(`SELECT 1 FROM briefings WHERE workspace_id=$1 AND period=$2 AND local_date=$3`, [w.id, period, local.toISODate()])) continue;
+      try { const b = await saveBriefing(w.id, w.timezone, period, local.toISODate()!); n++; await notify({ workspaceId: w.id, severity: "info", kind: "briefing", message: `${period === "daily" ? "Morning" : "Weekly"} briefing: ${b.data.headline}` }); }
+      catch (e) { log("warn", "briefing failed", { workspaceId: w.id, err: (e as Error).message }); }
+    }
+  }
+  return n;
+}

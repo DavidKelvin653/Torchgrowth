@@ -59,7 +59,7 @@ export default async function GrowthLab() {
           <Card>
             <CardTitle title="New experiment" subtitle="Pick posts from one platform and assign each to an arm. Variants must be genuinely different content; posting duplicates can break platform rules." />
             {posts.length >= 2 ? <NewExperiment posts={posts.map((p) => ({ id: p.id, status: p.status, provider: p.provider, caption: p.caption.slice(0, 90), created: fmtDate(p.created_at, ws.timezone, false) }))} />
-              : <Empty title="Not enough posts">Create post drafts in the Content Studio, or ask Torch Creative for variations, then come back.</Empty>}
+              : <Empty title="Not enough posts">Create post drafts in the Content Studio, or ask Creative for variations, then come back.</Empty>}
           </Card>
         </div>
         <div className="min-w-0 space-y-4">

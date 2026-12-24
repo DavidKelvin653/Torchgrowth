@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Activity, Archive, Bot, Contact, Handshake, Mail, LifeBuoy, Search, ShoppingBag, Share2, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, Infinity as InfinityIcon, Clapperboard, Globe, Rocket, FlaskConical, GitBranch, Music2, ChevronRight, Coins, MousePointerClick } from "lucide-react";
+import { Activity, Archive, Bot, Contact, Handshake, Mail, LifeBuoy, Search, ShoppingBag, Share2, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, GitBranch, Coins, MousePointerClick } from "lucide-react";
 import { ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
 import { Badge, Button, cn } from "@/components/ui";
 import { Markdown } from "./markdown";
@@ -111,7 +111,7 @@ export function Arena({ data }: { data: ArenaData }) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const messages = data.current?.messages ?? [];
 
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages.length, pending?.text]);
+  useEffect(() => { if (messages.length || pending) endRef.current?.scrollIntoView({ block: "end" }); }, [messages.length, pending?.text]);
   // Replace the streamed bubble with the saved messages as soon as the refreshed conversation arrives.
   useEffect(() => {
     if (pending?.done && messages.length >= pending.baseCount + 2) setPending(null);
@@ -188,12 +188,11 @@ export function Arena({ data }: { data: ArenaData }) {
       </aside>
 
       {/* Conversation */}
-      <section className="flex min-h-[calc(100dvh-170px)] min-w-0 flex-col" aria-label="Torch Arena conversation">
+      <section className="flex min-h-[calc(100dvh-170px)] min-w-0 flex-col" aria-label="Arena conversation">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Button size="sm" className="lg:hidden" onClick={() => setHistoryOpen((v) => !v)} aria-expanded={historyOpen}><PanelLeft size={16} /> History</Button>
           <div className="order-first min-w-0 basis-full sm:order-none sm:basis-0 sm:flex-1">
-            <h1 className="truncate text-2xl font-extrabold tracking-tight sm:text-[34px]">{data.current?.title ?? <>Torch <span className="bg-gradient-to-r from-ember to-[#ffb36b] bg-clip-text text-transparent">Arena</span></>}</h1>
-            {!data.current && <p className="mt-0.5 text-sm text-muted">Your AI marketing control centre. Plan, create, launch and grow with a team of specialist agents.</p>}
+            <h1 className="truncate text-2xl font-extrabold tracking-tight sm:text-[34px]">{data.current?.title ?? "Arena"}</h1>
           </div>
           {data.current && <ArchiveButton id={data.current.id} />}
           {(data.missions.active > 0 || data.missions.paused > 0) && <Link href="/missions"><Badge tone={data.missions.paused ? "warn" : "ember"}>{data.missions.active ? `${data.missions.active} mission${data.missions.active > 1 ? "s" : ""} running` : ""}{data.missions.active && data.missions.paused ? " · " : ""}{data.missions.paused ? `${data.missions.paused} paused` : ""}</Badge></Link>}
@@ -243,7 +242,7 @@ export function Arena({ data }: { data: ArenaData }) {
               <div className="flex gap-3">
                 <AgentAvatar agent={pending.agent} pulse={!pending.text} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold" style={{ color: AGENT_STYLE[(pending.agent ?? "commander") as AgentKey]?.color }}>{pending.agent ? `Torch ${AGENT_STYLE[pending.agent as AgentKey]?.short}` : mode === "chat" ? "Choosing the right agent…" : MODES.find((x) => x.id === mode)!.label}</p>
+                  <p className="text-sm font-semibold" style={{ color: AGENT_STYLE[(pending.agent ?? "commander") as AgentKey]?.color }}>{pending.agent ? `${AGENT_STYLE[pending.agent as AgentKey]?.short}` : mode === "chat" ? "Choosing the right agent…" : MODES.find((x) => x.id === mode)!.label}</p>
                   {pending.reason && <p className="text-xs text-muted">{pending.reason}</p>}
                   <div className="mt-1.5">{pending.text ? <Markdown text={pending.text} /> : <p className="flex items-center gap-2 text-sm text-muted"><LoaderCircle size={16} className="animate-spin" /> Working (reading your data with its tools)…</p>}</div>
                 </div>
@@ -255,7 +254,7 @@ export function Arena({ data }: { data: ArenaData }) {
         </div>
 
         {/* Composer */}
-        <form className="sticky bottom-[84px] z-10 mt-auto rounded-[18px] border border-ember/60 bg-surface/95 p-2.5 shadow-[0_0_0_1px_rgba(255,106,39,.15),0_0_28px_-10px_rgba(255,106,39,.6),0_-12px_40px_rgba(0,0,0,.45)] backdrop-blur md:bottom-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <form className="sticky bottom-[84px] z-10 mt-auto rounded-[18px] border border-ember/60 bg-surface/95 p-2.5 shadow-[0_0_0_1px_rgba(255,106,39,.15),0_0_28px_-10px_rgba(255,106,39,.6)] backdrop-blur md:bottom-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           {attach.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5">{attach.map((id) => { const im = data.images.find((i) => i.id === id); return (
               <span key={id} className="flex max-w-full items-center gap-1.5 rounded-full border border-line bg-elevated py-1 pl-1 pr-2 text-xs">
@@ -264,7 +263,7 @@ export function Arena({ data }: { data: ArenaData }) {
               </span>); })}</div>
           )}
           {mq && mItems.length > 0 && (
-            <ul id="mention-list" role="listbox" aria-label="Mention suggestions" className="absolute inset-x-2 bottom-full z-30 mb-2 max-h-72 overflow-y-auto rounded-[14px] border border-white/12 bg-[#0d0e11] p-1.5 shadow-2xl">
+            <ul id="mention-list" role="listbox" aria-label="Mention suggestions" className="absolute inset-x-2 bottom-full z-30 mb-2 max-h-72 overflow-y-auto rounded-[14px] border border-white/12 bg-surface p-1.5 shadow-2xl">
               {mItems.map((it, k) => (
                 <li key={`${it.type}:${it.id}`} id={`mention-${k}`} role="option" aria-selected={k === mIndex} aria-disabled={!it.available}
                   onMouseDown={(e) => { e.preventDefault(); pickMention(it); }} onMouseEnter={() => setMIndex(k)}
@@ -325,7 +324,7 @@ export function Arena({ data }: { data: ArenaData }) {
               {a.calls24h > 0 && <span className="text-[11px] text-muted" title="Model calls in the last 24 hours">{a.calls24h}</span>}
             </button></li>
           ))}</ul>
-          <p className="mt-3 border-t border-line px-1 pt-3 text-[11px] leading-relaxed text-muted">One shared engine, seven roles. Agents can read your data and propose actions; anything that changes automation waits for your approval, and spending is never possible. <Link href="/ai" className="text-ember hover:underline">AI Engine</Link></p>
+          <p className="mt-3 border-t border-line px-1 pt-3 text-[11px] leading-relaxed text-muted">Agents can never spend money. Choose how much they may do alone in <Link className="text-ember" href="/team">Team</Link>. <Link href="/ai" className="text-ember hover:underline">AI Engine</Link></p>
         </div>
       </aside>
     </div>
@@ -337,7 +336,7 @@ function ConversationLink({ c, active, onOpen }: { c: ArenaData["conversations"]
     <Link href={`/?c=${c.id}`} onClick={onOpen} aria-current={active ? "page" : undefined}
       className={cn("flex items-center gap-2 rounded-[10px] px-2 py-2 text-sm hover:bg-elevated", active && "bg-elevated text-fg")}>
       {c.lastAgent ? <AgentAvatar agent={c.lastAgent} size={22} /> : <MessageSquare size={16} className="mx-[3px] shrink-0 text-muted" />}
-      <span className="min-w-0 flex-1"><span className="block truncate">{c.title}</span><span className="block text-[11px] text-muted">{ago(c.updatedAt)}</span></span>
+      <span className="min-w-0 flex-1"><span className="block truncate">{c.title}</span><span className="block text-[11px] text-muted" suppressHydrationWarning>{ago(c.updatedAt)}</span></span>
     </Link>
   );
 }
@@ -349,33 +348,17 @@ function ArchiveButton({ id }: { id: string }) {
   return <Button size="sm" disabled={busy} title="Archive conversation" aria-label="Archive conversation" onClick={() => run(async () => { await api(`/api/arena/conversations/${id}`, { method: "DELETE" }); router.push("/"); })}><Archive size={16} /></Button>;
 }
 
+const STARTERS: AgentKey[] = ["commander", "scout", "tracker", "creative"];
 function Welcome({ name, agents, onPick }: { name: string; agents: ArenaData["agents"]; onPick: (k: AgentKey) => void }) {
   return (
-    <div className="relative overflow-hidden rounded-[20px] border border-line p-5 sm:p-7" style={{ background: "radial-gradient(70% 90% at 50% 0%, rgba(255,106,39,.16), transparent 70%), #111419" }}>
-      <p className="text-xs font-semibold uppercase tracking-[.18em] text-ember">Torch Arena</p>
-      <h2 className="mt-1 text-2xl font-extrabold leading-tight sm:text-3xl">What should we grow for {name} today?</h2>
-      <p className="mt-2 max-w-2xl text-sm text-muted">Ask in plain words. Torch picks the right specialist automatically, or choose one below. Agents work from your real data and tell you when something isn&apos;t available.</p>
-      <div className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-        {agents.filter((a) => a.enabled).map((a) => (
-          <button key={a.key} type="button" onClick={() => onPick(a.key)} className="group min-w-0 rounded-[14px] border border-line bg-surface/70 p-3 text-left transition hover:border-ember/50 hover:bg-surface">
-            <span className="flex items-center gap-2"><AgentAvatar agent={a.key} size={28} /><b className="text-sm">{a.name}</b></span>
-            <span className="mt-1.5 line-clamp-2 text-xs text-muted sm:line-clamp-none">{a.role}</span>
-            <span className="mt-2 hidden text-xs text-fg/80 group-hover:text-fg sm:block">“{AGENT_STYLE[a.key].starter}”</span>
-          </button>
-        ))}
-      </div>
-      <div className="mt-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        {[[Users, "Team mode", "Specialists work in parallel; Commander combines the result."], [Scale, "Debate mode", "Agents argue competing strategies; Commander gives a verdict."], [Flag, "Mission mode", "A goal becomes a persistent plan run by the server."]].map(([Icon, t, d]) => {
-          const I = Icon as typeof Users;
-          return <div key={t as string} className="tile p-3"><I size={22} className="text-ember" aria-hidden /><b className="mt-1.5 block text-sm">{t as string}</b><span className="mt-0.5 block text-xs text-muted">{d as string}</span></div>;
-        })}
-        <Link href="/missions?new=1" className="tile p-3"><InfinityIcon size={22} className="text-ember" aria-hidden /><b className="mt-1.5 block text-sm">Recurring missions</b><span className="mt-0.5 block text-xs text-muted">Let Torch repeat a mission on a schedule within your limits.</span></Link>
-      </div>
-      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
-        {([["/facebook", Globe, "Facebook Studio"], ["/tiktok", Music2, "TikTok Studio"], ["/commercial", Clapperboard, "Commercial Studio"], ["/experiments", FlaskConical, "Growth Lab"], ["/launches", Rocket, "Pre-launch campaigns"], ["/attribution", GitBranch, "Conversion tracking"]] as const).map(([href, I, t]) => (
-          <Link key={href} href={href} className="tile flex min-h-[72px] items-center gap-2 p-3 text-sm font-semibold"><I size={20} className="shrink-0 text-ember" aria-hidden /><span className="min-w-0 flex-1">{t}</span><ChevronRight size={16} className="shrink-0 text-muted" aria-hidden /></Link>
-        ))}
-      </div>
+    <div className="mx-auto w-full max-w-2xl py-6 sm:py-12">
+      <h2 className="text-balance text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">What should we grow for {name} today?</h2>
+      <p className="mt-2 text-muted">Ask the board, mention one member with @, or let a team debate it.</p>
+      <ul className="mt-6 divide-y divide-line border-y border-line">
+        {agents.filter((a) => a.enabled && STARTERS.includes(a.key)).map((a) => (
+          <li key={a.key}><button type="button" onClick={() => onPick(a.key)} className="flex min-h-16 w-full items-center gap-3 py-3 text-left hover:text-ember"><AgentAvatar agent={a.key} size={32} /><span className="min-w-0"><span className="block">{AGENT_STYLE[a.key].starter}</span><span className="block text-xs text-muted">{a.name}</span></span></button></li>))}
+      </ul>
+      <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm"><Link href="/briefing" className="text-ember">Read today&apos;s briefing</Link><Link href="/approvals" className="text-ember">See decisions</Link><Link href="/team" className="text-ember">Meet the whole team</Link></p>
     </div>
   );
 }
@@ -431,7 +414,7 @@ function MessageView({ m, approvals, labels }: { m: Msg; approvals: ArenaData["a
     <div className="flex gap-3">
       <AgentAvatar agent={m.agent} />
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">{m.agent?.startsWith("ext:") ? <><b className="text-[#2dd4bf]">{m.providerLabel ?? m.agent.slice(4)}</b><Badge tone="info">Agent Connect</Badge></> : m.agent?.startsWith("custom:") ? <><b className="text-[#a78bfa]">{(m.providerLabel ?? "").split(" (custom)")[0] || `@${m.agent.slice(7)}`}</b><Badge tone="info">Custom agent</Badge></> : <b style={{ color: style.color }}>Torch {style.short}</b>}{m.routeReason && <span className="text-xs text-muted">{m.routeReason}</span>}</p>
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">{m.agent?.startsWith("ext:") ? <><b className="text-[#2dd4bf]">{m.providerLabel ?? m.agent.slice(4)}</b><Badge tone="info">Agent Connect</Badge></> : m.agent?.startsWith("custom:") ? <><b className="text-[#a78bfa]">{(m.providerLabel ?? "").split(" (custom)")[0] || `@${m.agent.slice(7)}`}</b><Badge tone="info">Custom agent</Badge></> : <b style={{ color: style.color }}>{style.short}</b>}{m.routeReason && <span className="text-xs text-muted">{m.routeReason}</span>}</p>
         {m.toolEvents.length > 0 && (
           <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Tools used">{m.toolEvents.filter((e) => e.status !== "needs_approval").map((e, i) => (
             <li key={i} className={cn("flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]", e.status === "ok" ? "border-ok/30 text-ok" : "border-bad/40 text-bad")} title={e.summary ?? e.error}>

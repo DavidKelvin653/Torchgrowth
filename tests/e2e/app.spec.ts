@@ -183,7 +183,7 @@ test("phase 2: carousel post, budget planner, owner metrics → analytics, optim
   // Carousel (PDF document post) from the Studio.
   await page.goto("/studio");
   await page.locator("summary", { hasText: "Design a template graphic" }).click();
-  await page.getByLabel("Headline").fill("Three money habits that compound");
+  await page.getByLabel("Headline", { exact: true }).fill("Three money habits that compound");
   await page.getByLabel(/Benefits \/ video highlights/).fill("Track cash weekly\nPrice for profit");
   await page.getByLabel("Button text").fill("Get the book");
   await page.getByRole("button", { name: "Make carousel (PDF)" }).click();
@@ -275,9 +275,9 @@ test("pre-launch: go-live checklist, send preview and Android install files", as
 test("MVP 2: tracking bots, tracked link redirect + conversion, daily report, honest platform states", async ({ page, request }) => {
   await login(page);
   await page.goto("/bots");
-  for (const name of ["Torch Performance", "Torch Trends", "Torch Competitor", "Torch Conversion", "Torch Advertising", "Torch GitHub", "Torch Opportunity", "Torch Feedback", "Torch Strategy", "Torch Guardian"])
+  for (const name of ["Torch Performance", "Torch Trends", "Torch Competitor", "Torch Conversion", "Torch Advertising", "Torch GitHub", "Torch Opportunity", "Torch Feedback", "Torch Strategy", "Guardian"])
     await expect(page.getByRole("heading", { name })).toBeVisible();
-  const guardian = page.locator("section", { has: page.getByRole("heading", { name: "Torch Guardian" }) });
+  const guardian = page.locator("section", { has: page.getByRole("heading", { name: "Guardian" }) });
   await guardian.getByRole("button", { name: "Turn on" }).click();
   await expect(guardian.getByRole("button", { name: "Turn off" })).toBeVisible();
   await guardian.getByRole("button", { name: "Run now" }).click();
@@ -318,7 +318,7 @@ test("MVP 2: tracking bots, tracked link redirect + conversion, daily report, ho
   await expect(page.getByText(/direct posts are/)).toBeVisible();
   await page.goto("/ai");
   await expect(page.getByText("No AI provider yet")).toBeVisible();
-  await expect(page.locator("b", { hasText: "Torch Commander" })).toBeVisible();
+  await expect(page.locator("b", { hasText: "Commander" })).toBeVisible();
   await expect(page.getByText("Agents can never spend money.", { exact: false })).toBeVisible();
   await page.goto("/competitors");
   await expect(page.getByText("LinkedIn's API exposes no competitor data for personal profiles, and scraping is not allowed.")).toBeVisible();
@@ -373,7 +373,7 @@ test("MVP 3: AI Engine setup, Torch Arena auto-routing, streaming reply, saved h
     await expect(page.getByText(/What should we grow for/)).toBeVisible();
     await page.getByLabel("Message the Torch agents").fill("How did my views and engagement do this week?");
     await page.getByRole("button", { name: "Send" }).click();
-    await expect(page.getByText("Torch Tracker").first()).toBeVisible();
+    await expect(page.getByText("Tracker").first()).toBeVisible();
     await expect(page.getByText("post twice a week and review the Tracker report on Fridays.")).toBeVisible();
     await expect(page).toHaveURL(/\/\?c=[0-9a-f-]{36}/);
     await expect(page.getByText(/torch-small · 366 tokens/)).toBeVisible();
@@ -437,7 +437,7 @@ test("MVP 3: Team Arena, a worker-run mission, Approval Centre and Business Memo
     expect(t3?.system).toContain("Task finished with real tool results."); // dependency results were shared
 
     await page.goto("/approvals");
-    await expect(page.getByText("Waiting for you (0)")).toBeVisible();
+    await expect(page.getByText("Agent actions waiting (0)")).toBeVisible();
     await page.goto("/memory");
     await expect(page.getByText(/Mission "Grow my Instagram audience/)).toBeVisible(); // mission outcome remembered
     await page.getByLabel("What should the agents know?").fill("Never post on Sundays.");
@@ -490,6 +490,88 @@ test("T28: Agent Builder: describe, review, save, activate, then @mention it in 
   await expect(page.getByRole("listbox", { name: "Mention suggestions" }).getByRole("option").first()).toContainText("Wholesale Desk");
 });
 
+test("T29: command palette, theme and pins", async ({ page }) => {
+  await login(page);
+  await page.goto("/impact");
+  const box = page.getByRole("combobox", { name: "Search or jump to" });
+  await expect(async () => { await page.keyboard.press("Control+k"); await expect(box).toBeFocused({ timeout: 1000 }); }).toPass(); // until the page has hydrated
+  await box.fill("simul");
+  await expect(page.getByRole("listbox", { name: "Results" }).getByRole("option").first()).toContainText("Simulate a decision");
+  await box.press("Enter");
+  await expect(page).toHaveURL(/\/simulator$/);
+  await expect(page.getByRole("heading", { name: "Will this budget pay for itself?" })).toBeVisible();
+  await page.getByRole("button", { name: "Pin Simulator" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: "Simulator" })).toBeVisible();
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("button", { name: "Light" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.waitForLoadState("networkidle");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.getByRole("button", { name: "Unpin Simulator" })).toBeVisible();
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("button", { name: "Dark" }).click();
+  await page.waitForLoadState("networkidle");
+});
+
+test("T30: a page goes from template to live, and a visitor's answers arrive", async ({ page, browser }) => {
+  await login(page);
+  await page.goto("/pages");
+  await page.getByRole("button", { name: "Lead capture" }).click();
+  await page.getByLabel("Page name").fill("Free cash flow plan");
+  await page.getByRole("button", { name: "Create page" }).click();
+  await expect(page).toHaveURL(/\/pages\?p=/);
+  page.on("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByText(/Replace the text in \[brackets\]/)).toBeVisible();
+  await page.getByLabel("Headline", { exact: true }).fill("Your cash flow plan, free");
+  await page.getByLabel(/Privacy policy link/).fill("https://example.com/privacy");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("draft", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(page.getByText("version 2 is live")).toBeVisible();
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto("/p/free-cash-flow-plan");
+  await expect(visitor.getByRole("heading", { name: "Your cash flow plan, free" })).toBeVisible();
+  await expect(visitor.getByRole("checkbox")).not.toBeChecked();
+  await visitor.getByRole("textbox", { name: "Email" }).fill("visitor@example.test");
+  await visitor.getByRole("button", { name: "Send it" }).click();
+  await expect(visitor.getByText("Thank you. We have your request.")).toBeVisible();
+  await visitor.context().close();
+  await page.reload();
+  await expect(page.getByRole("cell", { name: "visitor@example.test" })).toBeVisible();
+});
+
+test("T31: Business DNA, autonomy and a proposal decided from the briefing", async ({ page }) => {
+  await login(page);
+  await page.goto("/dna");
+  await page.getByLabel("What is the most important result for the next 90 days?").fill("Sell 200 copies of the book");
+  await page.getByRole("button", { name: "Save answer" }).click();
+  await expect(page.getByText("Sell 200 copies of the book")).toBeVisible();
+  await page.goto("/team");
+  await page.getByText("Autopilot", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Authorise" })).toBeDisabled();
+  await page.getByText("Assistant", { exact: true }).click();
+  await page.getByRole("button", { name: "Set to Assistant" }).click();
+  await expect(page.getByRole("button", { name: "Set to Assistant" })).toBeHidden();
+  await page.getByText("Operator", { exact: true }).click();
+  await page.getByRole("button", { name: "Set to Operator" }).click();
+  await expect(page.getByRole("button", { name: "Set to Operator" })).toBeHidden();
+  await sql(`INSERT INTO proposals(workspace_id, origin, agent, kind, title, discovered, prepared, why, impact, resources, risks, risk_class, scores, rank, action, dedupe_key)
+    SELECT id, 'radar', 'scout', 'e2e', 'Win back quiet customers', '12 customers are quiet', 'A mission', 'They bought before', 'Repeat sales', 'None', 'Unsubscribes', 'low', '{"impact":4,"evidence":4,"cost":5,"difficulty":4,"risk":5,"speed":4,"alignment":4}', 80, '{"type":"open","href":"/crm"}', 'e2e-1' FROM workspaces ORDER BY created_at LIMIT 1`);
+  await page.goto("/briefing");
+  await page.getByRole("button", { name: /Update daily/ }).click();
+  const card = page.getByRole("article", { name: "Win back quiet customers" });
+  await expect(card).toBeVisible();
+  await card.getByText("Review details").click();
+  await expect(card.getByText("They bought before")).toBeVisible();
+  await card.getByRole("button", { name: "Accept" }).click();
+  await expect(page).toHaveURL(/\/crm$/);
+  await page.goto("/approvals");
+  await expect(page.getByText("Accepted. Open it to finish the work.")).toBeVisible();
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
@@ -497,29 +579,34 @@ test("T26: worker offline is shown", async ({ page }) => {
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
+const PAGES = ["/", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });
     const page = await ctx.newPage();
     await login(page);
-    for (const path of PAGES) {
-      await page.goto(path);
-      await page.waitForLoadState("networkidle");
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      expect(overflow, `${path} overflows by ${overflow}px at ${width}px`).toBeLessThanOrEqual(1);
-      if (label === "390" || label === "1440") {
-        const name = path === "/" ? "arena" : path.slice(1);
-        fs.mkdirSync("docs/screenshots", { recursive: true });
-        await page.screenshot({ path: `docs/screenshots/mock-${name}-${label}.png`, fullPage: label === "390" });
+    // Three tabs at once: same checks on every page, a third of the waiting.
+    await Promise.all([0, 1, 2].map(async (lane) => {
+      const tab = lane === 0 ? page : await ctx.newPage();
+      for (const path of PAGES.filter((_, i) => i % 3 === lane)) {
+        await tab.goto(path);
+        await tab.waitForLoadState("networkidle");
+        const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflow, `${path} overflows by ${overflow}px at ${width}px`).toBeLessThanOrEqual(1);
+        if (label === "390" || label === "1440") {
+          const name = path === "/" ? "arena" : path.slice(1);
+          fs.mkdirSync("docs/screenshots", { recursive: true });
+          await tab.screenshot({ path: `docs/screenshots/mock-${name}-${label}.png`, fullPage: label === "390" });
+        }
       }
-    }
+      if (lane) await tab.close();
+    }));
     if (width < 768) {
       await page.goto("/");
       await expect(page.getByRole("navigation", { name: "Main" }).last()).toBeVisible();
-      const btn = page.getByRole("button", { name: "More" });
-      const box = await btn.boundingBox();
-      expect(box!.height).toBeGreaterThanOrEqual(44);
+      const links = page.getByRole("navigation", { name: "Main" }).last().getByRole("link");
+      await expect(links).toHaveText(["Arena", "Growth", "Workspace", "Insights", "Agents"]);
+      for (const l of await links.all()) expect((await l.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
     await ctx.close();
   });

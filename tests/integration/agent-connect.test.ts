@@ -113,7 +113,7 @@ describe("Capability Inspector", () => {
     expect(r.inspection.verdict).toBe("redundant");
     expect(r.inspection.reasons[0]).toMatch(/rejected by default/);
     await expect(approve(r.id, { approvedCapabilities: ["captions"] })).rejects.toMatchObject({ code: "EXCEPTION_REQUIRED" });
-    await approve(r.id, { approvedCapabilities: ["captions"], exceptionReason: "Benchmarked: writes captions in Yoruba and Hausa, which Torch Creative cannot do." });
+    await approve(r.id, { approvedCapabilities: ["captions"], exceptionReason: "Benchmarked: writes captions in Yoruba and Hausa, which Creative cannot do." });
     // Partially overlapping: restricted to the unique capability.
     manifest = { ...manifest, name: "Mixed Agent", capabilities: [capUnique, capRedundant] };
     const m = await add({ handle: "mixed" });

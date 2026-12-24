@@ -1,11 +1,10 @@
 import Link from "next/link";
-import { Bell, Search } from "lucide-react";
+import { Bell } from "lucide-react";
 import { formatUptime, pageContext, setupChecklist, workerStatus } from "@/lib/page";
-import { TorchArt } from "@/components/torch";
 import { InstallButton } from "@/components/pwa";
 import { q1 } from "@/lib/db";
 import { AppProvider } from "@/components/client";
-import { BottomNav, ProfileMenu, SideNav, WorkspaceSwitcher } from "@/components/nav";
+import { AreaTabs, BottomNav, CommandPalette, ProfileMenu, SearchTrigger, SideNav, WorkspaceSwitcher } from "@/components/nav";
 import { Badge } from "@/components/ui";
 import { LogoutButton } from "./logout-button";
 
@@ -18,7 +17,7 @@ function Logo({ compact = false }: { compact?: boolean }) {
       {!compact && (
         <span className="leading-tight">
           <span className="block text-[17px] font-extrabold">Torch <span className="text-ember">Growth</span></span>
-          <span className="block text-[11px] text-muted">Launch · Grow · Convert</span>
+          <span className="block text-[11px] text-muted">The CEO's Dream Engine</span>
         </span>
       )}
     </Link>
@@ -32,6 +31,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const stop = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);
   const checklist = ws ? await setupChecklist(ws.id) : [];
   const done = checklist.filter((c) => c.done).length;
+  const pins = (await q1<{ pins: string[] }>(`SELECT pins FROM user_prefs WHERE user_id=$1`, [user.id]))?.pins ?? [];
+  const decisions = ws ? (await q1<{ n: number }>(`SELECT ((SELECT count(*) FROM agent_approvals WHERE workspace_id=$1 AND status='pending' AND expires_at > now()) + (SELECT count(*) FROM proposals WHERE workspace_id=$1 AND status='pending' AND expires_at > now()))::int n`, [ws.id]))!.n : 0;
   const project = ws ? await q1<{ id: string; name: string; launch_at: Date; published: boolean; status: string; product: string }>(
     `SELECT l.id, l.name, l.launch_at, l.published, l.status, p.name product FROM launches l JOIN products p ON p.id=l.product_id
       WHERE l.workspace_id=$1 AND l.status <> 'archived' ORDER BY (l.launch_at < now()), abs(extract(epoch FROM l.launch_at - now())) LIMIT 1`, [ws.id]) : null;
@@ -39,15 +40,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const workerBadge = worker.state === "online" ? <Badge tone="ok">● Worker online · up {formatUptime(worker.startedAt)}</Badge> : worker.state === "offline" ? <Badge tone="bad">● Worker offline</Badge> : <Badge tone="warn">● Worker not started</Badge>;
   return (
     <AppProvider value={{ csrf: user.csrfToken, workspaceId: ws?.id ?? null, tz: ws?.timezone ?? "Africa/Lagos" }}>
-      <div className="md:grid md:grid-cols-[76px_1fr] lg:grid-cols-[264px_1fr]">
+      <div className="md:grid md:grid-cols-[76px_1fr] lg:grid-cols-[232px_1fr]">
         <aside className="sidebar sticky top-0 hidden h-dvh flex-col gap-5 overflow-y-auto border-r border-white/[.06] p-3 md:flex lg:p-4">
           <div className="hidden lg:block"><Logo /></div>
           <div className="lg:hidden"><Logo compact /></div>
-          {workspaces.length > 0 && <div className="hidden lg:block"><p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted/80">Workspace / Brand</p><WorkspaceSwitcher workspaces={workspaces} current={ws?.id ?? null} wide /></div>}
-          <SideNav />
+          {workspaces.length > 0 && <div className="hidden lg:block"><WorkspaceSwitcher workspaces={workspaces} current={ws?.id ?? null} wide /></div>}
+          <SideNav pins={pins} decisions={decisions} />
           {project && (
             <div className="hidden shrink-0 lg:block">
-              <p className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted/80">Current launch</p>
+              
               <Link href={`/launches?l=${project.id}`} className="block rounded-[14px] border border-white/10 bg-white/[.03] p-3 hover:border-ember/50">
                 <span className="block truncate text-sm font-semibold">{project.name}</span>
                 <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
@@ -58,20 +59,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           )}
           {checklist.length > 0 && done < checklist.length && (
-            <div className="relative mt-auto hidden shrink-0 overflow-hidden rounded-[16px] border border-ember/25 p-4 lg:block" style={{ background: "radial-gradient(90% 70% at 50% 0%, rgba(255,106,39,.22), transparent 70%), #13161b" }}>
-              <TorchArt idPrefix="side" className="mx-auto -mt-1 mb-2 h-16 w-auto drop-shadow-[0_8px_24px_rgba(255,106,39,.35)]" />
-              <p className="text-[15px] font-extrabold leading-tight">Ready to publish? <span className="text-ember">{done}/{checklist.length}</span></p>
-              <div className="progress mt-2" role="progressbar" aria-valuemin={0} aria-valuemax={checklist.length} aria-valuenow={done} aria-label="Setup progress"><span style={{ width: `${(done / checklist.length) * 100}%` }} /></div>
-              <Link href="/launch" className="mt-2 block text-xs font-semibold text-ember hover:underline">Open the go-live checklist →</Link>
-              <ul className="mt-3 space-y-1.5 text-xs">
-                {checklist.map((c) => (
-                  <li key={c.label}><Link href={c.href} className={`flex items-start gap-2 hover:text-fg ${c.done ? "text-muted" : "text-fg"}`}>
-                    <span aria-hidden className={`mt-px grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold ${c.done ? "bg-ok text-black" : "border border-ember/60 text-ember"}`}>{c.done ? "✓" : ""}</span>
-                    <span>{c.label}<span className="sr-only">{c.done ? " (done)" : " (to do)"}</span></span>
-                  </Link></li>
-                ))}
-              </ul>
-            </div>
+            <Link href="/launch" className="mt-auto hidden shrink-0 rounded-[12px] border border-line p-3 hover:border-ember/50 lg:block">
+              <span className="flex justify-between text-sm font-medium">Finish setup <span className="text-muted">{done}/{checklist.length}</span></span>
+              <span className="progress mt-2 block !h-1.5" role="progressbar" aria-valuemin={0} aria-valuemax={checklist.length} aria-valuenow={done} aria-label="Setup progress"><span style={{ width: `${(done / checklist.length) * 100}%` }} /></span>
+              <span className="mt-2 block text-xs text-muted">Next: {checklist.find((c) => !c.done)?.label}</span>
+            </Link>
           )}
           <div className={`${checklist.length && done < checklist.length ? "" : "mt-auto "}hidden text-xs text-muted lg:block`}>
             <p className="truncate" title={user.email}>Signed in as {user.email}</p>
@@ -82,14 +74,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-white/[.06] bg-bg/85 px-4 py-2.5 backdrop-blur sm:gap-3 sm:px-6">
             <div className="md:hidden"><Logo compact /></div>
             {workspaces.length > 0 && <div className="lg:hidden"><WorkspaceSwitcher workspaces={workspaces} current={ws?.id ?? null} /></div>}
-            <form action="/search" role="search" className="hidden max-w-md flex-1 lg:block">
-              <label className="relative block"><span className="sr-only">Search</span>
-                <Search size={18} aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
-                <input name="q" className="input !min-h-11 !rounded-full !pl-10" placeholder="Search launches, campaigns, content…" maxLength={100} />
-              </label>
-            </form>
+            <div className="hidden flex-1 lg:block"><SearchTrigger /></div>
             <div className="ml-auto flex items-center gap-2">
-              <Link href="/search" className="grid size-11 place-items-center rounded-full text-muted hover:bg-elevated hover:text-fg lg:hidden" aria-label="Search"><Search size={20} /></Link>
+              <div className="lg:hidden"><SearchTrigger /></div>
               <InstallButton />
               {stop?.value.stopped && <Badge tone="bad">Publishing stopped</Badge>}
               <Link href="/dashboard" className="hidden sm:block" title={worker.lastSeenAt ? `Last heartbeat ${worker.lastSeenAt.toISOString()}` : "No heartbeat yet"}>{workerBadge}</Link>
@@ -100,10 +87,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <ProfileMenu email={user.email} />
             </div>
           </header>
-          <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-5 sm:px-6 md:pb-10">{children}</main>
+          <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-4 sm:px-6 md:pb-10"><AreaTabs pins={pins} />{children}</main>
         </div>
       </div>
-      <BottomNav />
+      <CommandPalette />
+      <BottomNav decisions={decisions} />
     </AppProvider>
   );
 }

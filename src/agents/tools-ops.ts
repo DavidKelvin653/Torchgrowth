@@ -415,10 +415,11 @@ def({
     counter.n++;
     const { runAgent } = await import("./run");
     const r = await runAgent({ workspaceId: ctx.workspaceId, tz: ctx.tz, userId: ctx.userId, conversationId: ctx.conversationId, missionId: ctx.missionId, consultDepth: 1 },
-      { agent: i.agent, messages: [{ role: "user", content: `${i.question}\n\n(Asked by Torch ${ctx.agent} on the owner's behalf. Answer concisely from real data; say plainly what is unavailable.)` }], maxSteps: 3, purpose: "consult" });
-    return ok({ agent: i.agent, answer: r.text.slice(0, 4000), tools: r.toolEvents.map((e) => e.tool) }, `Torch ${i.agent} answered`);
+      { agent: i.agent, messages: [{ role: "user", content: `${i.question}\n\n(Asked by ${ctx.agent} on the owner's behalf. Answer concisely from real data; say plainly what is unavailable.)` }], maxSteps: 3, purpose: "consult" });
+    return ok({ agent: i.agent, answer: r.text.slice(0, 4000), tools: r.toolEvents.map((e) => e.tool) }, `${i.agent} answered`);
   }),
 });
 import "./tools-crm";
 import "./tools-messaging";
 import "./tools-s3";
+import "./tools-dream";

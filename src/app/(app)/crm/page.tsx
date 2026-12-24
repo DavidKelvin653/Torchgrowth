@@ -22,7 +22,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ ta
   const tabs = [["contacts", "Contacts", Users], ["pipeline", "Pipeline", Handshake], ["segments", "Segments", Contact]] as const;
   return (
     <>
-      <PageHeader title="Customers" subtitle="One record per person across sign-ups, email, WhatsApp, sales and support, with consent evidence. Agents (Torch CRM and Torch Sales) only see masked emails and phone numbers." />
+      <PageHeader title="Customers" subtitle="One record per person across sign-ups, email, WhatsApp, sales and support, with consent evidence. Agents (CRM and Sales) only see masked emails and phone numbers." />
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {tabs.map(([k, l, I]) => <Link key={k} href={`/crm?tab=${k}`} aria-current={tab === k ? "page" : undefined} className={`chip !min-h-10 ${tab === k ? "chip-on" : ""}`}><I size={15} aria-hidden />{l}</Link>)}
         <span className="ml-auto text-sm text-muted">{totals.map((t) => `${t.n} ${t.lifecycle}${t.n === 1 ? "" : "s"}`).join(" · ") || "No contacts yet"}</span>

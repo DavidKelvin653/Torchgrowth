@@ -5,7 +5,7 @@ import { addSeoTask, auditPage, keywordReport, listSeoTasks, listSites } from "@
 import { affiliateOverview, decideAffiliate, draftPromotion, setPromotion, storePerformance } from "@/domain/commerce";
 import { actor, def, Empty, guarded, ok, uuid } from "./tools-kit";
 
-// ---- Torch SEO ---------------------------------------------------------------------------------------
+// ---- SEO ---------------------------------------------------------------------------------------
 def({
   id: "seo_sites", title: "Registered websites", permission: "read", input: Empty,
   description: "Websites the owner registered and confirmed as theirs, with the latest audit score.",
@@ -33,7 +33,7 @@ def({
   async run(ctx, i) { const t = await listSeoTasks(ctx.workspaceId, i.status); return ok(t, `${t.length} task(s)`); },
 });
 
-// ---- Torch Commerce ----------------------------------------------------------------------------------
+// ---- Commerce ----------------------------------------------------------------------------------
 def({
   id: "commerce_performance", title: "Store performance", permission: "read", input: z.object({ days: z.number().int().min(1).max(365).default(30) }).strict(),
   description: "Orders, revenue and average order value per currency, refunds, top products, repeat-customer rate, promotion usage and cart recovery, from orders your store reported or the owner entered.",
@@ -60,7 +60,7 @@ def({
   run: (ctx, i) => guarded(async () => { await setPromotion(ctx.workspaceId, ctx.userId ?? "", i.promotionId, "active"); return ok({ promotionId: i.promotionId }, "Promotion active"); }),
 });
 
-// ---- Torch Affiliate ---------------------------------------------------------------------------------
+// ---- Affiliate ---------------------------------------------------------------------------------
 def({
   id: "affiliate_overview", title: "Affiliate programme", permission: "read", input: Empty,
   description: "Partners (masked email), status, commission terms, referral clicks, attributed sales and commission totals (pending/approved/paid). Torch records commissions; the owner pays partners outside Torch.",

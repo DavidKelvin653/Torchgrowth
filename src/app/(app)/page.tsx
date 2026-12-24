@@ -7,7 +7,7 @@ import "@/agents/tools-ops";
 import { catalogue } from "@/ai/gateway";
 import { Arena, type ArenaData } from "./_arena/arena";
 
-export const metadata = { title: "Torch Arena" };
+export const metadata = { title: "Arena" };
 
 /** Torch Arena: the chat-first home. All data is real; nothing is generated until the owner sends a message. */
 export default async function ArenaPage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {

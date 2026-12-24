@@ -6,16 +6,16 @@ import { useState } from "react";
  * a legend, and a table view for screen readers and anyone who prefers numbers. Colours validated for the dark surface.
  */
 export type Series = { name: string; color: string; values: number[] };
-export function LineChart({ labels, series, height = 220, title }: { labels: string[]; series: Series[]; height?: number; title: string }) {
+export function LineChart({ labels, series, height = 220, title, wide = false }: { labels: string[]; series: Series[]; height?: number; title: string; /** Full-width charts get a wider drawing area so text and lines keep their size. */ wide?: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 640, H = height, L = 36, R = 12, T = 12, B = 28;
+  const W = wide ? 1100 : 640, H = height, L = 40, R = 20, T = 12, B = 28;
   const max = Math.max(1, ...series.flatMap((s) => s.values));
   const step = niceStep(max);
   const top = Math.ceil(max / step) * step;
   const x = (i: number) => L + (labels.length <= 1 ? 0 : (i * (W - L - R)) / (labels.length - 1));
   const y = (v: number) => T + (H - T - B) * (1 - v / top);
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, k) => k * step);
-  const every = Math.max(1, Math.ceil(labels.length / 7));
+  const every = Math.max(1, Math.ceil(labels.length / (wide ? 12 : 7)));
   return (
     <figure className="min-w-0">
       <div className="mb-2 flex flex-wrap gap-4 text-sm" aria-hidden>
@@ -25,21 +25,21 @@ export function LineChart({ labels, series, height = 220, title }: { labels: str
         <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full touch-none select-none" role="img" aria-label={title}
           onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); const px = ((e.clientX - r.left) / r.width) * W; const i = Math.round(((px - L) / (W - L - R)) * (labels.length - 1)); setHover(Math.min(labels.length - 1, Math.max(0, i))); }}
           onPointerLeave={() => setHover(null)}>
-          {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="rgba(255,255,255,.07)" /><text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="#a6afbb">{t}</text></g>)}
-          {labels.map((l, i) => (i % every === 0 || i === labels.length - 1) && <text key={l} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#a6afbb">{l}</text>)}
-          {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="rgba(255,255,255,.25)" />}
+          {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--color-line)" /><text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--color-muted)">{compact(t)}</text></g>)}
+          {labels.map((l, i) => (i === labels.length - 1 || (i % every === 0 && labels.length - 1 - i >= every / 2)) && <text key={l} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="var(--color-muted)">{l}</text>)}
+          {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="var(--color-muted)" />}
           {series.map((s) => (
             <g key={s.name}>
               <path d={s.values.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ")} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-              {s.values.map((v, i) => (labels.length <= 14 || hover === i) && <circle key={i} cx={x(i)} cy={y(v)} r={4} fill={s.color} stroke="#111317" strokeWidth={2} />)}
+              {s.values.map((v, i) => (labels.length <= 14 || hover === i) && <circle key={i} cx={x(i)} cy={y(v)} r={4} fill={s.color} stroke="var(--color-surface)" strokeWidth={2} />)}
             </g>
           ))}
         </svg>
         {hover !== null && (
-          <div className="pointer-events-none absolute top-1 rounded-[10px] border border-white/10 bg-[#0b0c0f]/95 px-3 py-2 text-xs shadow-lg"
+          <div className="pointer-events-none absolute top-1 rounded-[10px] border border-line bg-surface px-3 py-2 text-xs shadow-lg"
             style={{ left: `${(x(hover) / W) * 100}%`, transform: hover > labels.length / 2 ? "translateX(calc(-100% - 8px))" : "translateX(8px)" }}>
             <p className="mb-1 font-semibold">{labels[hover]}</p>
-            {series.map((s) => <p key={s.name} className="flex items-center gap-2"><span className="size-2 rounded-full" style={{ background: s.color }} />{s.name}: <b>{s.values[hover]}</b></p>)}
+            {series.map((s) => <p key={s.name} className="flex items-center gap-2"><span className="size-2 rounded-full" style={{ background: s.color }} />{s.name}: <b>{s.values[hover]!.toLocaleString("en-GB")}</b></p>)}
           </div>
         )}
       </div>
@@ -51,6 +51,8 @@ export function LineChart({ labels, series, height = 220, title }: { labels: str
     </figure>
   );
 }
+
+const compact = (n: number) => new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
 function niceStep(max: number) {
   const raw = max / 4;

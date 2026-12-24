@@ -98,7 +98,7 @@ export default async function AiEnginePage() {
         <AddLimit agents={AGENT_KEYS.map((k) => ({ id: k, label: AGENTS[k].name }))} providers={providers.map((p) => ({ id: p.id, label: p.label }))} />
       </Card>
       <Card className="mt-4">
-        <CardTitle icon={<Users size={20} />} title="Torch agents" subtitle="Seven roles, one engine. Tool permissions are enforced by Torch Guardian in code." />
+        <CardTitle icon={<Users size={20} />} title="Torch agents" subtitle="Seven roles, one engine. Tool permissions are enforced by Guardian in code." />
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {AGENT_KEYS.map((k) => { const a = AGENTS[k]; const s = setting(k); return (
             <div key={k} className="min-w-0 rounded-[12px] border border-line p-3">
