@@ -20,11 +20,11 @@ export class ApiError extends Error {
 export function useApi() {
   const { csrf, workspaceId } = useApp();
   return useCallback(
-    async <T = unknown,>(path: string, init: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> => {
+    async <T = unknown,>(path: string, init: { method?: string; body?: unknown; form?: FormData; keepalive?: boolean } = {}): Promise<T> => {
       const headers: Record<string, string> = { "x-csrf-token": csrf };
       if (workspaceId) headers["x-workspace-id"] = workspaceId;
       if (init.body !== undefined) headers["content-type"] = "application/json";
-      const res = await fetch(path, { method: init.method ?? (init.body || init.form ? "POST" : "GET"), headers, body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined), credentials: "same-origin" });
+      const res = await fetch(path, { method: init.method ?? (init.body || init.form ? "POST" : "GET"), headers, body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined), credentials: "same-origin", keepalive: init.keepalive });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new ApiError(data?.error?.code ?? "HTTP_" + res.status, data?.error?.message ?? `Request failed (${res.status})`, data?.error?.requestId);
       return data as T;

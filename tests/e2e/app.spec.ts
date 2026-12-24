@@ -500,15 +500,18 @@ test("T29: command palette, theme and pins", async ({ page }) => {
   await box.press("Enter");
   await expect(page).toHaveURL(/\/simulator$/);
   await expect(page.getByRole("heading", { name: "Will this budget pay for itself?" })).toBeVisible();
+  const pinned = page.waitForResponse((r) => r.url().endsWith("/api/prefs"));
   await page.getByRole("button", { name: "Pin Simulator" }).click();
+  await pinned;
   await expect(page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: "Simulator" })).toBeVisible();
+  await page.route("**/api/prefs", async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue().catch(() => undefined); }); // a slow server
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("button", { name: "Light" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await page.waitForLoadState("networkidle");
-  await page.reload();
+  await page.reload(); // at once: the choice must not depend on the save having finished
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(page.getByRole("button", { name: "Unpin Simulator" })).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("button", { name: "Dark" }).click();
   await page.waitForLoadState("networkidle");

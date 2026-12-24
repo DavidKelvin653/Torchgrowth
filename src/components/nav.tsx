@@ -180,10 +180,12 @@ export function CommandPalette() {
 }
 
 const THEMES = [["light", "Light", Sun], ["dark", "Dark", Moon], ["system", "Match device", Monitor]] as const;
+/** Kept on this device at once, so reloading before the server has answered does not undo the choice. */
+function rememberTheme(t: string) { document.cookie = `tg_theme=${t}; path=/; max-age=31536000; samesite=lax${location.protocol === "https:" ? "; secure" : ""}`; }
 function ThemePicker() {
   const api = useApi();
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? "dark");
-  const pick = (t: string) => { setTheme(t); document.documentElement.dataset.theme = t; void api("/api/prefs", { body: { theme: t } }); };
+  const pick = (t: string) => { setTheme(t); document.documentElement.dataset.theme = t; rememberTheme(t); void api("/api/prefs", { body: { theme: t }, keepalive: true }).catch(() => undefined); };
   return (
     <div role="group" aria-label="Theme" className="my-1.5 grid grid-cols-3 gap-1 rounded-[12px] bg-elevated p-1">
       {THEMES.map(([id, label, I]) => <button key={id} aria-pressed={theme === id} aria-label={label} title={label} onClick={() => pick(id)} className={cn("grid min-h-9 place-items-center rounded-[9px] text-muted", theme === id && "bg-surface text-fg shadow")}><I size={16} aria-hidden /></button>)}
