@@ -1,9 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormBlock, PageContentT } from "@/domain/pages";
 
+type Test = { id: string; arm: "A" | "B" } | null;
 /** Renders page blocks for both the live page and the editor preview, so what you approve is what people see. */
-export function SitePage({ title, brand, content, slug, consent }: { title: string; brand: string; content: PageContentT; slug: string | null; consent: string }) {
+export function SitePage({ title, brand, content, slug, consent, test = null }: { title: string; brand: string; content: PageContentT; slug: string | null; consent: string; test?: Test }) {
+  // Remembers only which version was shown (A or B), so a returning visitor sees the same page. No identifier is stored.
+  useEffect(() => { if (test) document.cookie = `tg_x_${test.id}=${test.arm}; path=/p/; max-age=5184000; samesite=lax`; }, [test]);
   const btn = "inline-flex min-h-12 items-center rounded-[12px] bg-[#c2410c] px-6 font-semibold text-[#fff] hover:bg-[#a5370a]";
   const H = "text-balance text-2xl font-semibold tracking-tight sm:text-3xl";
   return (
@@ -18,7 +21,7 @@ export function SitePage({ title, brand, content, slug, consent }: { title: stri
             case "event": return <section key={i} className="border-t border-[#dedbd6] py-10"><p className="text-2xl font-semibold">{b.when}</p><p className="mt-1 text-lg text-[#4b515b]">{b.where}{b.host ? ` · with ${b.host}` : ""}</p></section>;
             case "price": return <section key={i} className="border-t border-[#dedbd6] py-10"><p className="text-lg text-[#4b515b]">{b.label}</p><p className="text-5xl font-bold tracking-tight">{b.price}</p>{b.note && <p className="mt-2 text-[#4b515b]">{b.note}</p>}</section>;
             case "faq": return <section key={i} className="border-t border-[#dedbd6] py-6">{b.items.map((f, k) => <details key={k} className="border-b border-[#dedbd6] py-4 last:border-0"><summary className="cursor-pointer text-lg font-semibold">{f.q}</summary><p className="mt-2 max-w-[65ch] whitespace-pre-line text-[#4b515b]">{f.a}</p></details>)}</section>;
-            case "form": return <SiteForm key={i} form={b} slug={slug} consent={consent} privacyUrl={content.privacyUrl} btn={btn} heading={H} />;
+            case "form": return <SiteForm key={i} form={b} test={test} slug={slug} consent={consent} privacyUrl={content.privacyUrl} btn={btn} heading={H} />;
           }
         })}
         <footer className="border-t border-[#dedbd6] pt-6 text-sm text-[#5a606a]">{brand}{content.privacyUrl && <> · <a className="underline" href={content.privacyUrl} rel="noopener noreferrer" target="_blank">Privacy policy</a></>}<span className="sr-only">{title}</span></footer>
@@ -27,7 +30,7 @@ export function SitePage({ title, brand, content, slug, consent }: { title: stri
   );
 }
 
-function SiteForm({ form, slug, consent, privacyUrl, btn, heading }: { form: FormBlock; slug: string | null; consent: string; privacyUrl: string | null; btn: string; heading: string }) {
+function SiteForm({ form, test, slug, consent, privacyUrl, btn, heading }: { form: FormBlock; test: Test; slug: string | null; consent: string; privacyUrl: string | null; btn: string; heading: string }) {
   const [v, setV] = useState<Record<string, string>>({});
   const [marketing, setMarketing] = useState(false);
   const [website, setWebsite] = useState("");
@@ -36,7 +39,7 @@ function SiteForm({ form, slug, consent, privacyUrl, btn, heading }: { form: For
   const send = async () => {
     if (!slug) { setSt({ error: "This is a preview. The form works after you publish." }); return; }
     setSt({ busy: true });
-    const res = await fetch(`/api/public/pages/${slug}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: v, marketing, website }) }).catch(() => null);
+    const res = await fetch(`/api/public/pages/${slug}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: v, marketing, website, test }) }).catch(() => null);
     const j = res ? ((await res.json().catch(() => ({}))) as { error?: string; thanks?: string }) : {};
     setSt(res?.ok ? { done: j.thanks ?? "Thank you." } : { error: j.error ?? "Could not send. Check your connection and try again." });
   };

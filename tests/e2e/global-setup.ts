@@ -17,6 +17,11 @@ export default async function globalSetup() {
   fs.rmSync("data/e2e-session.json", { force: true });
   const env = { ...process.env, ...E2E_ENV, OWNER_PASSWORD: OWNER.password };
   execFileSync("pnpm", ["exec", "tsx", "src/scripts/create-owner.ts", "--email", OWNER.email], { env, stdio: "inherit" });
+  // The walkthrough panel is tested on its own (T33); elsewhere it would only cover the page.
+  const db = new pg.Client({ connectionString: E2E_ENV.DATABASE_URL });
+  await db.connect();
+  await db.query("INSERT INTO user_prefs(user_id, tour_done) SELECT id, true FROM users");
+  await db.end();
   fs.mkdirSync("data", { recursive: true });
   const worker = spawn("pnpm", ["exec", "tsx", "src/worker/main.ts"], { env, stdio: ["ignore", fs.openSync("data/e2e-worker.log", "w"), fs.openSync("data/e2e-worker.log", "a")], detached: true });
   fs.writeFileSync(PID_FILE, String(worker.pid));

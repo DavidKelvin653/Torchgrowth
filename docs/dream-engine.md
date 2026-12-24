@@ -31,21 +31,35 @@ Extends the existing engine, Guardian, missions, attribution and approvals. No s
 ## Page builder
 `src/domain/pages.ts`, `/pages`, public at `/p/<slug>`. Structured blocks only, no HTML or scripts. Every save is a version; only the published version is public. Placeholders in [brackets] or a form without a privacy link block publishing. Public forms cannot change an existing contact or undo an unsubscribe. Marketing consent is an unticked box stored with its wording; the address is not verified by email.
 
+## Team roles
+`src/lib/roles.ts` holds one table, checked by `authed` for every state-changing request. **Deny by default:** an unlisted change needs a Manager. Viewer reads; Editor prepares; Manager approves, publishes, sends and connects; Owner also manages people, autonomy, AI keys and budgets. A unit test reads every endpoint from disk and fails if a Viewer could change brand data. Every member, including Viewers, can see customer details.
+Invitations (`src/domain/team.ts`) are single-use links valid for 7 days. Only a hash is stored and Torch sends no email. Invited people get access to that brand only and cannot create brands or use the installation-wide stop.
+
+## A/B tests
+- **Pages** (`src/domain/page-tests.ts`): the live version against another saved version, measured by sent forms. Visitors per version are fixed before the start. The result is judged once, after both versions reach that number and 7 days pass, at p < 0.05. It ends without a result after 60 days. The better version is recommended, never published automatically. A cookie stores only A or B for 60 days and no identifier; check whether your cookie notice must mention it. Bots are left out by user agent.
+- **Email subjects**: optional second subject per campaign, split by a hash of the contact and judged on clicks (opens are unreliable), with at least 200 delivered per subject. Simulated delivery never produces a winner.
+
+## Customer value and churn
+`src/domain/value.ts`: spending, first-year value (needs 30 customers known for a year) and a late / likely-lost rule based on the customer's own gap between orders, or the shop's typical gap (needs 20 repeat gaps). It is a rule, not a prediction model. The Radar proposes a check-in only for regular, late customers with email consent.
+
+## Industry starters and walkthrough
+`src/agents/packs.ts`: nine starting points added as normal draft agents. The walkthrough is a skippable five-stop panel, available again from the account menu.
+
 ## Coverage of the 27-part brief
 | Area | State |
 |---|---|
-| 1 Existing systems preserved; 2 navigation; 3 UI, light and dark themes | Done. Older screens keep their card layout. An interactive walkthrough is not built. |
+| 1 Existing systems preserved; 2 navigation; 3 UI, light and dark themes | Done. Older screens keep their card layout. Walkthrough built. |
 | 4 Arena boardroom | Built on existing Team, Debate, consult and @mentions. Agents can now submit proposals and check for existing work. |
 | 5 Business DNA; 6 Radar; 7 Autopilot; 9 Missions; 10 Simulator; 11 Revenue Doctor; 20 Briefing; 24 Control Centre | Done as described above. Radar does no open-web research: only your records and official APIs. |
 | 8, 23 Execution and page builder | Pages, forms, events and surveys done. Multi-page sites and custom mini-apps are not built. |
-| 12 Customers | Segments, scoring, carts and consent-based recovery. Lifetime value and churn prediction are not built. |
+| 12 Customers | Segments, scoring, carts and consent-based recovery. Value and a rule-based churn risk are built; a trained prediction model is not. |
 | 13 Products; 14 Partners | Ideas from bundles and repeated requests; existing affiliate programme. External partner search is not built. |
-| 15 Experiments | Existing post experiments. Page, price and email A/B tests are not built. |
+| 15 Experiments | Posts, pages and email subjects. Price and audience tests are not built. |
 | 16 Guardian | Existing checks plus the autonomy gate and page checks. Public reputation monitoring is not built. |
 | 17 Academy; 18 Gateway; 19 Impact; 22 Social | Academy and Impact are new. Gateway and social publishing are unchanged. |
-| 21 Marketplace | Custom agents, versions and import/export exist. No marketplace, third-party sandbox or industry packs. |
+| 21 Marketplace | Custom agents, versions and import/export exist. Nine industry starters. No marketplace or third-party sandbox. |
 | 25 Economics | Usage metering and hard AI limits exist. No plans, entitlements or billing. |
-| 26 Security | Existing controls. No multi-user roles, and backups depend on the host. |
+| 26 Security | Existing controls. Team roles are built. Backups depend on the host. |
 
 ## Not verified live
 No real AI model, social network, email, WhatsApp or store has been used with these features. Agent behaviour is tested with simulated models. Everything listed as deterministic is tested against a real PostgreSQL database.

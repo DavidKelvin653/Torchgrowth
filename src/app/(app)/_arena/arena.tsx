@@ -320,7 +320,7 @@ export function Arena({ data }: { data: ArenaData }) {
               className={cn("flex w-full items-center gap-2.5 rounded-[10px] px-2 py-2 text-left hover:bg-elevated disabled:opacity-50", choice === a.key && "bg-elevated")}>
               <AgentAvatar agent={a.key} size={30} pulse={a.working || (busy && pending?.agent === a.key)} />
               <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{AGENT_STYLE[a.key].short}</span>
-                <span className="block truncate text-[11px] text-muted">{!a.enabled ? "Switched off" : (busy && pending?.agent === a.key) || a.working ? "Working…" : a.lastActive ? `Active ${ago(a.lastActive)}` : "Ready"}</span></span>
+                <span suppressHydrationWarning className="block truncate text-[11px] text-muted">{!a.enabled ? "Switched off" : (busy && pending?.agent === a.key) || a.working ? "Working…" : a.lastActive ? `Active ${ago(a.lastActive)}` : "Ready"}</span></span>
               {a.calls24h > 0 && <span className="text-[11px] text-muted" title="Model calls in the last 24 hours">{a.calls24h}</span>}
             </button></li>
           ))}</ul>

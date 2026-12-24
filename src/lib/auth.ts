@@ -7,7 +7,7 @@ export const SESSION_COOKIE = "tg_session";
 export const WORKSPACE_COOKIE = "tg_ws";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14;
 
-export type SessionUser = { id: string; email: string; role: "owner"; csrfToken: string; sessionHash: string };
+export type SessionUser = { id: string; email: string; role: "owner" | "member"; csrfToken: string; sessionHash: string };
 
 export async function hashPassword(pw: string) {
   if (pw.length < 12) throw new Error("Password must be at least 12 characters");
@@ -37,7 +37,7 @@ export async function createSession(userId: string): Promise<{ token: string; ex
 export async function sessionFromToken(token: string | undefined | null): Promise<SessionUser | null> {
   if (!token || token.length > 200) return null;
   const idHash = sha256Hex(token + env().SESSION_SECRET);
-  const row = await q1<{ id: string; email: string; role: "owner"; csrf_token: string }>(
+  const row = await q1<{ id: string; email: string; role: "owner" | "member"; csrf_token: string }>(
     `UPDATE sessions s SET last_seen_at = now()
        FROM users u
       WHERE s.id_hash = $1 AND s.user_id = u.id AND s.expires_at > now() AND u.disabled_at IS NULL

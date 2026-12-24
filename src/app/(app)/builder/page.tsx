@@ -2,6 +2,8 @@ import Link from "next/link";
 import { BookOpen, FlaskConical, History, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import { requireWs } from "@/lib/page";
 import { getCustom, listCustom, listKnowledge, overlapReport, recentRuns, versions } from "@/agents/custom";
+import { PACKS, packConfig } from "@/agents/packs";
+import { Packs } from "./packs";
 import { catalogue as toolCatalogue } from "@/agents/custom-catalogue";
 import { catalogue as modelCatalogue } from "@/ai/gateway";
 import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
@@ -33,6 +35,7 @@ export default async function Builder({ searchParams }: { searchParams: Promise<
                 <Badge tone={TONE[a.status]}>{a.status}</Badge></Link></li>))}</ul>
               : <Empty title="No custom agents yet">Describe one above, or import an exported agent below.</Empty>}
           </Card>
+          <Card><CardTitle title="Industry starters" subtitle="Add one as a draft, teach it your facts, test it, then activate it." /><Packs packs={PACKS.map((p) => ({ id: p.id, industry: p.industry, role: p.role, teach: p.teach, agent: { handle: p.handle, name: p.name, icon: p.icon, color: p.color, config: packConfig(p) }, have: agents.find((a) => a.handle === p.handle)?.id ?? null }))} /></Card>
           <Card><CardTitle title="Import an agent" subtitle="A file exported from Agent Builder (torch-agent-export/1). Imports arrive as drafts." /><ImportAgent /></Card>
           <Card>
             <CardTitle icon={<ShieldCheck size={20} />} title="Guardian rules for custom agents" />

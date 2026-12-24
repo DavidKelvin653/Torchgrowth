@@ -99,6 +99,7 @@ export async function publishPage(workspaceId: string, userId: string, id: strin
   const bad = publishProblems(PageContent.parse(v.content));
   if (bad.length) throw new AppError("NOT_READY", bad.join(". "), 422);
   const r = await q1<{ slug: string }>(`UPDATE site_pages SET live_version=$3, published_by=$4, published_at=now(), updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING slug`, [workspaceId, id, version, userId]);
+  await q(`UPDATE page_experiments SET status='stopped', verdict='Ended because a new version was published.', ended_at=now() WHERE page_id=$1 AND status='running'`, [id]);
   await audit({ workspaceId, actor: `user:${userId}`, action: "page.publish", entityType: "page", entityId: id, metadata: { version } });
   return { slug: r!.slug, version };
 }
@@ -120,8 +121,11 @@ export const countView = (id: string) => q(`UPDATE site_pages SET views=views+1 
  * lifts an earlier unsubscribe. Marketing consent is a separate, unticked box with its wording stored as evidence.
  */
 export async function submitForm(slug: string, raw: unknown) {
-  const b = z.object({ answers: z.record(z.string().max(30), z.union([z.string().max(3000), z.number()])), marketing: z.boolean().default(false), website: z.string().max(0).default("") }).strict().parse(raw);
-  const p = await publicPage(slug);
+  const b = z.object({ answers: z.record(z.string().max(30), z.union([z.string().max(3000), z.number()])), marketing: z.boolean().default(false), website: z.string().max(0).default(""), test: z.object({ id: z.string().uuid(), arm: z.enum(["A", "B"]) }).strict().nullable().default(null) }).strict().parse(raw);
+  const live = await publicPage(slug);
+  // In an A/B test the visitor answers the form of the version they were shown.
+  const t = live && b.test ? await q1<{ version: number; content: unknown }>(`SELECT v.version, v.content FROM page_experiments e JOIN site_page_versions v ON v.page_id=e.page_id AND v.version=CASE $3 WHEN 'A' THEN e.version_a ELSE e.version_b END WHERE e.id=$1 AND e.page_id=$2 AND e.status='running'`, [b.test.id, live.id, b.test.arm]) : null;
+  const p = live && t ? { ...live, version: t.version, content: PageContent.parse(t.content) } : live;
   const form = p?.content.blocks.find((x): x is FormBlock => x.type === "form");
   if (!p || !form) throw notFound("Form");
   const clean: Record<string, string | number> = {};
@@ -148,9 +152,9 @@ export async function submitForm(slug: string, raw: unknown) {
       if (own) await recordConsent(p.workspace_id, "public:page", contactId, { channel: "email", purpose: "marketing", status: "granted", source: "page form", evidence: `Ticked "${consentText(p.brand)}" on ${new URL(env().APP_BASE_URL).origin}/p/${slug} (version ${p.version}). Address not verified by email.` }, c);
       await logInteraction(p.workspace_id, contactId, "signup", `Sent the form on "${p.title}"`, { refType: "page", refId: p.id }, c);
     }
-    await q(`INSERT INTO site_submissions(workspace_id, page_id, contact_id, answers, marketing_consent) VALUES ($1,$2,$3,$4,$5)`, [p.workspace_id, p.id, contactId, JSON.stringify(clean), consent], c);
+    await q(`INSERT INTO site_submissions(workspace_id, page_id, contact_id, answers, marketing_consent, experiment_id, arm) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [p.workspace_id, p.id, contactId, JSON.stringify(clean), consent, t ? b.test!.id : null, t ? b.test!.arm : null], c);
   });
   return { ok: true as const, thanks: form.thanks };
 }
 export const consentText = (brand: string) => `${brand} may email me news and offers. I can unsubscribe at any time.`;
-export const submissions = (workspaceId: string, pageId: string) => q<{ id: string; answers: Record<string, string | number>; marketing_consent: boolean; created_at: Date }>(`SELECT id, answers, marketing_consent, created_at FROM site_submissions WHERE workspace_id=$1 AND page_id=$2 ORDER BY created_at DESC LIMIT 200`, [workspaceId, pageId]);
+export const submissions = (workspaceId: string, pageId: string) => q<{ id: string; answers: Record<string, string | number>; marketing_consent: boolean; arm: string | null; created_at: Date }>(`SELECT id, answers, marketing_consent, arm, created_at FROM site_submissions WHERE workspace_id=$1 AND page_id=$2 ORDER BY created_at DESC LIMIT 200`, [workspaceId, pageId]);

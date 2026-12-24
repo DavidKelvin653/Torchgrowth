@@ -6,6 +6,8 @@ import { q1 } from "@/lib/db";
 import { AppProvider } from "@/components/client";
 import { AreaTabs, BottomNav, CommandPalette, ProfileMenu, SearchTrigger, SideNav, WorkspaceSwitcher } from "@/components/nav";
 import { Badge } from "@/components/ui";
+import { Tour } from "@/components/tour";
+import { ROLE_INFO } from "@/lib/roles";
 import { LogoutButton } from "./logout-button";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +33,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const stop = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);
   const checklist = ws ? await setupChecklist(ws.id) : [];
   const done = checklist.filter((c) => c.done).length;
-  const pins = (await q1<{ pins: string[] }>(`SELECT pins FROM user_prefs WHERE user_id=$1`, [user.id]))?.pins ?? [];
+  const prefs = await q1<{ pins: string[]; tour_done: boolean }>(`SELECT pins, tour_done FROM user_prefs WHERE user_id=$1`, [user.id]);
+  const pins = prefs?.pins ?? [];
   const decisions = ws ? (await q1<{ n: number }>(`SELECT ((SELECT count(*) FROM agent_approvals WHERE workspace_id=$1 AND status='pending' AND expires_at > now()) + (SELECT count(*) FROM proposals WHERE workspace_id=$1 AND status='pending' AND expires_at > now()))::int n`, [ws.id]))!.n : 0;
   const project = ws ? await q1<{ id: string; name: string; launch_at: Date; published: boolean; status: string; product: string }>(
     `SELECT l.id, l.name, l.launch_at, l.published, l.status, p.name product FROM launches l JOIN products p ON p.id=l.product_id
@@ -84,13 +87,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <Bell size={20} />
                 {!!unread?.n && <span className="absolute right-2 top-2 grid min-w-4 place-items-center rounded-full bg-ember px-1 text-[10px] font-bold text-black">{unread.n > 9 ? "9+" : unread.n}</span>}
               </Link>
-              <ProfileMenu email={user.email} />
+              <ProfileMenu email={user.email} role={ws ? ROLE_INFO[ws.role].label : "Owner"} />
             </div>
           </header>
           <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-4 sm:px-6 md:pb-10"><AreaTabs pins={pins} />{children}</main>
         </div>
       </div>
       <CommandPalette />
+      {ws && <Tour done={prefs?.tour_done ?? false} />}
       <BottomNav decisions={decisions} />
     </AppProvider>
   );

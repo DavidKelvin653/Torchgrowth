@@ -39,7 +39,7 @@ if (process.argv.includes("--reset-password")) {
 } else {
   const u = await q1<{ id: string }>(`INSERT INTO users(email, password_hash) VALUES ($1,$2) RETURNING id`, [email, hash]);
   const ws = await q1<{ id: string }>(`INSERT INTO workspaces(owner_id, name, timezone) VALUES ($1,'Money Mechanics',$2) RETURNING id`, [u!.id, env().APP_DEFAULT_TIMEZONE]);
-  await q(`INSERT INTO workspace_members(workspace_id, user_id) VALUES ($1,$2)`, [ws!.id, u!.id]);
+  await q(`INSERT INTO workspace_members(workspace_id, user_id, role) VALUES ($1,$2,'owner')`, [ws!.id, u!.id]);
   console.log(`Owner ${email} created with a starter workspace "Money Mechanics" (rename it in Settings).`);
 }
 await closePool();

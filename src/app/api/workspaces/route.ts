@@ -15,7 +15,7 @@ export const POST = authed(async ({ req, user }) => {
   const b = await body(req, Create);
   const ws = await tx(async (c) => {
     const w = await q1<{ id: string }>(`INSERT INTO workspaces(owner_id, name, timezone) VALUES ($1,$2,$3) RETURNING id`, [user.id, b.name, b.timezone], c);
-    await q(`INSERT INTO workspace_members(workspace_id, user_id) VALUES ($1,$2)`, [w!.id, user.id], c);
+    await q(`INSERT INTO workspace_members(workspace_id, user_id, role) VALUES ($1,$2,'owner')`, [w!.id, user.id], c);
     await audit({ workspaceId: w!.id, actor: `user:${user.id}`, action: "workspace.create", entityType: "workspace", entityId: w!.id }, c);
     return w!;
   });

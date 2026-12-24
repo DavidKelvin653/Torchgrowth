@@ -572,6 +572,53 @@ test("T31: Business DNA, autonomy and a proposal decided from the briefing", asy
   await expect(page.getByText("Accepted. Open it to finish the work.")).toBeVisible();
 });
 
+test("T32: an invited Editor joins, can draft, and is refused publishing and team changes", async ({ page, browser }) => {
+  await login(page);
+  await page.goto("/people");
+  await page.getByLabel("Email").fill("editor@e2e.test");
+  await page.getByRole("button", { name: "Create invitation" }).click();
+  const link = await page.getByLabel("Invitation link").inputValue();
+  const ctx = await browser.newContext();
+  const ed = await ctx.newPage();
+  await ed.goto(link);
+  await expect(ed.getByRole("heading", { name: /^Join .* on Torch Growth$/ })).toBeVisible();
+  await ed.getByLabel("Choose a password").fill("editor-password-123");
+  await ed.getByRole("button", { name: "Join" }).click();
+  await ed.waitForURL((u) => u.pathname === "/");
+  // T33: a new person is offered the walkthrough, and closing it is remembered.
+  const tour = ed.getByRole("region", { name: "Walkthrough" });
+  await tour.getByRole("button", { name: "Start" }).click();
+  await expect(ed).toHaveURL(/\/dna$/);
+  await expect(tour.getByText("Step 1 of 5")).toBeVisible();
+  const saved = ed.waitForResponse("**/api/prefs");
+  await tour.getByRole("button", { name: "Close walkthrough" }).click();
+  await saved;
+  await ed.goto("/pages");
+  await expect(tour).toBeHidden();
+  await ed.getByLabel("Page name").fill("Editor page");
+  await ed.getByRole("button", { name: "Create page" }).click();
+  await expect(ed).toHaveURL(/\/pages\?p=/);
+  ed.on("dialog", (d) => void d.accept());
+  await ed.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(ed.getByText("Your role (Editor) cannot do this. Ask a Manager.")).toBeVisible();
+  await ed.goto("/people");
+  await expect(ed.getByRole("button", { name: "Create invitation" })).toHaveCount(0);
+  await ed.goto("/team");
+  await ed.getByText("Assistant", { exact: true }).click();
+  await ed.getByRole("button", { name: "Set to Assistant" }).click();
+  await expect(ed.getByText(/Your role \(Editor\) cannot do this/)).toBeVisible();
+  await ed.goto(link);
+  await expect(ed.getByRole("heading", { name: "This invitation no longer works" })).toBeVisible();
+  // Removal takes effect on the next request.
+  page.on("dialog", (d) => void d.accept());
+  await page.reload();
+  await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("editor@e2e.test")).toHaveCount(0);
+  await ed.goto("/crm");
+  await expect(ed).toHaveURL(/\/settings\?setup=1/);
+  await ctx.close();
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
@@ -579,7 +626,7 @@ test("T26: worker offline is shown", async ({ page }) => {
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
+const PAGES = ["/", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });
@@ -594,7 +641,7 @@ for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["76
         const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(overflow, `${path} overflows by ${overflow}px at ${width}px`).toBeLessThanOrEqual(1);
         if (label === "390" || label === "1440") {
-          const name = path === "/" ? "arena" : path.slice(1);
+          const name = path === "/" ? "arena" : path.slice(1).replace(/\W+/g, "-");
           fs.mkdirSync("docs/screenshots", { recursive: true });
           await tab.screenshot({ path: `docs/screenshots/mock-${name}-${label}.png`, fullPage: label === "390" });
         }

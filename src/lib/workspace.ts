@@ -1,5 +1,6 @@
 import { q, q1, type Queryable, pool } from "./db";
 import { notFound } from "./errors";
+import type { Role } from "./roles";
 
 export type Workspace = {
   id: string;
@@ -8,13 +9,14 @@ export type Workspace = {
   brand_settings: Record<string, unknown>;
   daily_post_cap: number;
   status: string;
+  role: Role;
 };
 
 /** Returns the workspace only if the user is a member. Throws 404 otherwise (no existence leak). */
 export async function requireWorkspace(userId: string, workspaceId: string | null | undefined, c: Queryable = pool()): Promise<Workspace> {
   if (!workspaceId || !/^[0-9a-f-]{36}$/i.test(workspaceId)) throw notFound("Workspace");
   const ws = await q1<Workspace>(
-    `SELECT w.id, w.name, w.timezone, w.brand_settings, w.daily_post_cap, w.status
+    `SELECT w.id, w.name, w.timezone, w.brand_settings, w.daily_post_cap, w.status, m.role
        FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
       WHERE w.id = $1 AND m.user_id = $2 AND w.status = 'ACTIVE'`,
     [workspaceId, userId],
@@ -26,7 +28,7 @@ export async function requireWorkspace(userId: string, workspaceId: string | nul
 
 export async function listWorkspaces(userId: string): Promise<Workspace[]> {
   return q<Workspace>(
-    `SELECT w.id, w.name, w.timezone, w.brand_settings, w.daily_post_cap, w.status
+    `SELECT w.id, w.name, w.timezone, w.brand_settings, w.daily_post_cap, w.status, m.role
        FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
       WHERE m.user_id = $1 AND w.status = 'ACTIVE' ORDER BY w.created_at`,
     [userId],

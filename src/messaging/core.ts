@@ -5,7 +5,8 @@ import { q, q1, tx } from "@/lib/db";
 import { env } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
 import { audit, notify } from "@/lib/audit";
-import { decryptSecret, encryptSecret, randomToken } from "@/lib/crypto";
+import { decryptSecret, encryptSecret, randomToken, sha256Hex } from "@/lib/crypto";
+import { twoProportionP } from "@/domain/growth";
 import { canMessage, consentState, logInteraction, recordConsent, segmentContacts, suppress, type SegmentRulesT } from "@/domain/customers";
 import { assertLive, sendEmail, sendWhatsApp, simulatedOutcome, type ProviderKind } from "./providers";
 import { renderEmail, renderWhatsApp, templateVariables, toPositional, values } from "./render";
@@ -140,11 +141,12 @@ export async function reviewTemplate(workspaceId: string, userId: string, id: st
 
 // ---- campaigns ------------------------------------------------------------------------------------
 export async function createCampaign(workspaceId: string, actor: string, raw: unknown) {
-  const i = z.object({ channel: z.enum(["email", "whatsapp"]), name: z.string().trim().min(1).max(120), templateId: z.string().uuid(), segmentId: z.string().uuid().nullable().default(null) }).strict().parse(raw);
+  const i = z.object({ channel: z.enum(["email", "whatsapp"]), name: z.string().trim().min(1).max(120), templateId: z.string().uuid(), segmentId: z.string().uuid().nullable().default(null), subjectB: z.string().trim().min(1).max(150).nullable().default(null) }).strict().parse(raw);
+  if (i.subjectB && i.channel !== "email") throw new AppError("EMAIL_ONLY", "Subject tests are for email only", 422);
   const t = await q1<{ channel: string }>(`SELECT channel FROM message_templates WHERE workspace_id=$1 AND id=$2`, [workspaceId, i.templateId]);
   if (!t || t.channel !== i.channel) throw notFound("Template for this channel");
   if (i.segmentId && !(await q1(`SELECT 1 FROM segments WHERE workspace_id=$1 AND id=$2`, [workspaceId, i.segmentId]))) throw notFound("Segment");
-  const r = await q1<{ id: string }>(`INSERT INTO message_campaigns(workspace_id, channel, name, template_id, segment_id, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [workspaceId, i.channel, i.name, i.templateId, i.segmentId, actor]);
+  const r = await q1<{ id: string }>(`INSERT INTO message_campaigns(workspace_id, channel, name, template_id, segment_id, created_by, subject_b) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [workspaceId, i.channel, i.name, i.templateId, i.segmentId, actor, i.subjectB]);
   await audit({ workspaceId, actor, action: "messaging.campaign_create", entityType: "message_campaign", entityId: r!.id });
   return { id: r!.id };
 }
@@ -163,7 +165,7 @@ export async function previewAudience(workspaceId: string, campaignId: string) {
   return { eligible: eligible.length, excludedNoConsentOrSuppressed: Math.max(0, total - eligible.length) };
 }
 
-type CampaignRow = { id: string; workspace_id: string; channel: Ch; name: string; template_id: string; segment_id: string | null; status: string; scheduled_at: Date | null; approved_at: Date | null };
+type CampaignRow = { id: string; workspace_id: string; channel: Ch; name: string; template_id: string; segment_id: string | null; status: string; scheduled_at: Date | null; approved_at: Date | null; subject_b: string | null };
 async function campaign(workspaceId: string, id: string) {
   const c = await q1<CampaignRow>(`SELECT * FROM message_campaigns WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
   if (!c) throw notFound("Campaign");
@@ -204,7 +206,7 @@ function quietDelay(ch: ChannelRow, tz: string, at: Date): Date {
 }
 
 /** Creates one queued message for a contact from a template (rendered now; checked again at send time). */
-export async function queueMessage(c: PoolClient, ws: { id: string; name: string; timezone: string }, ch: ChannelRow, contact: { id: string; name: string | null; company: string | null; email: string | null; phone: string | null }, t: { id: string; category: string; subject: string | null; body: string; variables: string[] }, ref: { campaignId?: string; sequenceId?: string; threadId?: string }) {
+export async function queueMessage(c: PoolClient, ws: { id: string; name: string; timezone: string }, ch: ChannelRow, contact: { id: string; name: string | null; company: string | null; email: string | null; phone: string | null }, t: { id: string; category: string; subject: string | null; body: string; variables: string[] }, ref: { campaignId?: string; sequenceId?: string; threadId?: string; variant?: "A" | "B" }) {
   const purpose = purposeOf(t.category);
   const address = ch.channel === "email" ? contact.email : contact.phone;
   if (!address) return null;
@@ -217,9 +219,9 @@ export async function queueMessage(c: PoolClient, ws: { id: string; name: string
     subject = r.subject; body = r.text; links = r.links;
   } else body = renderWhatsApp(t.body, t.variables, v).text;
   const notBefore = quietDelay(ch, ws.timezone, new Date());
-  const r = await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, campaign_id, sequence_id, template_id, thread_id, purpose, address, subject, body, status, provider, simulated, token, links, not_before)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'queued',$12,$13,$14,$15,$16) ON CONFLICT DO NOTHING RETURNING id`,
-    [ws.id, ch.channel, contact.id, ref.campaignId ?? null, ref.sequenceId ?? null, t.id, ref.threadId ?? null, purpose, address, subject, body, ch.provider, ch.provider === "simulated", token, links, notBefore], c);
+  const r = await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, campaign_id, sequence_id, template_id, thread_id, purpose, address, subject, body, status, provider, simulated, token, links, not_before, variant)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'queued',$12,$13,$14,$15,$16,$17) ON CONFLICT DO NOTHING RETURNING id`,
+    [ws.id, ch.channel, contact.id, ref.campaignId ?? null, ref.sequenceId ?? null, t.id, ref.threadId ?? null, purpose, address, subject, body, ch.provider, ch.provider === "simulated", token, links, notBefore, ref.variant ?? null], c);
   return r?.id ?? null;
 }
 
@@ -236,7 +238,11 @@ export async function startDueCampaigns(at?: Date) {
       const ch = (await q1<ChannelRow>(`SELECT * FROM messaging_channels WHERE workspace_id=$1 AND channel=$2`, [camp.workspace_id, camp.channel], c))!;
       const t = (await q1<{ id: string; category: string; subject: string | null; body: string; variables: string[] }>(`SELECT id, category, subject, body, variables FROM message_templates WHERE id=$1`, [camp.template_id], c))!;
       const audience = await segmentContacts(camp.workspace_id, await audienceRules(camp.workspace_id, camp.channel, purposeOf(t.category), camp.segment_id), 20000, c);
-      for (const contact of audience) if (await queueMessage(c, ws, ch, contact, t, { campaignId: camp.id })) queued++;
+      for (const contact of audience) {
+        // The audience is sorted by score, so the split uses a hash of the contact, not its position.
+        const variant = camp.subject_b ? (parseInt(sha256Hex(`${camp.id}:${contact.id}`).slice(0, 8), 16) % 2 ? "B" as const : "A" as const) : undefined;
+        if (await queueMessage(c, ws, ch, contact, variant === "B" ? { ...t, subject: camp.subject_b } : t, { campaignId: camp.id, variant })) queued++;
+      }
     });
   }
   return { started: due.length, queued };
@@ -376,6 +382,15 @@ export async function unsubscribe(token: string) {
 }
 
 // ---- analytics ------------------------------------------------------------------------------------
+/** Subject tests are judged on clicks, not opens: mail apps load images by themselves, so open counts mislead. */
+export const SUBJECT_MIN = 200;
+export function judgeSubjects(a: string, b: string, arms: { variant: "A" | "B"; delivered: number; clicked: number }[], simulated: boolean) {
+  const of = (v: "A" | "B") => arms.find((x) => x.variant === v) ?? { variant: v, delivered: 0, clicked: 0 };
+  const A = of("A"), B = of("B"), p = twoProportionP(A.clicked, A.delivered, B.clicked, B.delivered);
+  const verdict = simulated ? "Simulated delivery, so this says nothing about real readers." : Math.min(A.delivered, B.delivered) < SUBJECT_MIN ? `Needs ${SUBJECT_MIN} delivered per subject before judging.` : p !== null && p < 0.05 ? `Subject ${A.clicked / A.delivered > B.clicked / B.delivered ? "A" : "B"} got more clicks, and chance is an unlikely explanation.` : "No clear difference.";
+  return { arms: [{ ...A, subject: a }, { ...B, subject: b }], verdict };
+}
+
 export async function campaignReport(workspaceId: string, id: string) {
   const c = await campaign(workspaceId, id);
   const s = await q1<{ total: number; queued: number; sent: number; delivered: number; read: number; bounced: number; complained: number; failed: number; blocked: number; clicked: number; unsubscribed: number; simulated: number }>(`SELECT count(*)::int total, count(*) FILTER (WHERE status='queued')::int queued, count(*) FILTER (WHERE status IN ('sent','delivered','read','bounced','complained'))::int sent,
@@ -384,7 +399,8 @@ export async function campaignReport(workspaceId: string, id: string) {
       count(*) FILTER (WHERE clicks > 0)::int clicked, count(*) FILTER (WHERE unsubscribed_at IS NOT NULL)::int unsubscribed, count(*) FILTER (WHERE simulated)::int simulated FROM outbound_messages WHERE campaign_id=$1`, [id]);
   const reasons = await q<{ reason: string; n: number }>(`SELECT reason, count(*)::int n FROM outbound_messages WHERE campaign_id=$1 AND status IN ('blocked','skipped','failed') GROUP BY reason ORDER BY 2 DESC LIMIT 8`, [id]);
   const rate = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : null);
-  return { campaign: { id: c.id, name: c.name, channel: c.channel, status: c.status, scheduledAt: c.scheduled_at }, ...s!, deliveryRate: rate(s!.delivered, s!.sent), clickRate: rate(s!.clicked, s!.delivered), unsubscribeRate: rate(s!.unsubscribed, s!.delivered), blockedReasons: reasons,
+  const arms = c.subject_b ? await q<{ variant: "A" | "B"; delivered: number; clicked: number }>(`SELECT variant, count(*) FILTER (WHERE status IN ('delivered','read'))::int delivered, count(*) FILTER (WHERE clicks > 0)::int clicked FROM outbound_messages WHERE campaign_id=$1 AND variant IS NOT NULL GROUP BY variant ORDER BY variant`, [id]) : [];
+  return { subjectTest: c.subject_b ? judgeSubjects((await q1<{ subject: string | null }>(`SELECT subject FROM message_templates WHERE id=$1`, [c.template_id]))?.subject ?? "", c.subject_b, arms, s!.simulated > 0) : null, campaign: { id: c.id, name: c.name, channel: c.channel, status: c.status, scheduledAt: c.scheduled_at }, ...s!, deliveryRate: rate(s!.delivered, s!.sent), clickRate: rate(s!.clicked, s!.delivered), unsubscribeRate: rate(s!.unsubscribed, s!.delivered), blockedReasons: reasons,
     simulated: s!.simulated > 0, note: s!.simulated > 0 ? "SIMULATED: no message left this server. Delivery outcomes come from the simulator; clicks and unsubscribes are real actions taken in the simulated inbox." : "Live provider results." };
 }
 

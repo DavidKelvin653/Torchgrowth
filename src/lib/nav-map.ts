@@ -62,6 +62,7 @@ export const AREAS: Area[] = [
 /** Account menu: configuration, not daily work. */
 export const ACCOUNT_PAGES: NavPage[] = [
   { href: "/settings", label: "Settings", hint: "Account, workspace and emergency stop" },
+  { href: "/people", label: "People", hint: "Invite your team and set roles" },
   { href: "/connections", label: "Connected accounts", hint: "Social accounts and permissions" },
   { href: "/brand", label: "Brand", hint: "Colours, voice and audiences" },
   { href: "/portfolio", label: "All brands", hint: "Compare your brands" },

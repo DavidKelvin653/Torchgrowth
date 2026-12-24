@@ -25,7 +25,7 @@ export async function seedOwner(email = "owner@example.test") {
 
 export async function seedWorkspace(ownerId: string, name = "Money Mechanics", tz = "Africa/Lagos") {
   const w = await q1<{ id: string }>(`INSERT INTO workspaces(owner_id, name, timezone, brand_settings) VALUES ($1,$2,$3,$4) RETURNING id`, [ownerId, name, tz, JSON.stringify({ brandName: name, defaultHashtags: ["BusinessEducation"] })]);
-  await q(`INSERT INTO workspace_members(workspace_id, user_id) VALUES ($1,$2)`, [w!.id, ownerId]);
+  await q(`INSERT INTO workspace_members(workspace_id, user_id, role) VALUES ($1,$2,'owner')`, [w!.id, ownerId]);
   return w!.id;
 }
 

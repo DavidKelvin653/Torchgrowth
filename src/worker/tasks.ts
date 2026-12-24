@@ -114,6 +114,11 @@ export const taskList: TaskList = {
     const { scanAll } = await import("@/domain/radar");
     log("info", "opportunity radar", await scanAll());
   },
+  page_tests: async () => {
+    const { evaluateTests } = await import("@/domain/page-tests");
+    const n = await evaluateTests();
+    if (n) log("info", "page tests concluded", { n });
+  },
   briefings: async () => {
     const { briefingTick } = await import("@/domain/briefing");
     const { measureImpact } = await import("@/domain/proposals");
@@ -150,6 +155,7 @@ export const crontab = [
   "13 * * * * affiliate_accrual ?max=1&jobKey=affiliate_accrual&jobKeyMode=replace",
   "43 6 * * * messaging_daily ?max=1&jobKey=messaging_daily&jobKeyMode=replace",
   "11 */6 * * * opportunity_radar ?max=1&jobKey=opportunity_radar&jobKeyMode=replace",
+  "33 * * * * page_tests ?max=1&jobKey=page_tests&jobKeyMode=replace",
   "3 * * * * briefings ?max=1&jobKey=briefings&jobKeyMode=replace",
   "17 3 * * * memory_maintenance ?max=1&jobKey=memory_maintenance&jobKeyMode=replace",
 ].join("\n");

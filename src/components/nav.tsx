@@ -6,6 +6,7 @@ import { Bot, ChartNoAxesCombined, ChevronDown, Flame, LayoutGrid, LogOut, Monit
 import { ACCOUNT_PAGES, ALL_PAGES, AREAS, QUICK_ACTIONS, areaOf, isActive, type Area } from "@/lib/nav-map";
 import { cn } from "./ui";
 import { useApi } from "./client";
+import { startTour } from "./tour";
 
 const ICON: Record<string, typeof Flame> = { arena: Flame, growth: Rocket, workspace: LayoutGrid, insights: ChartNoAxesCombined, agents: Bot };
 const OPEN_PALETTE = "torch:palette";
@@ -206,7 +207,7 @@ export function BottomNav({ decisions }: { decisions: number }) {
 }
 
 /** Avatar menu: real account email, settings and sign-out. */
-export function ProfileMenu({ email }: { email: string }) {
+export function ProfileMenu({ email, role }: { email: string; role: string }) {
   const path = usePathname();
   const api = useApi();
   const [open, setOpen] = useState(false);
@@ -224,12 +225,13 @@ export function ProfileMenu({ email }: { email: string }) {
     <div ref={ref} className="relative">
       <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label="Account menu" className="flex items-center gap-2.5 rounded-full">
         <span className="grid size-11 place-items-center rounded-full border-2 border-ember/70 bg-gradient-to-br from-ember/40 to-ember/5 text-sm font-bold text-fg shadow-[0_0_16px_-4px_rgba(255,106,39,.7)]">{initial}</span>
-        <span className="hidden text-left leading-tight xl:block"><span className="block max-w-[160px] truncate text-sm font-semibold">{name}</span><span className="block text-xs text-muted">Owner</span></span>
+        <span className="hidden text-left leading-tight xl:block"><span className="block max-w-[160px] truncate text-sm font-semibold">{name}</span><span className="block text-xs text-muted">{role}</span></span>
       </button>
       {open && (
         <div role="menu" className="card absolute right-0 top-12 z-50 w-64 p-2">
           <p className="truncate px-3 py-2 text-xs text-muted" title={email}>Signed in as<br /><span className="text-sm text-fg">{email}</span></p>
           {ACCOUNT_PAGES.map((p) => <Link key={p.href} role="menuitem" href={p.href} aria-current={isActive(path, p.href) ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-10 items-center rounded-[10px] px-3 text-sm hover:bg-elevated aria-[current]:text-ember">{p.label}</Link>)}
+          <button role="menuitem" onClick={() => { setOpen(false); startTour(); }} className="flex min-h-10 w-full items-center rounded-[10px] px-3 text-left text-sm hover:bg-elevated">Walkthrough</button>
           <ThemePicker />
           <button role="menuitem" className="flex min-h-11 w-full items-center gap-2 rounded-[10px] px-3 text-left text-sm text-ember hover:bg-elevated"
             onClick={async () => { await api("/api/auth/logout", { method: "POST" }); window.location.href = "/login"; }}>

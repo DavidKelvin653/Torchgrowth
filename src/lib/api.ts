@@ -7,6 +7,8 @@ import { SESSION_COOKIE, sessionFromToken, type SessionUser } from "./auth";
 import { env } from "./env";
 import { log } from "./log";
 import { safeEqual } from "./crypto";
+import { q1 } from "./db";
+import { atLeast, INSTALLATION, needed, PERSONAL, ROLE_INFO, usesOp, type Role } from "./roles";
 
 type Ctx<P> = { req: NextRequest; user: SessionUser; params: P; requestId: string };
 
@@ -36,6 +38,23 @@ function checkCsrf(req: NextRequest, user: SessionUser) {
   if (!token || !safeEqual(token, user.csrfToken)) throw new AppError("CSRF_REJECTED", "Missing or invalid CSRF token", 403);
 }
 
+/** The single role gate for state-changing requests (rules in roles.ts). */
+async function checkRole(req: NextRequest, user: SessionUser, params: Record<string, string>) {
+  const path = req.nextUrl.pathname.replace(/\/+$/, "");
+  if (PERSONAL.some((r) => r.test(path))) return;
+  if (INSTALLATION.some((r) => r.test(path))) {
+    if (user.role !== "owner") throw new AppError("FORBIDDEN_ROLE", "Only the owner of this installation can do this", 403);
+    return;
+  }
+  // The brand comes from the header, except for routes about a brand itself.
+  const workspaceId = /^\/api\/workspaces\//.test(path) ? params.id : req.headers.get("x-workspace-id");
+  const m = workspaceId && /^[0-9a-f-]{36}$/i.test(workspaceId) ? await q1<{ role: Role }>(`SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, [workspaceId, user.id]) : null;
+  if (!m) throw new AppError("NOT_FOUND", "Workspace not found", 404);
+  const op = usesOp(path) ? ((await req.clone().json().catch(() => null)) as { op?: unknown } | null)?.op : undefined;
+  const need = needed(path, req.method, op);
+  if (!atLeast(m.role, need)) throw new AppError("FORBIDDEN_ROLE", `Your role (${ROLE_INFO[m.role].label}) cannot do this. Ask a ${ROLE_INFO[need].label}.`, 403);
+}
+
 export async function currentUser(): Promise<SessionUser | null> {
   const jar = await cookies();
   return sessionFromToken(jar.get(SESSION_COOKIE)?.value);
@@ -48,8 +67,8 @@ export function authed<P = Record<string, string>>(fn: (ctx: Ctx<P>) => Promise<
     try {
       const user = await currentUser();
       if (!user) throw new AppError("UNAUTHENTICATED", "Sign in required", 401);
-      if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) checkCsrf(req, user);
       const params = (await routeCtx.params) ?? ({} as P);
+      if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) { checkCsrf(req, user); await checkRole(req, user, params as Record<string, string>); }
       const out = await fn({ req, user, params, requestId });
       if (out instanceof Response) {
         out.headers.set("x-request-id", requestId);

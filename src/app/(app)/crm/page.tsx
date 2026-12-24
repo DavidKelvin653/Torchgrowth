@@ -1,9 +1,11 @@
 import Link from "next/link";
-import { Contact, Handshake, Users } from "lucide-react";
+import { Contact, Gem, Handshake, Users } from "lucide-react";
 import { requireWs } from "@/lib/page";
 import { q } from "@/lib/db";
 import { consentState, getContact, listSegments, pipeline, rescore, searchContacts, STAGES, timeline } from "@/domain/customers";
 import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
+import { customerValue } from "@/domain/value";
+import { CustomerValue } from "./value";
 import { AddContact, ConsentForm, ContactActions, DealForm, ImportSignups, MoveDeal, NoteForm, SegmentBuilder } from "./forms";
 
 export const metadata = { title: "Customers" };
@@ -12,14 +14,14 @@ const LC: Record<string, "ok" | "info" | "muted" | "warn"> = { customer: "ok", l
 export default async function Crm({ searchParams }: { searchParams: Promise<{ tab?: string; c?: string; q?: string }> }) {
   const { ws } = await requireWs();
   const sp = await searchParams;
-  const tab = ["pipeline", "segments"].includes(sp.tab ?? "") ? sp.tab! : "contacts";
+  const tab = ["value", "pipeline", "segments"].includes(sp.tab ?? "") ? sp.tab! : "contacts";
   const contacts = tab === "contacts" ? await searchContacts(ws.id, { query: sp.q, limit: 100 }) : [];
   const sel = sp.c && /^[0-9a-f-]{36}$/.test(sp.c) ? await getContact(ws.id, sp.c).catch(() => null) : null;
   const detail = sel ? { consents: await consentState(sel.id), events: await timeline(ws.id, sel.id, 40), why: await rescore(sel.id), deals: await q<{ id: string; title: string; stage: string; value: string | null; currency: string | null }>(`SELECT id, title, stage, value::text, currency FROM deals WHERE contact_id=$1 ORDER BY created_at DESC`, [sel.id]) } : null;
   const totals = await q<{ lifecycle: string; n: number }>(`SELECT lifecycle, count(*)::int n FROM contacts WHERE workspace_id=$1 GROUP BY 1`, [ws.id]);
   const pipe = tab === "pipeline" ? await pipeline(ws.id) : null;
   const segments = tab === "segments" ? await listSegments(ws.id) : [];
-  const tabs = [["contacts", "Contacts", Users], ["pipeline", "Pipeline", Handshake], ["segments", "Segments", Contact]] as const;
+  const tabs = [["contacts", "Contacts", Users], ["value", "Value", Gem], ["pipeline", "Pipeline", Handshake], ["segments", "Segments", Contact]] as const;
   return (
     <>
       <PageHeader title="Customers" subtitle="One record per person across sign-ups, email, WhatsApp, sales and support, with consent evidence. Agents (CRM and Sales) only see masked emails and phone numbers." />
@@ -65,6 +67,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ ta
           </div>
         </div>
       )}
+      {tab === "value" && <CustomerValue v={await customerValue(ws.id)} tz={ws.timezone} />}
       {tab === "pipeline" && pipe && (
         <>
           <p className="mb-3 text-sm text-muted">Win rate: {pipe.winRate === null ? "— (no closed deals yet)" : `${Math.round(pipe.winRate * 100)}%`}. Open deals from a contact's page.</p>

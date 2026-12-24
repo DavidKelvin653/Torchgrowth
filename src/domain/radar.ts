@@ -2,6 +2,7 @@ import { q, q1 } from "@/lib/db";
 import { log } from "@/lib/log";
 import { autoStart, propose, type ProposalInput } from "./proposals";
 import { keywordReport } from "./seo";
+import { customerValue } from "./value";
 import { money, primaryCurrency } from "./metrics";
 import type { z } from "zod";
 
@@ -23,6 +24,11 @@ export async function detect(workspaceId: string): Promise<Found[]> {
   const quiet = (await q1<{ n: number; ok: number }>(`SELECT count(*)::int n, count(*) FILTER (WHERE ${consent})::int ok FROM contacts c WHERE c.workspace_id=$1 AND c.lifecycle='customer' AND COALESCE(c.last_activity_at, c.created_at) < now() - interval '60 days'`, [workspaceId]))!;
   if (quiet.ok >= 10) out.push({ key: "recover_customers", kind: "customer_recovery", title: `Win back ${quiet.ok} quiet customers`, discovered: `${quiet.n} customers have been inactive for 60 days; ${quiet.ok} of them agreed to marketing email.`, why: "They already bought once, so no new audience is needed.", impact: "Repeat purchases from past customers.", risks: "Too many reminders cause unsubscribes. Keep it to a short sequence.", metric: "repeat_rate",
     evidence: [{ label: "Inactive customers", value: String(quiet.n), source: src }, { label: "With email consent", value: String(quiet.ok), source: "Consent records" }], scores: { impact: 4, evidence: 5, cost: 5, difficulty: 4, risk: 4, speed: 4, alignment: 4 }, agents: ["crm", "mail", "creative"], success: "Repeat customer rate rises", objective: "Prepare a win-back sequence for customers inactive for 60 days who agreed to marketing email: a saved segment, up to three short emails and one relevant offer. Drafts only." });
+
+  const value = await customerValue(workspaceId, 200);
+  const slipping = value.customers.filter((c) => c.orders >= 3 && c.risk === "late" && c.consent);
+  if (slipping.length >= 3) out.push({ key: "valuable_late", kind: "customer_retention", title: `Check in with ${slipping.length} good customers who are late`, discovered: `${slipping.length} customers with three or more orders are past their usual time between orders.`, why: `Together they have spent ${money(slipping.reduce((n, c) => n + c.value, 0), value.currency)}. They are late, not yet lost.`, impact: "Keeps customers who already buy regularly.", risks: "Being late is a simple rule, not proof they are leaving. Keep the message personal.", metric: "repeat_rate",
+    evidence: [{ label: "Regular customers who are late", value: String(slipping.length), source: "Orders" }, { label: "Typical time between orders", value: `${Math.round(value.typicalGap!)} days`, source: `${value.gaps} repeat orders` }], scores: { impact: 4, evidence: 4, cost: 5, difficulty: 4, risk: 5, speed: 5, alignment: 4 }, agents: ["crm", "mail"], success: "Repeat customer rate rises", objective: "Prepare a short, personal check-in for regular customers (three or more orders) who are past their usual time between orders and agreed to marketing email. Drafts only." });
 
   const carts = (await q1<{ n: number; v: string | null }>(`SELECT count(*)::int n, sum(value) FILTER (WHERE currency=$2)::text v FROM carts WHERE workspace_id=$1 AND status='abandoned' AND abandoned_at > now() - interval '30 days'`, [workspaceId, currency]))!;
   if (carts.n >= 5) out.push({ key: "recover_carts", kind: "cart_recovery", title: `Recover ${carts.n} abandoned carts`, discovered: `${carts.n} carts were abandoned in 30 days${carts.v ? `, worth ${money(Number(carts.v), currency)}` : ""}.`, why: "These people chose products and stopped at checkout.", impact: "Some of the abandoned value comes back.", risks: "Only people with email consent can be reminded.", metric: "cart_recovery_rate",

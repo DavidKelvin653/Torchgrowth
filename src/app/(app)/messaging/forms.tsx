@@ -78,12 +78,13 @@ export function ReviewTemplate({ id, channel }: { id: string; channel: string })
 
 export function NewCampaign({ templates, segments }: { templates: { id: string; channel: string; name: string }[]; segments: { id: string; name: string }[] }) {
   const { op, busy, error } = useOp();
-  const [f, setF] = useState({ name: "", templateId: templates[0]!.id, segmentId: "" });
+  const [f, setF] = useState({ name: "", templateId: templates[0]!.id, segmentId: "", subjectB: "" });
   const t = templates.find((x) => x.id === f.templateId)!;
-  return <form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op("campaign.create", { campaign: { channel: t.channel, name: f.name, templateId: f.templateId, segmentId: f.segmentId || null } }); }}>
+  return <form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op("campaign.create", { campaign: { channel: t.channel, name: f.name, templateId: f.templateId, segmentId: f.segmentId || null, subjectB: t.channel === "email" && f.subjectB.trim() ? f.subjectB.trim() : null } }); }}>
     <label className="label">Name<input className="input" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
     <label className="label">Approved template<select className="input" value={f.templateId} onChange={(e) => setF({ ...f, templateId: e.target.value })}>{templates.map((x) => <option key={x.id} value={x.id}>{x.channel}: {x.name}</option>)}</select></label>
     <label className="label">Segment<select className="input" value={f.segmentId} onChange={(e) => setF({ ...f, segmentId: e.target.value })}><option value="">Everyone with consent</option>{segments.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+    {t.channel === "email" && <label className="label">Test a second subject (optional)<input className="input" maxLength={150} placeholder="Half the audience gets this subject" value={f.subjectB} onChange={(e) => setF({ ...f, subjectB: e.target.value })} /></label>}
     <Button variant="primary" disabled={busy}>Create draft</Button><ErrorText error={error} /></form>;
 }
 

@@ -1,0 +1,50 @@
+/**
+ * Team roles. One gate (`authed` in api.ts) checks every state-changing request against this table.
+ * DENY BY DEFAULT: a change that is not listed here needs a Manager, so a new endpoint is never open to
+ * Viewers or Editors by accident.
+ *   viewer   reads everything in the brand, changes nothing
+ *   editor   prepares work: drafts, contacts, chat with agents, missions
+ *   manager  also approves, publishes, sends, connects accounts and changes settings
+ *   owner    also manages people, autonomy, AI keys and budgets, and the brand itself
+ */
+export const ROLES = ["viewer", "editor", "manager", "owner"] as const;
+export type Role = (typeof ROLES)[number];
+export const ROLE_INFO: Record<Role, { label: string; does: string }> = {
+  viewer: { label: "Viewer", does: "Sees everything, including customers. Changes nothing." },
+  editor: { label: "Editor", does: "Prepares drafts, works with customers and talks to agents." },
+  manager: { label: "Manager", does: "Also approves, publishes, sends and connects accounts." },
+  owner: { label: "Owner", does: "Also manages people, autonomy, AI keys and budgets." },
+};
+export const atLeast = (have: Role, need: Role) => ROLES.indexOf(have) >= ROLES.indexOf(need);
+
+type Rule = { path: RegExp; need: Role; methods?: string[]; /** For routes that take { op }: only these ops get this rule. */ ops?: string[] };
+const id = "[^/]+";
+const at = (p: string) => new RegExp(`^/api/${p}$`);
+
+/** About the signed-in person, not a brand. */
+export const PERSONAL = [at("auth/logout"), at("prefs"), at("workspaces/select"), at("team/accept")];
+/** Affects the whole installation: only its owner. */
+export const INSTALLATION = [at("system/stop"), at("workspaces")];
+
+export const RULES: Rule[] = [
+  { path: at(`team(/${id})?`), need: "owner" }, { path: at("autonomy"), need: "owner" }, { path: at(`workspaces/${id}`), need: "owner" },
+  { path: at(`ai/(limits|providers|models)(/${id})?(/check)?`), need: "owner" }, { path: at("ai/(budget|builtin)"), need: "owner" },
+  { path: at("notifications/read"), need: "viewer" },
+  { path: at(`posts(/${id})?`), need: "editor", methods: ["POST", "PATCH"] }, { path: at(`posts/${id}/(cancel|metrics)`), need: "editor" },
+  { path: at("content/(carousel|render|render-video|generate|check)"), need: "editor" }, { path: at("intelligence/variations"), need: "editor" },
+  { path: at(`assets(/${id})?`), need: "editor", methods: ["POST", "PATCH"] }, { path: at(`commercials(/${id})?(/render)?`), need: "editor", methods: ["POST", "PUT"] },
+  { path: at(`arena/conversations(/${id})?(/messages)?`), need: "editor" }, { path: at(`missions(/${id})?`), need: "editor" },
+  { path: at("crm/deals"), need: "editor" }, { path: at(`crm/deals/${id}`), need: "editor" }, { path: at("crm/(segments|contacts)"), need: "editor" }, { path: at(`crm/contacts/${id}`), need: "editor", methods: ["PATCH", "POST"] },
+  { path: at("(simulator|doctor|memory|links|briefing)"), need: "editor", methods: ["POST"] }, { path: at("proposals"), need: "editor", methods: ["PUT"] },
+  { path: at(`(experiments|findings)(/${id})?`), need: "editor" }, { path: at("launches"), need: "editor" }, { path: at(`launches/(${id}/plan|milestones/${id})`), need: "editor" },
+  { path: at("pages"), need: "editor", ops: ["create", "save", "restore"] },
+  { path: at("messaging"), need: "editor", ops: ["template.save", "campaign.create", "campaign.preview", "campaign.report", "sequence.save", "inbox.handover", "inbox.status", "ticket.create", "ticket.update"] },
+  { path: at("commerce"), need: "editor", ops: ["order.record", "promotion.draft"] },
+  { path: at("seo"), need: "editor", ops: ["audit", "import", "task.add", "task.status"] },
+  { path: at("builder"), need: "editor", ops: ["draft", "overlap", "test", "export"] },
+];
+export const usesOp = (path: string) => RULES.some((r) => r.ops && r.path.test(path));
+export function needed(path: string, method: string, op?: unknown): Role {
+  const r = RULES.find((x) => x.path.test(path) && (!x.methods || x.methods.includes(method)) && (!x.ops || x.ops.includes(String(op))));
+  return r?.need ?? "manager";
+}
