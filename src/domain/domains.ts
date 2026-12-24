@@ -18,8 +18,8 @@ import { getSite } from "./sites";
  * A domain is served as soon as (1) holds. If the record later disappears for GRACE_DAYS, Torch lets the name go.
  */
 export const MAX_DOMAINS = 5, GRACE_DAYS = 7, UNREACHABLE_HOURS = 24;
-export type DomainRow = { id: string; workspace_id: string; site_id: string; hostname: string; token: string; status: "pending" | "verified" | "active" | "lost"; is_primary: boolean; detail: string | null; missing_since: Date | null; unreachable_since: Date | null; checked_at: Date | null };
-export type Dns = { txt(name: string): Promise<string[]>; probe(host: string): Promise<{ ok: true; body: string } | { ok: false; reason: string }> };
+export type DomainRow = { id: string; workspace_id: string; site_id: string; hostname: string; token: string; status: "pending" | "verified" | "active" | "lost"; is_primary: boolean; detail: string | null; missing_since: Date | null; unreachable_since: Date | null; checked_at: Date | null; cert_expires_at: Date | null };
+export type Dns = { txt(name: string): Promise<string[]>; probe(host: string): Promise<{ ok: true; body: string; certExpires?: Date | null } | { ok: false; reason: string }> };
 
 const NO_RECORD = new Set(["ENOTFOUND", "ENODATA"]);
 /** Real lookups. "No such record" is an empty list; a failed lookup throws, so an outage is never read as "removed". */
@@ -29,7 +29,7 @@ export const liveDns: Dns = {
     try { return (await r.resolveTxt(name)).map((x) => x.join("")); } catch (e) { if (NO_RECORD.has((e as { code?: string }).code ?? "")) return []; throw e; }
   },
   async probe(host) {
-    try { const r = await safeRequest(`https://${host}/.well-known/torch-domain`, { timeoutMs: 8000, maxBytes: 2048 }); return r.status === 200 ? { ok: true, body: r.body.trim() } : { ok: false, reason: `It answers, but not from this Torch server (code ${r.status}).` }; }
+    try { const r = await safeRequest(`https://${host}/.well-known/torch-domain`, { timeoutMs: 8000, maxBytes: 2048 }); return r.status === 200 ? { ok: true, body: r.body.trim(), certExpires: r.certExpires } : { ok: false, reason: `It answers, but not from this Torch server (code ${r.status}).` }; }
     catch (e) { const code = e instanceof AppError ? e.code : "", m = (e as Error).message; return { ok: false, reason: /CERT|ALTNAME|SSL|TLS|SELF_SIGNED/i.test(m) ? "It has no valid certificate yet. This can take a while after you add the domain at your hosting provider." : code === "REDIRECT_REFUSED" ? "It redirects somewhere else." : code === "BLOCKED_ADDRESS" ? "It points to a private address." : "It does not reach this server yet." }; }
   },
 };
@@ -119,6 +119,7 @@ async function check(d: DomainRow, dns: Dns, now: Date): Promise<{ status: Domai
   }
   const p = await dns.probe(d.hostname);
   if (p.ok && p.body === d.id) {
+    await q(`UPDATE site_domains SET cert_expires_at=COALESCE($2, cert_expires_at) WHERE id=$1`, [d.id, p.certExpires ?? null]);
     // The first working domain becomes the main address (promote).
     return done("active", "Working over https.", ", missing_since=NULL, unreachable_since=NULL");
   }

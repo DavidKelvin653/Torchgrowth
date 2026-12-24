@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { authed, limit, wsOf } from "@/lib/api";
 import { AppError } from "@/lib/errors";
-import { addPage, arrange, createSite, publishSite, removePage, restoreRelease, takeOffline, updateSite } from "@/domain/sites";
+import { generateSite } from "@/domain/site-ai";
+import { addPage, arrange, createSite, deleteSite, duplicateSite, publishSite, removePage, restoreRelease, takeOffline, updateSite } from "@/domain/sites";
 
 export const POST = authed(async ({ req, user }) => {
   const ws = await wsOf(req, user);
@@ -10,6 +11,9 @@ export const POST = authed(async ({ req, user }) => {
   const actor = `user:${user.id}`, id = () => z.string().uuid().parse(b.id);
   switch (op) {
     case "create": return createSite(ws.id, actor, b.site);
+    case "generate": await limit(user, "website_ai", 10, 3600); return generateSite(ws.id, user.id, b.site);
+    case "duplicate": return duplicateSite(ws.id, actor, id(), b.site);
+    case "delete": return deleteSite(ws.id, user.id, id());
     case "update": return updateSite(ws.id, actor, id(), b.site);
     case "page.add": return addPage(ws.id, actor, id(), b.page);
     case "page.remove": return removePage(ws.id, actor, id(), z.string().uuid().parse(b.pageId));

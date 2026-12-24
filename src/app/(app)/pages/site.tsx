@@ -14,17 +14,19 @@ export function NewSite({ brand, templates }: { brand: string; templates: { id: 
   const router = useRouter();
   const { run, busy, error } = useAction();
   const [f, setF] = useState({ name: brand, slug: "", template: templates[0]!.id });
+  const [about, setAbout] = useState("");
+  const write = f.template === "ai";
   return (
-    <form className="mt-3" onSubmit={(e) => { e.preventDefault(); void run(async () => { const r = await api<{ id: string }>("/api/sites", { body: { op: "create", site: { ...f, slug: f.slug || slugify(f.name, 40) } } }); router.push(`/pages?s=${r.id}`); }); }}>
-      <div role="group" aria-label="Website type" className="flex flex-wrap gap-2">{templates.map((t) => <button key={t.id} type="button" aria-pressed={f.template === t.id} className={cn("chip", f.template === t.id && "chip-on")} onClick={() => setF({ ...f, template: t.id })}>{t.label}</button>)}</div>
-      <p className="mt-2 text-sm text-muted">{templates.find((t) => t.id === f.template)?.about}. Uses the products in your Library.</p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"><label className="label !mb-0">Website name<input className="input mt-1.5" required minLength={2} maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label><label className="label !mb-0">Website address<input className="input mt-1.5" maxLength={41} placeholder={slugify(f.name, 40) || "my-business"} value={f.slug} onChange={(e) => setF({ ...f, slug: e.target.value.toLowerCase() })} /></label><Button variant="primary" disabled={busy || f.name.trim().length < 2}>Create website</Button></div><ErrorText error={error} />
+    <form className="mt-3" onSubmit={(e) => { e.preventDefault(); void run(async () => { const slug = f.slug || slugify(f.name, 40); const r = await api<{ id: string }>("/api/sites", { body: write ? { op: "generate", site: { name: f.name, slug, about } } : { op: "create", site: { ...f, slug } } }); router.push(`/pages?s=${r.id}`); }); }}>
+      <div role="group" aria-label="Website type" className="flex flex-wrap gap-2">{templates.map((t) => <button key={t.id} type="button" aria-pressed={f.template === t.id} className={cn("chip", f.template === t.id && "chip-on")} onClick={() => setF({ ...f, template: t.id })}>{t.label}</button>)}<button type="button" aria-pressed={write} className={cn("chip", write && "chip-on")} onClick={() => setF({ ...f, template: "ai" })}>Write it for me</button></div>
+      {write ? <label className="label mt-3">What does the business do, and for whom?<textarea className="input mt-1.5 !min-h-[100px]" required minLength={20} maxLength={2000} value={about} onChange={(e) => setAbout(e.target.value)} /><span className="mt-1 block text-sm font-normal text-muted">Uses your connected AI provider and its budget. You get a draft; anything it does not know is left in [brackets].</span></label> : <p className="mt-2 text-sm text-muted">{templates.find((t) => t.id === f.template)?.about}. Uses the products in your Library.</p>}
+      <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"><label className="label !mb-0">Website name<input className="input mt-1.5" required minLength={2} maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label><label className="label !mb-0">Website address<input className="input mt-1.5" maxLength={41} placeholder={slugify(f.name, 40) || "my-business"} value={f.slug} onChange={(e) => setF({ ...f, slug: e.target.value.toLowerCase() })} /></label><Button variant="primary" disabled={busy || f.name.trim().length < 2 || (write && about.trim().length < 20)}>{write ? (busy ? "Writing…" : "Write draft") : "Create website"}</Button></div><ErrorText error={error} />
     </form>
   );
 }
 
 type Pg = { id: string; path: string; title: string; menu: boolean; version: number; live: number | null; views: number; answers: number };
-export function SiteManager({ site, pages, changed, problems, releases, fingerprint, address }: { address: string; site: { id: string; slug: string; name: string; live: number | null; settings: SettingsT }; pages: Pg[]; changed: boolean; problems: { pageId: string; title: string; problems: string[] }[]; releases: { release: number; note: string | null; pages: number; at: string }[]; fingerprint: string }) {
+export function SiteManager({ site, pages, changed, problems, releases, fingerprint, address, images }: { images: { id: string; name: string }[]; address: string; site: { id: string; slug: string; name: string; live: number | null; settings: SettingsT }; pages: Pg[]; changed: boolean; problems: { pageId: string; title: string; problems: string[] }[]; releases: { release: number; note: string | null; pages: number; at: string }[]; fingerprint: string }) {
   const api = useApi();
   const { run, busy, error } = useAction();
   const [name, setName] = useState(site.name);
@@ -54,6 +56,7 @@ export function SiteManager({ site, pages, changed, problems, releases, fingerpr
         </section>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void op({ op: "update", site: { name, settings: s } }); }}><h2 className="text-xl font-semibold">Design</h2>
           <label className="label">Name in the header<input className="input mt-1.5" required minLength={2} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="label">Logo<select className="input mt-1.5" value={s.logo ?? ""} onChange={(e) => setS({ ...s, logo: e.target.value || null })}><option value="">Show the name</option>{images.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>{!images.length && <span className="mt-1 block text-sm font-normal text-muted">Upload it in the <Link href="/library" className="text-ember">Library</Link> first.</span>}</label>
           <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0"><label className="label">Accent colour<input className="input mt-1.5 !h-11 !p-1" type="color" value={s.look.accent} onChange={(e) => look({ accent: e.target.value })} /></label>
             <Pick label="Background" value={s.look.background} on={(v) => look({ background: v as never })} opts={[["white", "White"], ["warm", "Warm"], ["cool", "Cool"], ["dark", "Dark"]]} />
             <Pick label="Typeface" value={s.look.font} on={(v) => look({ font: v as never })} opts={[["modern", "Modern"], ["classic", "Classic"], ["technical", "Technical"]]} />
@@ -64,7 +67,17 @@ export function SiteManager({ site, pages, changed, problems, releases, fingerpr
           <Button disabled={busy || !dirty}>Save design</Button></form>
       </div>
       {releases.length > 0 && <section className="mt-12"><h2 className="text-xl font-semibold">Releases</h2><p className="text-sm text-muted">Going back changes what visitors see. Your drafts stay as they are.</p><ul className="mt-2 divide-y divide-line border-y border-line">{releases.map((r) => <li key={r.release} className="flex flex-wrap items-center gap-3 py-3 text-sm"><span className="min-w-0 flex-1"><b className="font-medium">Release {r.release}</b><span className="block text-muted">{r.at} · {r.pages} pages{r.note ? ` · ${r.note}` : ""}</span></span>{r.release === site.live ? <Badge tone="ok">live</Badge> : <Button size="sm" disabled={busy} onClick={() => { if (confirm(`Show release ${r.release} to visitors again?`)) void op({ op: "restore", release: r.release }); }}>Go back to this</Button>}</li>)}</ul>{site.live && <div className="mt-4"><Button size="sm" variant="danger" disabled={busy} onClick={() => { if (confirm("Take the whole website offline?")) void op({ op: "offline" }); }}>Take offline</Button></div>}</section>}
+      <Copying site={site} />
     </>
   );
+}
+function Copying({ site }: { site: { id: string; name: string; live: number | null } }) {
+  const api = useApi();
+  const router = useRouter();
+  const { run, busy, error } = useAction();
+  const [n, setN] = useState(`${site.name} copy`.slice(0, 80));
+  return <section className="mt-12"><h2 className="text-xl font-semibold">Copy, export or delete</h2>
+    <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { const r = await api<{ id: string }>("/api/sites", { body: { op: "duplicate", id: site.id, site: { name: n, slug: slugify(n, 40) } } }); router.push(`/pages?s=${r.id}`); }); }}><label className="label !mb-0 min-w-0 flex-1 basis-60 sm:max-w-sm">Name of the copy<input className="input mt-1.5" required minLength={3} maxLength={80} value={n} onChange={(e) => setN(e.target.value)} /></label><Button disabled={busy}>Make a copy</Button></form>
+    <div className="mt-4 flex flex-wrap items-center gap-2">{site.live ? <><Button size="sm" asChild><a href={`/api/sites/${site.id}/export`} download>Download as files</a></Button><span className="text-sm text-muted">HTML, CSS and images for any web host. Forms keep using this website.</span></> : <><Button size="sm" variant="danger" disabled={busy} onClick={() => { if (confirm(`Delete "${site.name}" with its pages, releases and form answers? This cannot be undone.`)) void run(async () => { await api("/api/sites", { body: { op: "delete", id: site.id } }); router.push("/pages"); }); }}>Delete website</Button><span className="text-sm text-muted">Publish it to download it as files.</span></>}</div><ErrorText error={error} /></section>;
 }
 function Pick({ label, value, on, opts }: { label: string; value: string; on: (v: string) => void; opts: [string, string][] }) { return <label className="label">{label}<select className="input mt-1.5" value={value} onChange={(e) => on(e.target.value)}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>; }

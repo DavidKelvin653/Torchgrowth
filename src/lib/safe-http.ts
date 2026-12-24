@@ -47,7 +47,7 @@ const guardedLookup: typeof dns.lookup = ((host: string, opts: dns.LookupOptions
   });
 }) as never;
 
-export type SafeResponse = { status: number; headers: http.IncomingHttpHeaders; body: string };
+export type SafeResponse = { status: number; headers: http.IncomingHttpHeaders; body: string; /** When the server certificate ends, for https. */ certExpires?: Date | null };
 
 export function safeRequest(url: string, init: { method?: "GET" | "POST"; headers?: Record<string, string>; body?: string; timeoutMs?: number; maxBytes?: number } = {}): Promise<SafeResponse> {
   const u = checkEndpoint(url);
@@ -56,9 +56,11 @@ export function safeRequest(url: string, init: { method?: "GET" | "POST"; header
   return new Promise((resolve, reject) => {
     const req = mod.request(u, { method: init.method ?? "GET", headers: { "user-agent": "TorchGrowth-AgentConnect/1", ...(init.body ? { "content-length": String(Buffer.byteLength(init.body)) } : {}), ...init.headers }, lookup: guardedLookup, timeout: timeoutMs }, (res) => {
       if ((res.statusCode ?? 0) >= 300 && (res.statusCode ?? 0) < 400) { res.resume(); return reject(new AppError("REDIRECT_REFUSED", "The endpoint tried to redirect; redirects are not followed", 502)); }
+      const cert = (res.socket as { getPeerCertificate?: () => { valid_to?: string } }).getPeerCertificate?.(), ends = cert?.valid_to ? new Date(cert.valid_to) : null;
+      const certExpires = ends && !Number.isNaN(+ends) ? ends : null;
       const chunks: Buffer[] = []; let size = 0;
       res.on("data", (c: Buffer) => { size += c.length; if (size > maxBytes) { req.destroy(); reject(new AppError("RESPONSE_TOO_LARGE", `Response larger than ${Math.round(maxBytes / 1024)} KB`, 502)); } else chunks.push(c); });
-      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8"), certExpires }));
       res.on("error", reject);
     });
     const timer = setTimeout(() => { req.destroy(); reject(new AppError("TIMEOUT", `No answer within ${Math.round(timeoutMs / 1000)} s`, 504)); }, timeoutMs);

@@ -74,3 +74,6 @@ Invitations (`src/domain/team.ts`) are single-use links valid for 7 days. Only a
 
 ## Not verified live
 No real AI model, social network, email, WhatsApp or store has been used with these features. Agent behaviour is tested with simulated models. Everything listed as deterministic is tested against a real PostgreSQL database.
+
+## Website builder additions (branch business-builder)
+Editing on the page, screen sizes, logo, search settings, product and WhatsApp sections, copies, export, results, hosting limits and Radar website proposals: `docs/hosting.md`.

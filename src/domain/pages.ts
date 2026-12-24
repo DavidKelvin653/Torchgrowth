@@ -23,12 +23,27 @@ export const Block = z.discriminatedUnion("type", [
   z.object({ type: z.literal("event"), when: s(120), where: s(200), host: s(120).nullable().default(null) }).strict(),
   z.object({ type: z.literal("price"), label: s(80), price: s(40), note: s(200).nullable().default(null) }).strict(),
   z.object({ type: z.literal("faq"), items: z.array(z.object({ q: s(200), a: s(800) }).strict()).min(1).max(12) }).strict(),
+  /** Shows the brand's products as they are now, so prices never go stale. An empty list means every active product. */
+  z.object({ type: z.literal("products"), heading: s(120).nullable().default(null), productIds: z.array(z.string().uuid()).max(12).default([]), button: s(40).default("Buy") }).strict(),
+  z.object({ type: z.literal("whatsapp"), heading: s(120).nullable().default(null), number: z.string().regex(/^\+[1-9][0-9]{6,14}$/, "Use the full number with country code, such as +2348012345678"), label: s(40), message: s(300) }).strict(),
   z.object({ type: z.literal("form"), heading: s(120), fields: z.array(Field).min(1).max(12), button: s(40), thanks: s(300), marketing: z.boolean().default(false) }).strict(),
 ]);
-export const PageContent = z.object({ description: s(200).nullable().default(null), privacyUrl: z.string().url().max(300).refine((u) => u.startsWith("https://"), "Use an https:// address").nullable().default(null), blocks: z.array(Block).min(1).max(15) }).strict()
+export const PageContent = z.object({ description: s(200).nullable().default(null), privacyUrl: z.string().url().max(300).refine((u) => u.startsWith("https://"), "Use an https:// address").nullable().default(null), seo: z.object({ title: s(70).nullable().default(null), image: z.string().uuid().nullable().default(null), hidden: z.boolean().default(false) }).strict().optional(), blocks: z.array(Block).min(1).max(15) }).strict()
   .refine((c) => c.blocks.filter((b) => b.type === "form").length <= 1, "Use one form per page")
   .refine((c) => c.blocks.every((b) => b.type !== "form" || new Set(b.fields.map((f) => f.key)).size === b.fields.length), "Form field keys must be different");
 export type PageContentT = z.infer<typeof PageContent>;
+export type CatalogueItem = { id: string; name: string; about: string; price: string | null; image: string | null; url: string | null };
+/** Products for the catalogue sections of a page: only active ones, with links the owner confirmed and images they may use. */
+export async function catalogue(workspaceId: string, content: PageContentT): Promise<CatalogueItem[]> {
+  const blocks = content.blocks.filter((b) => b.type === "products");
+  if (!blocks.length) return [];
+  const all = blocks.some((b) => !b.productIds.length), ids = blocks.flatMap((b) => b.productIds);
+  return (await q<{ id: string; name: string; about: string; price: string | null; currency: string | null; image: string | null; url: string | null }>(`SELECT p.id, p.name, p.approved_description about, p.price::text, p.currency, a.id image, CASE WHEN p.url_confirmed_at IS NOT NULL AND p.purchase_url LIKE 'https://%' THEN p.purchase_url END url
+      FROM products p LEFT JOIN assets a ON a.id=p.cover_asset_id AND a.workspace_id=p.workspace_id AND a.deleted_at IS NULL AND a.validation_status='VALID' AND a.rights_confirmed AND a.kind LIKE '%image%' WHERE p.workspace_id=$1 AND p.status='ACTIVE' AND ($2 OR p.id=ANY($3::uuid[])) ORDER BY p.created_at LIMIT 24`, [workspaceId, all, ids]))
+    .map((p) => ({ id: p.id, name: p.name, about: p.about.slice(0, 240), price: p.price && p.currency ? `${p.currency} ${Number(p.price).toLocaleString("en-GB")}` : null, image: p.image, url: p.url }));
+}
+/** Opens WhatsApp with a message that names the page, so the brand can see where the customer came from. */
+export const waLink = (b: { number: string; message: string }, page: string) => `https://wa.me/${b.number.slice(1)}?text=${encodeURIComponent(`${b.message} (from: ${page})`)}`;
 export type FormBlock = Extract<z.infer<typeof Block>, { type: "form" }>;
 
 const email = { key: "email", label: "Email", type: "email" as const, required: true, options: [] }, name = { key: "name", label: "Name", type: "text" as const, required: false, options: [] };
@@ -86,7 +101,7 @@ export async function restoreVersion(workspaceId: string, actor: string, id: str
 }
 
 export const linksOf = (c: PageContentT) => c.blocks.flatMap((b) => (b.type === "hero" && b.button ? [b.button.href] : b.type === "points" ? b.items.flatMap((i) => (i.href ? [i.href] : [])) : []));
-export const imagesOf = (c: PageContentT) => c.blocks.flatMap((b) => (b.type === "image" ? [b.assetId] : []));
+export const imagesOf = (c: PageContentT) => [...c.blocks.flatMap((b) => (b.type === "image" ? [b.assetId] : [])), ...(c.seo?.image ? [c.seo.image] : [])];
 /** `site` is given for a page of a website: its privacy link and the paths that exist. */
 export function publishProblems(c: PageContentT, site?: { privacyUrl: string | null; paths: string[] }): string[] {
   const out: string[] = [];
@@ -108,12 +123,14 @@ export async function imageProblems(workspaceId: string, c: PageContentT): Promi
   const ok = await q<{ id: string }>(`SELECT id FROM assets WHERE workspace_id=$1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL AND validation_status='VALID' AND rights_confirmed AND kind LIKE '%image%'`, [workspaceId, ids]);
   return ok.length === ids.length ? [] : ["An image is missing, or you have not confirmed the right to use it (Library)"];
 }
-/** A library image is public only while a live page (or a running A/B test) shows it. */
+/** A library image is public only while a live page (or a running A/B test) shows it: as an image, share image, product cover or logo. */
 /** On a connected domain, `site` limits it to that website's brand. */
-export const publicImage = (assetId: string, site: string | null = null) => q1<{ storage_key: string }>(
-  `SELECT a.storage_key FROM assets a WHERE a.id=$1 AND a.deleted_at IS NULL AND a.validation_status='VALID' AND a.rights_confirmed AND a.kind LIKE '%image%' AND EXISTS (
+export const publicImage = (assetId: string, site: string | null = null) => q1<{ storage_key: string; workspace_id: string }>(
+  `SELECT a.storage_key, a.workspace_id FROM assets a WHERE a.id=$1 AND a.deleted_at IS NULL AND a.validation_status='VALID' AND a.rights_confirmed AND a.kind LIKE '%image%' AND (EXISTS (
+     SELECT 1 FROM sites s JOIN site_releases r ON r.site_id=s.id AND r.release=s.live_release WHERE s.workspace_id=a.workspace_id AND r.data->'settings'->>'logo'=$1::text) OR EXISTS (
      SELECT 1 FROM site_pages p JOIN site_page_versions v ON v.page_id=p.id LEFT JOIN page_experiments e ON e.page_id=p.id AND e.status='running'
-      WHERE p.workspace_id=a.workspace_id AND (v.version=p.live_version OR v.version IN (e.version_a, e.version_b)) AND p.live_version IS NOT NULL AND v.content->'blocks' @> jsonb_build_array(jsonb_build_object('type','image','assetId',$1::text)))
+      WHERE p.workspace_id=a.workspace_id AND (v.version=p.live_version OR v.version IN (e.version_a, e.version_b)) AND p.live_version IS NOT NULL AND (v.content->'blocks' @> jsonb_build_array(jsonb_build_object('type','image','assetId',$1::text)) OR v.content->'seo'->>'image'=$1::text
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v.content->'blocks') b JOIN products d ON d.workspace_id=a.workspace_id AND d.status='ACTIVE' AND d.cover_asset_id=a.id WHERE b->>'type'='products' AND (jsonb_array_length(COALESCE(b->'productIds','[]'))=0 OR b->'productIds' ? d.id::text)))))
      AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM sites s WHERE s.slug=$2 AND s.workspace_id=a.workspace_id))`, [assetId, site]);
 
 export async function publishPage(workspaceId: string, userId: string, id: string, version: number) {
@@ -140,7 +157,6 @@ export async function publicPage(slug: string) {
     `SELECT p.id, p.workspace_id, p.title, (SELECT slug FROM sites WHERE id=p.site_id) site, p.path, v.version, w.name brand, v.content FROM site_pages p JOIN site_page_versions v ON v.page_id=p.id AND v.version=p.live_version JOIN workspaces w ON w.id=p.workspace_id WHERE p.slug=$1 AND w.status='ACTIVE'`, [slug]);
   return r ? { ...r, content: PageContent.parse(r.content) } : null;
 }
-export const countView = (id: string) => q(`UPDATE site_pages SET views=views+1 WHERE id=$1`, [id]);
 
 /**
  * A public form submission. The sender is anonymous, so it never changes an existing customer's details and never

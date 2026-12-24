@@ -78,3 +78,8 @@ Fixed during Phase A: reconciliation accepted only linkedin.com links and said "
 
 ## How to verify
 `pnpm lint && pnpm typecheck && pnpm test && PW_CHROMIUM_PATH=/opt/pw-browsers/chromium pnpm test:e2e && pnpm build`. Postgres: see CLAUDE.md (local cluster at /var/lib/torchpg/data; restart command in BUILD_STATUS if the container restarted).
+
+## Branch `business-builder` (starts from `dream-engine` at 56d8e5e)
+`dream-engine` stays unchanged as the release candidate until the production backup is verified. New work goes here.
+- **Websites, sections 4-6: done** (`docs/hosting.md`). Migration `029_hosting.sql`; `src/domain/{hosting,site-stats,site-export,site-ai}.ts`; editing mode in `src/components/site-page.tsx`.
+- **Next: `docs/full-fit-spec.md`** in its build order. It asks to pause website, SEO, affiliate and social features until its stage 4.

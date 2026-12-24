@@ -700,6 +700,73 @@ test("T34: a website goes from starter to live, with working links, design and r
   await page.getByRole("heading", { name: "Your own domain" }).scrollIntoViewIfNeeded();
 });
 
+test("T35: text is edited on the page, screen sizes change the layout, and a live website shows products, results and an export", async ({ page, browser }) => {
+  await login(page);
+  await page.goto("/pages");
+  await expect(page.getByRole("heading", { name: "Hosting" })).toBeVisible();
+  await page.getByRole("button", { name: "Write it for me" }).click();
+  await expect(page.getByRole("button", { name: "Write draft" })).toBeDisabled(); // needs a description first
+  const [ws] = await sql<{ id: string }>(`SELECT workspace_id id FROM sites WHERE slug='ada-studio'`);
+  const content = { description: null, privacyUrl: null, blocks: [{ type: "hero", headline: "Old headline", text: "Fresh every day.", button: null }, { type: "points", heading: "Why us", items: [{ title: "Near you", text: null }, { title: "On time", text: null }] }] };
+  const [s] = await sql<{ id: string }>(`INSERT INTO sites(workspace_id, slug, name, settings, created_by) SELECT workspace_id, 'ada-shop', 'Ada Shop', settings, 'user:e2e' FROM sites WHERE slug='ada-studio' RETURNING id`);
+  const [p] = await sql<{ id: string }>(`INSERT INTO site_pages(workspace_id, site_id, path, slug, title, template, position, created_by) VALUES ($1,$2,'','w-e2eshop','Home','site',0,'user:e2e') RETURNING id`, [ws!.id, s!.id]);
+  await sql(`INSERT INTO site_page_versions(page_id, version, content, note, created_by) VALUES ($1,1,$2,'Created','user:e2e')`, [p!.id, JSON.stringify(content)]);
+  await page.goto(`/pages?p=${p!.id}`);
+  const view = page.getByRole("region", { name: "Preview" });
+  // Typing on the page itself.
+  await view.getByText("Old headline").click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Bread by eight");
+  await view.getByText("Near you").click();
+  await expect(page.getByRole("textbox", { name: "Headline", exact: true })).toHaveValue("Bread by eight");
+  await expect(page.getByLabel("Point 1", { exact: true })).toBeVisible(); // its fields opened in the list
+  await view.getByRole("button", { name: "Move section up" }).click();
+  await expect(view.getByRole("group").first()).toContainText("Why us");
+  await view.getByRole("button", { name: "Move section down" }).click();
+  // The layout follows the chosen screen, not the window.
+  const columns = async () => { const [a, b] = [await view.getByText("Near you").boundingBox(), await view.getByText("On time").boundingBox()]; return Math.abs(a!.y - b!.y) < 5 ? 2 : 1; };
+  expect(await columns()).toBe(2);
+  await page.getByRole("button", { name: "mobile", exact: true }).click();
+  await expect(async () => expect(await columns()).toBe(1)).toPass();
+  await page.getByRole("button", { name: "tablet", exact: true }).click();
+  await expect(async () => expect(await columns()).toBe(2)).toPass();
+  await page.getByRole("button", { name: "Products", exact: true }).click();
+  await page.locator("summary", { hasText: "Search engines and sharing" }).click();
+  await page.getByLabel(/^Search title/).fill("Ada Shop, fresh bread");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  await page.getByRole("button", { name: "desktop", exact: true }).click();
+  await view.getByText("Bread by eight").click();
+  await page.screenshot({ path: "docs/screenshots/website-editor.png" });
+  page.on("dialog", (d) => void d.accept());
+  await page.goto(`/pages?s=${s!.id}`);
+  await page.getByRole("button", { name: "Publish website" }).click();
+  await expect(page.getByText("Release 1")).toBeVisible();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const v = await ctx.newPage();
+  await v.goto("/s/ada-shop?utm_source=whatsapp");
+  await expect(v).toHaveTitle("Ada Shop, fresh bread");
+  await expect(v.getByRole("heading", { name: "Bread by eight" })).toBeVisible();
+  const [product] = await sql<{ name: string }>(`SELECT name FROM products WHERE workspace_id=$1 AND status='ACTIVE' ORDER BY created_at LIMIT 1`, [ws!.id]);
+  await expect(v.getByRole("heading", { name: product!.name })).toBeVisible();
+  expect(await v.locator("[contenteditable]").count()).toBe(0); // visitors never get the editor
+  expect(await v.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await ctx.close();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /^Results/ })).toBeVisible();
+  await expect(page.getByText("WhatsApp", { exact: true })).toBeVisible();
+  await page.getByRole("heading", { name: /^Results/ }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "docs/screenshots/website-results.png" });
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download as files" }).click()]);
+  expect(file.suggestedFilename()).toBe("ada-shop-release-1.zip");
+  expect(fs.readFileSync(await file.path()).subarray(0, 2).toString()).toBe("PK");
+  await page.getByRole("button", { name: "Make a copy" }).click();
+  await expect(page.getByRole("heading", { name: "Ada Shop copy" })).toBeVisible();
+  await page.getByRole("button", { name: "Delete website" }).click();
+  await expect(page).toHaveURL(/\/pages$/);
+  expect(await sql(`SELECT 1 FROM sites WHERE slug='ada-shop-copy'`)).toHaveLength(0);
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);

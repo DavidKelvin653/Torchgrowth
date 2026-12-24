@@ -114,6 +114,11 @@ export const taskList: TaskList = {
     const { scanAll } = await import("@/domain/radar");
     log("info", "opportunity radar", await scanAll());
   },
+  hosting_usage: async () => {
+    const { hostingTick } = await import("@/domain/hosting");
+    const r = await hostingTick();
+    if (r.warned) log("info", "hosting limits", r);
+  },
   domain_checks: async () => {
     const { recheckDomains } = await import("@/domain/domains");
     const r = await recheckDomains();
@@ -160,6 +165,7 @@ export const crontab = [
   "13 * * * * affiliate_accrual ?max=1&jobKey=affiliate_accrual&jobKeyMode=replace",
   "43 6 * * * messaging_daily ?max=1&jobKey=messaging_daily&jobKeyMode=replace",
   "11 */6 * * * opportunity_radar ?max=1&jobKey=opportunity_radar&jobKeyMode=replace",
+  "19 * * * * hosting_usage ?max=1&jobKey=hosting_usage&jobKeyMode=replace",
   "47 * * * * domain_checks ?max=1&jobKey=domain_checks&jobKeyMode=replace",
   "33 * * * * page_tests ?max=1&jobKey=page_tests&jobKeyMode=replace",
   "3 * * * * briefings ?max=1&jobKey=briefings&jobKeyMode=replace",

@@ -4,6 +4,7 @@ import { audit } from "@/lib/audit";
 import { sha256Hex } from "@/lib/crypto";
 import { AppError, notFound } from "@/lib/errors";
 import { BACKGROUNDS, CORNERS, DEFAULT_LOOK, FONTS, type Look } from "@/lib/site-look";
+import { assertCanAddSite } from "./hosting";
 import { imageProblems, PageContent, publishProblems, type PageContentT, type PageRow } from "./pages";
 
 /**
@@ -14,6 +15,7 @@ const keys = <T extends object>(o: T) => Object.keys(o) as [keyof T & string, ..
 export const Settings = z.object({
   look: z.object({ accent: z.string().regex(/^#[0-9a-fA-F]{6}$/), background: z.enum(keys(BACKGROUNDS)), font: z.enum(keys(FONTS)), corners: z.enum(keys(CORNERS)) }).strict(),
   footer: z.string().trim().max(300).nullable(), privacyUrl: z.string().url().max(300).refine((u) => u.startsWith("https://"), "Use an https:// address").nullable(),
+  logo: z.string().uuid().nullable().default(null),
 }).strict();
 export type SettingsT = z.infer<typeof Settings>;
 export type SiteRow = { id: string; workspace_id: string; slug: string; name: string; settings: SettingsT; live_release: number | null; updated_at: Date };
@@ -58,10 +60,11 @@ async function products(workspaceId: string): Promise<Product[]> {
 
 export async function createSite(workspaceId: string, actor: string, raw: unknown) {
   const b = z.object({ name: z.string().trim().min(2).max(80), slug: Slug, template: z.enum(keys(SITE_TEMPLATES)), pages: z.array(z.object({ path: z.union([z.literal(""), Path]), title: Title, content: PageContent }).strict()).min(1).max(12).optional() }).strict().parse(raw);
+  await assertCanAddSite(workspaceId);
   const drafts = b.pages ?? SITE_TEMPLATES[b.template]!.build(b.name, await products(workspaceId));
   if (drafts.filter((d) => d.path === "").length !== 1 || new Set(drafts.map((d) => d.path)).size !== drafts.length) throw new AppError("BAD_PAGES", "A website needs one home page and different addresses for the others", 422);
   const brand = (await q1<{ brand_settings: { accentColor?: string } }>(`SELECT brand_settings FROM workspaces WHERE id=$1`, [workspaceId]))?.brand_settings;
-  const settings: SettingsT = { look: { ...DEFAULT_LOOK, ...(/^#[0-9a-fA-F]{6}$/.test(brand?.accentColor ?? "") ? { accent: brand!.accentColor! } : {}) }, footer: null, privacyUrl: null };
+  const settings: SettingsT = { look: { ...DEFAULT_LOOK, ...(/^#[0-9a-fA-F]{6}$/.test(brand?.accentColor ?? "") ? { accent: brand!.accentColor! } : {}) }, footer: null, privacyUrl: null, logo: null };
   return tx(async (k) => {
     const r = await q1<{ id: string }>(`INSERT INTO sites(workspace_id, slug, name, settings, created_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (slug) DO NOTHING RETURNING id`, [workspaceId, b.slug, b.name, JSON.stringify(settings), actor], k);
     if (!r) throw new AppError("SLUG_TAKEN", "That address is taken. Choose another.", 409);
@@ -89,7 +92,7 @@ export async function getSite(workspaceId: string, id: string, k?: Client) {
 type Loaded = Awaited<ReturnType<typeof getSite>>;
 const releaseOf = ({ site, pages }: Loaded): Release => ({ name: site.name, settings: site.settings, pages: pages.map((p) => ({ id: p.id, path: p.path, title: p.title, version: p.current_version, menu: p.in_menu })) });
 /** Identifies exactly what would be published, so an approval cannot publish something edited afterwards. */
-export const fingerprint = (l: Loaded) => { const r = releaseOf(l); return sha256Hex(JSON.stringify([r.name, r.settings.look.accent, r.settings.look.background, r.settings.look.font, r.settings.look.corners, r.settings.footer, r.settings.privacyUrl, r.pages.map((p) => [p.id, p.path, p.title, p.version, p.menu])])); };
+export const fingerprint = (l: Loaded) => { const r = releaseOf(l); return sha256Hex(JSON.stringify([r.name, r.settings.look.accent, r.settings.look.background, r.settings.look.font, r.settings.look.corners, r.settings.footer, r.settings.privacyUrl, r.pages.map((p) => [p.id, p.path, p.title, p.version, p.menu]), ...(r.settings.logo ? [r.settings.logo] : [])])); };
 export async function siteRules(siteId: string) {
   const s = await q1<{ settings: SettingsT }>(`SELECT settings FROM sites WHERE id=$1`, [siteId]);
   return { privacyUrl: s?.settings.privacyUrl ?? null, paths: (await q<{ path: string }>(`SELECT path FROM site_pages WHERE site_id=$1 AND removed_at IS NULL`, [siteId])).map((p) => p.path) };
@@ -97,14 +100,14 @@ export async function siteRules(siteId: string) {
 export async function siteProblems(workspaceId: string, l: Loaded) {
   const rules = { privacyUrl: l.site.settings.privacyUrl, paths: l.pages.map((p) => p.path) };
   const out: { pageId: string; title: string; problems: string[] }[] = [];
-  for (const p of l.pages) { const problems = [...publishProblems(p.content, rules), ...(await imageProblems(workspaceId, p.content))]; if (problems.length) out.push({ pageId: p.id, title: p.title, problems }); }
+  for (const p of l.pages) { const problems = [...publishProblems(p.content, rules), ...(await imageProblems(workspaceId, p.content)), ...(p.path === "" && l.site.settings.logo ? await imageProblems(workspaceId, { description: null, privacyUrl: null, blocks: [], seo: { title: null, image: l.site.settings.logo, hidden: false } }) : [])]; if (problems.length) out.push({ pageId: p.id, title: p.title, problems }); }
   return out;
 }
 export async function liveRelease(site: Pick<SiteRow, "id" | "live_release">) {
   return site.live_release === null ? null : (await q1<{ data: Release }>(`SELECT data FROM site_releases WHERE site_id=$1 AND release=$2`, [site.id, site.live_release]))!.data;
 }
 /** True when the draft differs from what the public sees. */
-export async function hasChanges(l: Loaded) { const live = await liveRelease(l.site); return !live || !same(live, releaseOf(l)); }
+export async function hasChanges(l: Loaded) { const live = await liveRelease(l.site); return !live || !same({ ...live, settings: Settings.parse(live.settings) }, releaseOf(l)); }
 const canon = (v: unknown): unknown => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, canon(x)])) : v);
 const same = (a: Release, b: Release) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
@@ -125,6 +128,27 @@ export async function addPage(workspaceId: string, actor: string, id: string, ra
     await audit({ workspaceId, actor, action: "site.page_add", entityType: "site", entityId: id, metadata: { path: b.path } }, k);
     return { id: pageId };
   });
+}
+/** A copy of the draft at a new address. Visits, answers, releases and domains stay with the original. */
+export async function duplicateSite(workspaceId: string, actor: string, id: string, raw: unknown) {
+  const b = z.object({ name: z.string().trim().min(2).max(80), slug: Slug }).strict().parse(raw);
+  await assertCanAddSite(workspaceId);
+  const { site, pages } = await getSite(workspaceId, id);
+  return tx(async (k) => {
+    const r = await q1<{ id: string }>(`INSERT INTO sites(workspace_id, slug, name, settings, created_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (slug) DO NOTHING RETURNING id`, [workspaceId, b.slug, b.name, JSON.stringify(site.settings), actor], k);
+    if (!r) throw new AppError("SLUG_TAKEN", "That address is taken. Choose another.", 409);
+    for (const [i, p] of pages.entries()) { const pid = await insertPage(k, workspaceId, actor, r.id, p, i); if (!p.in_menu) await q(`UPDATE site_pages SET in_menu=false WHERE id=$1`, [pid], k); }
+    await audit({ workspaceId, actor, action: "site.duplicate", entityType: "site", entityId: r.id, metadata: { from: id } }, k);
+    return { id: r.id };
+  });
+}
+/** Deletes an offline website with its pages, releases and form answers. Contacts made from answers stay in Customers. */
+export async function deleteSite(workspaceId: string, userId: string, id: string) {
+  const { site } = await getSite(workspaceId, id);
+  if (site.live_release !== null) throw new AppError("STILL_LIVE", "Take the website offline first", 409);
+  if (await q1(`SELECT 1 FROM site_domains WHERE site_id=$1`, [id])) throw new AppError("HAS_DOMAIN", "Remove its domains first", 409);
+  await q(`DELETE FROM sites WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
+  await audit({ workspaceId, actor: `user:${userId}`, action: "site.delete", entityType: "site", entityId: id, metadata: { slug: site.slug, name: site.name } });
 }
 /** Order and menu visibility for every page at once. The home page always stays first. */
 export async function arrange(workspaceId: string, actor: string, id: string, raw: unknown) {
@@ -203,6 +227,9 @@ export async function previewSite(workspaceId: string, id: string, path: string)
   return { id: p.id, workspaceId, brand: l.site.name, slug: p.slug, title: p.title, name: l.site.name, path, settings: l.site.settings, menu: menuOf(releaseOf(l)), content: p.content, look: l.site.settings.look };
 }
 export async function sitemap(slug: string) {
-  const s = await q1<{ data: Release; at: Date }>(`SELECT r.data, r.created_at at FROM sites s JOIN site_releases r ON r.site_id=s.id AND r.release=s.live_release JOIN workspaces w ON w.id=s.workspace_id WHERE s.slug=$1 AND w.status='ACTIVE'`, [slug]);
-  return s ? { paths: s.data.pages.map((p) => p.path), at: s.at } : null;
+  const s = await q1<{ id: string; data: Release; at: Date }>(`SELECT s.id, r.data, r.created_at at FROM sites s JOIN site_releases r ON r.site_id=s.id AND r.release=s.live_release JOIN workspaces w ON w.id=s.workspace_id WHERE s.slug=$1 AND w.status='ACTIVE'`, [slug]);
+  if (!s) return null;
+  // Pages the owner hid from search engines are left out.
+  const hidden = new Set((await q<{ path: string }>(`SELECT p.path FROM site_pages p JOIN site_page_versions v ON v.page_id=p.id AND v.version=p.live_version WHERE p.site_id=$1 AND v.content->'seo'->>'hidden'='true'`, [s.id])).map((x) => x.path));
+  return { paths: s.data.pages.map((p) => p.path).filter((p) => !hidden.has(p)), at: s.at };
 }

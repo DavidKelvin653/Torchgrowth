@@ -24,7 +24,7 @@ const at = (p: string) => new RegExp(`^/api/${p}$`);
 /** About the signed-in person, not a brand. */
 export const PERSONAL = [at("auth/logout"), at("prefs"), at("workspaces/select"), at("team/accept")];
 /** Affects the whole installation: only its owner. */
-export const INSTALLATION = [at("system/stop"), at("workspaces")];
+export const INSTALLATION = [at("system/stop"), at("hosting"), at("workspaces")];
 
 export const RULES: Rule[] = [
   { path: at(`team(/${id})?`), need: "owner" }, { path: at("autonomy"), need: "owner" }, { path: at(`workspaces/${id}`), need: "owner" },
@@ -38,7 +38,7 @@ export const RULES: Rule[] = [
   { path: at("(simulator|doctor|memory|links|briefing)"), need: "editor", methods: ["POST"] }, { path: at("proposals"), need: "editor", methods: ["PUT"] },
   { path: at(`(experiments|findings)(/${id})?`), need: "editor" }, { path: at("launches"), need: "editor" }, { path: at(`launches/(${id}/plan|milestones/${id})`), need: "editor" },
   { path: at("pages"), need: "editor", ops: ["create", "save", "restore"] },
-  { path: at("sites"), need: "editor", ops: ["create", "update", "page.add", "arrange", "page.remove"] },
+  { path: at("sites"), need: "editor", ops: ["create", "generate", "duplicate", "update", "page.add", "arrange", "page.remove"] },
   { path: at("messaging"), need: "editor", ops: ["template.save", "campaign.create", "campaign.preview", "campaign.report", "sequence.save", "inbox.handover", "inbox.status", "ticket.create", "ticket.update"] },
   { path: at("commerce"), need: "editor", ops: ["order.record", "promotion.draft"] },
   { path: at("seo"), need: "editor", ops: ["audit", "import", "task.add", "task.status"] },

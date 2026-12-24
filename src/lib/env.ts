@@ -70,6 +70,10 @@ const schema = z.object({
   ALLOW_MOCK_PROVIDER: bool,
   MAX_IMAGE_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
   MAX_VIDEO_BYTES: z.coerce.number().int().positive().default(100 * 1024 * 1024),
+  // Website hosting per brand, unless the installation owner sets other limits for it.
+  HOSTING_MAX_SITES: z.coerce.number().int().min(0).default(5),
+  HOSTING_STORAGE_MB: z.coerce.number().int().min(0).default(2048),
+  HOSTING_BANDWIDTH_MB: z.coerce.number().int().min(0).default(10240),
   SCHEDULE_GRACE_MINUTES: z.coerce.number().int().positive().default(60),
   WORKER_CONCURRENCY: z.coerce.number().int().positive().max(8).default(2),
 });

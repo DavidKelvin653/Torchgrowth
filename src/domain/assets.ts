@@ -40,6 +40,8 @@ export async function ingestUpload(workspaceId: string, userId: string, file: { 
   if (s.kind === "audio" && file.data.length > 20 * 1024 * 1024) throw new AppError("FILE_TOO_LARGE", "Audio files must be under 20 MB", 413);
   if (s.kind === "image" && file.data.length > e.MAX_IMAGE_BYTES) throw new AppError("FILE_TOO_LARGE", `Images must be under ${Math.round(e.MAX_IMAGE_BYTES / 1048576)} MB`, 413);
   if (s.kind === "video" && file.data.length > e.MAX_VIDEO_BYTES) throw new AppError("FILE_TOO_LARGE", `Videos must be under ${Math.round(e.MAX_VIDEO_BYTES / 1048576)} MB`, 413);
+  const { assertCanStore } = await import("./hosting");
+  await assertCanStore(workspaceId, file.data.length);
   const name = sanitizeFilename(file.name);
 
   if (s.kind === "image") {
