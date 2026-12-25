@@ -32,7 +32,7 @@ describe("download everything", () => {
   it("covers every table of a business, and leaves out every kind of secret", async () => {
     const tables = await exportTables(), names = tables.map((t) => t.name), has = await q<{ t: string }>(`SELECT table_name t FROM information_schema.columns JOIN information_schema.tables USING (table_schema, table_name) WHERE table_schema='public' AND table_type='BASE TABLE' AND column_name='workspace_id'`);
     // A table that is left out must be named here with a reason: sign-in plumbing, and the installation's own billing settings.
-    expect(has.map((x) => x.t).filter((t) => !names.includes(t)).sort()).toEqual(["billing_settings", "oauth_account_choices", "oauth_states"]);
+    expect(has.map((x) => x.t).filter((t) => !names.includes(t)).sort()).toEqual(["action_keys", "billing_settings", "oauth_account_choices", "oauth_states"]);
     for (const t of ["invoice_versions", "inbox_messages", "open_order_items", "site_page_versions", "link_clicks", "support_ticket_events", "subscription_periods"]) expect(names, t).toContain(t); for (const t of ["sessions", "users", "signup_links"]) expect(names).not.toContain(t);
     // A new column whose name sounds like a secret must be left out, or shown to be harmless and added here.
     const fine = ["finder_hidden.key", "ai_limits.scope_key", "notifications.dedupe_key", "proposals.dedupe_key", "bot_findings.dedupe_key", "assets.storage_key", "seo_keywords.keyword", "seo_keyword_snapshots.keyword_id"];

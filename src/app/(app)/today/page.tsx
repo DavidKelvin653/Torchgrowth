@@ -4,7 +4,9 @@ import { requireWs } from "@/lib/page";
 import { getPack } from "@/orders/packs";
 import type { OrderRow } from "@/orders/orders";
 import { today } from "@/orders/today";
+import { owed } from "@/payments/invoices";
 import { Badge, Button, Empty, fmtDate, PageHeader } from "@/components/ui";
+import { statusOf } from "../money/status";
 import { dayText, STATUS } from "../orders/data";
 
 export const metadata = { title: "Today" };
@@ -14,14 +16,16 @@ export default async function Today() {
   const short = (o: OrderRow) => (o.status === "confirmed" && Number(o.deposit) > Number(o.received) ? `Deposit missing: ${show(Number(o.deposit) - Number(o.received), o.currency)}` : "");
   const when = (o: OrderRow) => `${o.ready_by === t.day ? "Today" : dayText(o.ready_by!)}, ${(o.step ?? STATUS[o.status]).toLowerCase()}`;
   const Part = ({ title, rows, right, plain }: { title: string; rows: OrderRow[]; right: (o: OrderRow) => string; plain?: boolean }) => (rows.length ? <section><h2 className="text-lg font-semibold">{title}</h2><ul className="mt-1 divide-y divide-line">{rows.slice(0, 20).map((o) => <Row key={o.id} o={o} right={right(o)} plain={plain} />)}</ul>{rows.length > 20 && <Link className="text-sm underline" href="/orders">See all {rows.length}</Link>}</section> : null);
-  const nothing = !t.chats.length && !t.low.length && !Object.values(g).some((l) => l.length);
+  const nothing = !t.needs.length && !t.unpaid.length && !t.chats.length && !t.low.length && !Object.values(g).some((l) => l.length);
   return <>
     <PageHeader title="Today" subtitle={new Date(`${t.day}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })} action={<Button asChild variant="primary"><Link href="/orders/new">New order</Link></Button>} />
     <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 border-b border-line pb-6 sm:grid-cols-4">{([["Chats waiting", n.chats], [n.late ? `In the making, ${n.late} late` : "In the making", n.making], ["Ready to hand over", n.ready], ["Still to collect", t.owed.map((o) => show(o.amount, o.currency)).join(" and ") || "Nothing"]] as const).map(([k, v]) => <div key={k}><dt className="text-sm text-muted">{k}</dt><dd className="mt-1 break-words text-2xl font-semibold tabular-nums">{v}</dd></div>)}</dl>
     {nothing ? <div className="mt-8"><Empty title="Nothing is waiting for you">New chats and orders show up here.</Empty></div> : <div className="mt-8 grid gap-10">
+      {t.needs.length > 0 && <section><h2 className="text-lg font-semibold">Needs you</h2><ul className="mt-1 divide-y divide-line">{t.needs.map((x) => <li key={x.title}><Link href={x.href} className="block py-3 hover:bg-elevated/50 sm:px-2"><span className="block font-medium">{x.title}</span><span className="block truncate text-sm text-muted">{x.detail}</span></Link></li>)}</ul></section>}
       <Part title="Late" rows={g.late} right={(o) => `Promised ${dayText(o.ready_by!)}`} />
       <Part title="Due in the next 3 days" rows={g.soon} right={when} />
       {t.chats.length > 0 && <section><h2 className="text-lg font-semibold">Chats waiting for an answer</h2><ul className="mt-1 divide-y divide-line">{t.chats.slice(0, 20).map((c) => <li key={c.id}><Link href={`/messaging?tab=inbox&t=${c.id}`} className="grid min-h-14 grid-cols-[1fr_auto] items-center gap-4 py-3 hover:bg-elevated/50 sm:px-2"><span className="min-w-0"><span className="block truncate font-medium">{c.name}{c.practice && <Badge className="ml-2">Practice</Badge>}</span><span className="block truncate text-sm text-muted">{c.last}</span></span><span className="text-sm text-muted">{fmtDate(c.since, ws.timezone)}</span></Link></li>)}</ul></section>}
+      {t.unpaid.length > 0 && <section><h2 className="text-lg font-semibold">Unpaid invoices</h2><ul className="mt-1 divide-y divide-line">{t.unpaid.slice(0, 20).map((i) => { const st = statusOf(i, i.days_late); return <li key={i.id}><Link href={`/money/${i.id}`} className="grid min-h-14 grid-cols-[1fr_auto] items-center gap-4 py-3 hover:bg-elevated/50 sm:px-2"><span className="min-w-0"><span className="block truncate font-medium">{i.customer ?? "Deleted customer"}{i.test && <Badge className="ml-2">Test</Badge>}</span><span className="block text-sm text-muted">{i.number}</span></span><span className="text-right text-sm tabular-nums"><span className="block">{show(owed(i), i.currency)}</span><span className={`block ${st.tone === "bad" ? "text-warn" : "text-muted"}`}>{st.label}</span></span></Link></li>; })}</ul>{t.unpaid.length > 20 && <Link className="text-sm underline" href="/money">See all {t.unpaid.length}</Link>}</section>}
       <Part title="Waiting for a deposit" plain rows={g.deposit} right={(o) => `${show(Number(o.deposit) - Number(o.received), o.currency)} missing`} />
       <Part title="Ready to hand over" rows={g.ready} right={(o) => (o.sent_out_at ? "On its way" : Number(o.owed) > 0 ? `${show(o.owed, o.currency)} to pay` : "Paid")} />
       <Part title="Not confirmed by the customer" rows={g.answer} right={(o) => show(o.total, o.currency)} />

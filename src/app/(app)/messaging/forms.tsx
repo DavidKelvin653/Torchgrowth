@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
 import { Form, ErrorText, useAction, useApi } from "@/components/client";
+import { useDraft } from "@/components/drafts";
 
 function useOp() {
   const api = useApi();
@@ -131,9 +132,9 @@ export function SequenceToggle({ id, status }: { id: string; status: string }) {
 
 export function ReplyBox({ id, ready, replies, name }: { id: string; ready: string | null; replies: { id: string; title: string; body: string }[]; name: string | null }) {
   const { op, busy, error } = useOp();
-  const [body, setBody] = useState(""), gap = replies.length > 0 ? /\[[^\]\n]{2,60}\]/.exec(body)?.[0] : undefined, first = name?.trim().split(/\s+/)[0];
+  const { value: body, set: setBody, reset } = useDraft(`chat:${id}`, ""), gap = replies.length > 0 ? /\[[^\]\n]{2,60}\]/.exec(body)?.[0] : undefined, first = name?.trim().split(/\s+/)[0];
   const fill = (t: string) => (first ? t.replace(/\{\{first_name\}\}/g, first) : t.replace(/,? ?\{\{first_name\}\}/g, ""));
-  return <Form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (!gap || confirm(`${gap} is not filled in yet. Send it like this?`)) void op("inbox.reply", { id, body }).then((r) => { if (r) setBody(""); }); }}>
+  return <Form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (!gap || confirm(`${gap} is not filled in yet. Send it like this?`)) void op("inbox.reply", { id, body }).then((r) => { if (r) reset(); }); }}>
     {ready && <div className="flex basis-full flex-wrap items-center gap-2 rounded-[10px] border border-line p-3 text-sm"><p className="min-w-0 flex-1 basis-60">{ready}</p><Button type="button" size="sm" disabled={busy} onClick={() => void op("inbox.reply", { id, body: ready })}>Send this now</Button><Button type="button" size="sm" onClick={() => setBody(ready)}>Edit first</Button></div>}
     {replies.length > 0 && <label className="basis-full text-sm"><span className="sr-only">Quick replies</span><select className="input" value="" onChange={(e) => { const r = replies.find((x) => x.id === e.target.value); if (r) setBody(body.trim() ? `${body.trimEnd()}\n${fill(r.body)}` : fill(r.body)); }}><option value="">Use a quick reply</option>{replies.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}</select></label>}
     <textarea className="input min-w-0 flex-1 !min-h-[64px]" aria-label="Reply" maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply" />

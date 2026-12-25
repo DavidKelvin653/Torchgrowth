@@ -6,6 +6,7 @@ import { Bot, ChartNoAxesCombined, ChevronDown, Flame, LayoutGrid, LogOut, Monit
 import { ACCOUNT_PAGES, ALL_PAGES, AREAS, QUICK_ACTIONS, areaOf, isActive, type Area } from "@/lib/nav-map";
 import { cn } from "./ui";
 import { useApi } from "./client";
+import { useSignOut } from "./drafts";
 import { startTour } from "./tour";
 
 const ICON: Record<string, typeof Flame> = { arena: Flame, growth: Rocket, workspace: LayoutGrid, insights: ChartNoAxesCombined, agents: Bot };
@@ -211,7 +212,7 @@ export function BottomNav({ decisions }: { decisions: number }) {
 /** Avatar menu: real account email, settings and sign-out. */
 export function ProfileMenu({ email, role }: { email: string; role: string }) {
   const path = usePathname();
-  const api = useApi();
+  const signOut = useSignOut();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -236,7 +237,7 @@ export function ProfileMenu({ email, role }: { email: string; role: string }) {
           <button role="menuitem" onClick={() => { setOpen(false); startTour(); }} className="flex min-h-10 w-full items-center rounded-[10px] px-3 text-left text-sm hover:bg-elevated">Walkthrough</button>
           <ThemePicker />
           <button role="menuitem" className="flex min-h-11 w-full items-center gap-2 rounded-[10px] px-3 text-left text-sm text-ember hover:bg-elevated"
-            onClick={async () => { await api("/api/auth/logout", { method: "POST" }); window.location.href = "/login"; }}>
+            onClick={() => void signOut()}>
             <LogOut size={16} aria-hidden /> Sign out
           </button>
         </div>

@@ -48,6 +48,7 @@ export async function cleanup(now = new Date()) {
     rateLimits: (await q(`DELETE FROM rate_limits WHERE window_start < $1::timestamptz - interval '1 day' RETURNING 1`, [now])).length,
     oauthStates: (await q(`DELETE FROM oauth_states WHERE expires_at < $1::timestamptz - interval '1 day' RETURNING 1`, [now])).length,
     sessions: (await q(`DELETE FROM sessions WHERE expires_at < $1::timestamptz RETURNING 1`, [now])).length,
+    actionKeys: (await q(`DELETE FROM action_keys WHERE created_at < $1::timestamptz - interval '1 day' RETURNING 1`, [now])).length,
     tmpDirs: 0,
   };
   const tmp = path.join(assetRoot(), "..", "tmp");

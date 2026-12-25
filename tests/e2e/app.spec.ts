@@ -974,6 +974,52 @@ test("T40: on a slow phone, a choice made while the page is still loading is nev
   await page.reload(); await expect(box).toBeChecked();
 });
 
+test("T45: on a weak network an order is kept, saved once, and what is unpaid shows on Today", async ({ page, context }) => {
+  await login(page);
+  page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 });
+  await sql(`INSERT INTO contacts(workspace_id, name, phone, source) SELECT id, 'Weak Signal', '+2348030000071', 'owner' FROM workspaces ORDER BY created_at LIMIT 1`);
+  await page.goto("/orders/new");
+  await page.getByRole("combobox", { name: /^Customer/ }).selectOption({ label: await page.locator("option", { hasText: "Weak Signal" }).innerText() });
+  await page.getByLabel("Name of item 1").fill("Beaded purse"); await page.getByLabel("Price each").fill("7,500");
+  const count = async () => (await sql<{ n: string }>(`SELECT count(*) n FROM open_order_items WHERE name='Beaded purse'`))[0]!.n;
+  // No connection at all: nothing is lost and the page says so.
+  await context.setOffline(true);
+  await expect(page.getByText("No connection. You can keep typing", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Save order" }).click();
+  await expect(page.getByText("It will not be done twice", { exact: false })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("No connection. You can keep typing", { exact: false })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: "docs/screenshots/no-connection-mobile.png" });
+  await context.setOffline(false);
+  await expect(page.getByText("No connection. You can keep typing", { exact: false })).toHaveCount(0);
+  expect(Number(await count())).toBe(0);
+  // The order arrives, but its answer is lost. The person closes the page, comes back and presses again.
+  await page.route("**/api/orders", async (r) => { await r.fetch(); await r.abort("connectionreset"); });
+  await page.getByRole("button", { name: "Save order" }).click();
+  await expect.poll(count).toBe("1");
+  await expect(page.getByText("It will not be done twice", { exact: false })).toBeVisible();
+  await page.unrouteAll({ behavior: "wait" });
+  await page.reload();
+  await expect(page.getByText("This is what you typed before.")).toBeVisible();
+  await expect(page.getByLabel("Name of item 1")).toHaveValue("Beaded purse");
+  await page.getByRole("button", { name: "Save order" }).click();
+  await page.waitForURL(/\/orders\/[0-9a-f-]{36}$/);
+  expect(await count()).toBe("1");
+  await page.goto("/orders/new");
+  await expect(page.getByLabel("Price each")).toHaveValue("");
+  await expect(page.getByText("This is what you typed before.")).toHaveCount(0);
+  await page.goto("/today");
+  await expect(page.getByRole("heading", { name: "Today", exact: true })).toBeVisible();
+  await expect(page.getByText("Weak Signal").first()).toBeVisible();
+  await page.screenshot({ path: "docs/screenshots/today-mobile.png", fullPage: true });
+  // Signing out removes unfinished forms from the phone.
+  await page.goto("/orders/new"); await page.getByLabel("Price each").fill("99");
+  const kept = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("tg-")).length);
+  expect(await kept()).toBe(1);
+  await page.getByRole("button", { name: "Account menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click(); await page.waitForURL("**/login");
+  expect(await kept()).toBe(0);
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);

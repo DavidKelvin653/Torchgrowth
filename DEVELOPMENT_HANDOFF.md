@@ -123,5 +123,8 @@ Migrations 039 and 040. Read `docs/access-and-export.md` and `docs/billing.md` f
 - **Role `staff` is closed by default:** `requireWorkspace(..., staff)` and `pageContext({ staff })` refuse it unless told otherwise. Do not add a file to the list in `private-chats.test.ts` without checking every read in it.
 - **Full download** finds tables from the database. A new table or a column that sounds like a secret makes `export-all.test.ts` ask for a decision.
 - **Billing** has one source of truth: paid invoices in the owner's brand. `chargeSaved` is the only code that charges a card. It is locked by `ALLOW_LIVE_CHARGES=false`, and no agent can reach it.
-- **Next in Part 6:** a simple screen for daily work, weak networks and small phones, help and support, privacy notice and retention (needs a qualified adviser), reading a photo of a price list (needs a real AI model).
+- **Next in Part 6:** help and support, privacy notice and retention (needs a qualified adviser), reading a photo of a price list (needs a real AI model).
 - **Open:** KI-1 in `docs/known-issues.md`.
+
+### Today and weak networks (25 Dec 2026)
+Migration 041. Read `docs/weak-networks.md`. A new daily form should use `useDraft`, and its route belongs in `once-paths.ts` if its answer holds no secret.

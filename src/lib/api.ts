@@ -10,8 +10,11 @@ import { log } from "./log";
 import { safeEqual } from "./crypto";
 import { q1 } from "./db";
 import { assertPlan } from "@/domain/plans";
+import { once } from "./once";
+import { isOnce } from "./once-paths";
 import { atLeast, INSTALLATION, needed, PERSONAL, ROLE_INFO, usesOp, type Role } from "./roles";
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 type Ctx<P> = { req: NextRequest; user: SessionUser; params: P; requestId: string };
 
 export function json(data: unknown, status = 200, requestId?: string) {
@@ -74,7 +77,8 @@ export function authed<P = Record<string, string>>(fn: (ctx: Ctx<P>) => Promise<
       if (!user) throw new AppError("UNAUTHENTICATED", "Sign in required", 401);
       const params = (await routeCtx.params) ?? ({} as P);
       if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) { checkCsrf(req, user); await checkRole(req, user, params as Record<string, string>); }
-      const out = await fn({ req, user, params, requestId });
+      const key = req.headers.get("x-action-key"), ws = req.headers.get("x-workspace-id"), run = async () => fn({ req, user, params, requestId });
+      const out = key && ws && req.method === "POST" && isOnce(req.nextUrl.pathname) && UUID.test(key) ? await once(user.id, ws, key, req.nextUrl.pathname, run) : await run();
       if (out instanceof Response) {
         out.headers.set("x-request-id", requestId);
         return out;

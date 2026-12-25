@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
 import { Form, ErrorText, useAction, useApi } from "@/components/client";
+import { Kept, useDraft } from "@/components/drafts";
 import { CURRENCIES, plain, show, toMinor } from "@/lib/minor";
 
 export type Pick = { id: string; label: string; price: number | null; currency: string | null; free: number };
@@ -17,8 +18,8 @@ export function useOrders(path = "/api/orders") {
 
 export function OrderForm({ picks, contacts, contactId, threadId, edit, percent = 0 }: { picks: Pick[]; contacts: { id: string; label: string }[]; contactId: string | null; threadId: string | null; edit?: Editing; percent?: number }) {
   const { op, busy, error, setError } = useOrders(), router = useRouter();
-  const [who, setWho] = useState(contactId ?? ""), [lines, setLines] = useState<Line[]>(edit?.items ?? [blank()]);
-  const [f, setF] = useState({ currency: edit?.currency ?? picks.find((p) => p.currency)?.currency ?? "NGN", discount: edit?.discount ?? "", delivery: edit?.delivery ?? "", deposit: edit ? edit.deposit : null as string | null, readyBy: edit?.readyBy ?? "", workNote: edit?.workNote ?? "", address: edit?.address ?? "", note: edit?.note ?? "", test: false });
+  const draft = useDraft(edit ? null : `order:${threadId ?? contactId ?? "new"}`, { who: contactId ?? "", lines: edit?.items ?? [blank()], f: { currency: edit?.currency ?? picks.find((p) => p.currency)?.currency ?? "NGN", discount: edit?.discount ?? "", delivery: edit?.delivery ?? "", deposit: edit ? edit.deposit : null as string | null, readyBy: edit?.readyBy ?? "", workNote: edit?.workNote ?? "", address: edit?.address ?? "", note: edit?.note ?? "", test: false } }), { who, lines, f } = draft.value;
+  const setWho = (v: string) => draft.set({ ...draft.value, who: v }), setLines = (v: Line[]) => draft.set({ ...draft.value, lines: v }), setF = (v: typeof f) => draft.set({ ...draft.value, f: v });
   const set = (n: number, p: Partial<Line>) => setLines(lines.map((x, k) => (k === n ? { ...x, ...p } : x))), opt = (s: string) => (s.trim() ? toMinor(s) : 0);
   const total = lines.reduce((n, l) => n + (toMinor(l.price) ?? 0) * (Number(l.quantity) || 0), 0) - (opt(f.discount) ?? 0) + (opt(f.delivery) ?? 0);
   // The usual deposit follows the total until someone types another one.
@@ -30,9 +31,10 @@ export function OrderForm({ picks, contacts, contactId, threadId, edit, percent 
     if (amounts.some((a) => a === null)) return setError("Check the discount, delivery fee and deposit");
     const body = { items: lines.map((l) => ({ variantId: l.variantId || null, ...(l.variantId ? {} : { name: l.name.trim() }), quantity: Number(l.quantity), unitPrice: toMinor(l.price)! })), discount: amounts[0], delivery: amounts[1], deposit: amounts[2], address: f.address.trim() || null, note: f.note.trim() || null, readyBy: f.readyBy || null, workNote: f.workNote.trim() || null };
     const r = await op(edit ? "change" : "create", edit ? { id: edit.id, order: body } : { order: { ...body, contactId: who, threadId: who === contactId ? threadId : null, currency: f.currency, test: f.test } }, false);
-    if (r) { router.push(`/orders/${String(r.id)}`); router.refresh(); }
+    if (r) { draft.clear(); router.push(`/orders/${String(r.id)}`); router.refresh(); }
   };
   return <Form className="mt-6 grid max-w-3xl gap-8" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+    <Kept show={draft.kept} again={draft.reset} />
     {!edit && <label className={L}>Customer<select className="input mt-1.5" value={who} onChange={(e) => setWho(e.target.value)}><option value="" disabled>Choose</option>{contacts.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>}
     <section><h2 className="text-lg font-semibold">Items</h2><ul className="mt-2 grid gap-5">{lines.map((l, n) => { const p = picks.find((x) => x.id === l.variantId); return <li key={n} className="grid grid-cols-[5rem_1fr_auto] items-end gap-3 sm:grid-cols-[1fr_5rem_9rem_auto]">
       <div className="col-span-3 grid gap-2 sm:col-span-1"><label className={L}>Item {n + 1}<select className="input mt-1.5" value={l.variantId} onChange={(e) => { const x = picks.find((v) => v.id === e.target.value); set(n, { variantId: e.target.value, price: x?.price ? txt(x.price) : l.price }); }}><option value="">Something else</option>{picks.map((x) => <option key={x.id} value={x.id}>{x.label} ({x.free > 0 ? `${x.free} left` : "sold out"})</option>)}</select></label>
@@ -72,13 +74,14 @@ export function OrderActions({ o, edits, manage }: { o: O; edits: boolean; manag
 }
 
 export function Counter({ picks, manage }: { picks: Pick[]; manage: boolean }) {
-  const { op, busy, error, setError } = useOrders(), [find, setFind] = useState(""), [cart, setCart] = useState<Record<string, number>>({}), [off, setOff] = useState(""), [key, setKey] = useState(""), [done, setDone] = useState<{ id: string; total: string } | null>(null);
-  const rows = Object.entries(cart).map(([id, n]) => ({ p: picks.find((x) => x.id === id)!, n })), currency = rows[0]?.p.currency ?? "NGN", discount = off.trim() ? toMinor(off) : 0, total = rows.reduce((s, r) => s + r.p.price! * r.n, 0) - (discount ?? 0);
-  const add = (id: string, n: number) => { setDone(null); if (!key) setKey(crypto.randomUUID()); const next = Math.max(0, (cart[id] ?? 0) + n), c = { ...cart, [id]: next }; if (!next) delete c[id]; setCart(c); };
+  const { op, busy, error, setError } = useOrders(), [find, setFind] = useState(""), [done, setDone] = useState<{ id: string; total: string } | null>(null);
+  const draft = useDraft("counter", { cart: {} as Record<string, number>, off: "", key: "" }), { cart, off, key } = draft.value;
+  const rows = Object.entries(cart).filter(([id]) => picks.some((x) => x.id === id)).map(([id, n]) => ({ p: picks.find((x) => x.id === id)!, n })), currency = rows[0]?.p.currency ?? "NGN", discount = off.trim() ? toMinor(off) : 0, total = rows.reduce((s, r) => s + r.p.price! * r.n, 0) - (discount ?? 0);
+  const add = (id: string, n: number) => { setDone(null); const next = Math.max(0, (cart[id] ?? 0) + n), c = { ...cart, [id]: next }; if (!next) delete c[id]; draft.set({ ...draft.value, cart: c, key: key || crypto.randomUUID() }); };
   const sell = async (source: string) => {
     if (discount === null || total <= 0) return setError("Check the discount");
     const r = await op("sell", { sale: { key, currency, source, discount, items: rows.map((x) => ({ variantId: x.p.id, quantity: x.n, unitPrice: x.p.price })) } });
-    if (r) { setDone({ id: String(r.id), total: show(total, currency) }); setCart({}); setOff(""); setKey(""); }
+    if (r) { setDone({ id: String(r.id), total: show(total, currency) }); draft.reset(); }
   };
   const shown = picks.filter((p) => p.label.toLowerCase().includes(find.trim().toLowerCase())).slice(0, 60);
   return <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_20rem]">
@@ -87,7 +90,7 @@ export function Counter({ picks, manage }: { picks: Pick[]; manage: boolean }) {
     <section aria-label="This sale" className="lg:sticky lg:top-20 lg:self-start"><h2 className="text-lg font-semibold">This sale</h2>
       {done && <p role="status" className="mt-2">Sold for {done.total}. <Link className="underline" href={`/orders/${done.id}`}>Open the sale</Link></p>}
       {rows.length ? <><ul className="mt-2 divide-y divide-line">{rows.map(({ p, n }) => <li key={p.id} className="flex items-center gap-2 py-2"><span className="min-w-0 flex-1 truncate">{p.label}</span><Button size="sm" aria-label={`One less ${p.label}`} onClick={() => add(p.id, -1)}>−</Button><span className="w-6 text-center tabular-nums">{n}</span><Button size="sm" aria-label={`One more ${p.label}`} disabled={n >= p.free} onClick={() => add(p.id, 1)}>+</Button></li>)}</ul>
-        {manage && <label className={`${L} mt-3`}>Discount<input inputMode="decimal" className="input mt-1.5" value={off} onChange={(e) => setOff(e.target.value)} /></label>}
+        {manage && <label className={`${L} mt-3`}>Discount<input inputMode="decimal" className="input mt-1.5" value={off} onChange={(e) => draft.set({ ...draft.value, off: e.target.value })} /></label>}
         <p className="mt-4 text-3xl font-semibold tabular-nums">{show(Math.max(0, total), currency)}</p><p className="mt-1 text-sm text-muted">Check that the money arrived. A screenshot can be fake.</p>
         <div className="mt-3 grid gap-2">{([["cash", "Paid in cash"], ["transfer", "Paid by transfer"], ["card_terminal", "Paid by card machine"]] as const).map(([k, l]) => <Button key={k} variant="primary" disabled={busy} onClick={() => void sell(k)}>{l}</Button>)}</div></> : !done && <p className="mt-2 text-sm text-muted">Tap an item to add it.</p>}
       <ErrorText error={error} /></section></div>;

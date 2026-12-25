@@ -1,9 +1,11 @@
 "use client";
 import { createContext, useCallback, useContext, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { isOnce } from "@/lib/once-paths";
+import { actionKey } from "@/lib/phone";
 
-type Ctx = { csrf: string; workspaceId: string | null; tz: string };
-const AppCtx = createContext<Ctx>({ csrf: "", workspaceId: null, tz: "Africa/Lagos" });
+type Ctx = { user: string; csrf: string; workspaceId: string | null; tz: string };
+const AppCtx = createContext<Ctx>({ user: "", csrf: "", workspaceId: null, tz: "Africa/Lagos" });
 
 export function AppProvider({ value, children }: { value: Ctx; children: React.ReactNode }) {
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
@@ -18,18 +20,25 @@ export class ApiError extends Error {
 
 /** fetch wrapper: CSRF token + workspace header, JSON errors with stable codes. */
 export function useApi() {
-  const { csrf, workspaceId } = useApp();
+  const { user, csrf, workspaceId } = useApp();
   return useCallback(
     async <T = unknown,>(path: string, init: { method?: string; body?: unknown; form?: FormData; keepalive?: boolean } = {}): Promise<T> => {
       const headers: Record<string, string> = { "x-csrf-token": csrf };
       if (workspaceId) headers["x-workspace-id"] = workspaceId;
       if (init.body !== undefined) headers["content-type"] = "application/json";
-      const res = await fetch(path, { method: init.method ?? (init.body || init.form ? "POST" : "GET"), headers, body: init.form ?? (init.body !== undefined ? JSON.stringify(init.body) : undefined), credentials: "same-origin", keepalive: init.keepalive });
-      const data = await res.json().catch(() => ({}));
+      const method = init.method ?? (init.body || init.form ? "POST" : "GET"), payload = init.body !== undefined ? JSON.stringify(init.body) : undefined;
+      const once = method === "POST" && payload !== undefined && isOnce(path) ? await actionKey([user, workspaceId, path, payload].join("\n")).catch(() => null) : null;
+      if (once) headers["x-action-key"] = once.id;
+      const lost = () => new ApiError("NO_ANSWER", method === "GET" ? "No answer from Torch. Try again when you have a connection." : once ? "No answer from Torch. Press again when you have a connection. It will not be done twice." : "No answer from Torch. Check whether it was done before you try again.");
+      const res = await fetch(path, { method, headers, body: init.form ?? payload, credentials: "same-origin", keepalive: init.keepalive }).catch(() => { throw lost(); });
+      const data = await res.json().catch(() => null);
+      // An answer that is cut off, or that comes from something between the phone and Torch, says nothing about the action.
+      if (data === null && (res.ok || res.status >= 500)) throw lost();
+      if (res.ok || !["STILL_RUNNING", "INTERNAL_ERROR"].includes(data?.error?.code)) once?.answered();
       if (!res.ok) throw new ApiError(data?.error?.code ?? "HTTP_" + res.status, data?.error?.message ?? `Request failed (${res.status})`, data?.error?.requestId);
       return data as T;
     },
-    [csrf, workspaceId],
+    [user, csrf, workspaceId],
   );
 }
 
@@ -57,10 +66,12 @@ export function useAction() {
   return { busy, error, setError, run };
 }
 
+/** On a small phone an error can appear behind the bottom menu, where nobody sees it. */
+const reveal = (e: HTMLElement | null) => e?.scrollIntoView({ block: "nearest" });
 export function ErrorText({ error }: { error: string | null }) {
   if (!error) return null;
   return (
-    <p role="alert" className="mt-2 rounded-[10px] border border-bad/40 bg-bad/10 px-3 py-2 text-sm text-bad">
+    <p role="alert" ref={reveal} className="mt-2 scroll-mb-28 scroll-mt-28 rounded-[10px] border border-bad/40 bg-bad/10 px-3 py-2 text-sm text-bad">
       {error}
     </p>
   );

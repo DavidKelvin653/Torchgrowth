@@ -3,19 +3,21 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
 import { Form, ErrorText, useAction, useApi } from "@/components/client";
+import { Kept, useDraft } from "@/components/drafts";
 
 export function AddContact() {
   const api = useApi();
   const router = useRouter();
   const { run, busy, error } = useAction();
-  const [f, setF] = useState({ name: "", email: "", phone: "", company: "", lifecycle: "lead", emailConsent: false, waConsent: false, evidence: "" });
+  const { value: f, set: setF, clear, reset, kept } = useDraft("customer", { name: "", email: "", phone: "", company: "", lifecycle: "lead", emailConsent: false, waConsent: false, evidence: "" });
   const consent = f.emailConsent || f.waConsent;
   return (
     <Form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       const consents = [...(f.emailConsent ? [{ channel: "email", purpose: "marketing", status: "granted", source: "owner entry", evidence: f.evidence }] : []), ...(f.waConsent ? [{ channel: "whatsapp", purpose: "marketing", status: "granted", source: "owner entry", evidence: f.evidence }] : [])];
       const r = await api<{ id: string }>("/api/crm/contacts", { body: { contact: { name: f.name || null, email: f.email || null, phone: f.phone || null, company: f.company || null, lifecycle: f.lifecycle }, consents } });
-      router.push(`/crm?c=${r.id}`);
+      clear(); router.push(`/crm?c=${r.id}`);
     }, { refresh: false }); }}>
+      <Kept show={kept} again={reset} />
       <label className="label">Name<input className="input" maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
       <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
         <label className="label">Email<input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>

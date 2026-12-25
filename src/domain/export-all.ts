@@ -15,7 +15,7 @@ import { cell } from "@/payments/records";
  */
 export const isSecret = (column: string) => /ciphertext|password|secret|csrf|nonce|_hash$|^hash$|(^|_)token$|key_version$|^idempotency_key$|^request_key$|^pay_url$/.test(column);
 /** Not the business's own information: sign-in plumbing, and the installation's settings for its own billing. */
-const SKIP = new Set(["oauth_states", "oauth_account_choices", "billing_settings", "sessions", "password_links", "users", "schema_migrations"]);
+const SKIP = new Set(["action_keys", "oauth_states", "oauth_account_choices", "billing_settings", "sessions", "password_links", "users", "schema_migrations"]);
 const NAMES: Record<string, string> = { contacts: "customers", inbox_threads: "chats", inbox_messages: "chat-messages", outbound_messages: "messages-sent", open_orders: "orders", open_order_items: "order-items", commerce_orders: "sales", business_dna: "business-facts", workspaces: "business", assets: "files-list", product_variants: "product-options" };
 const fileName = (t: string) => NAMES[t] ?? t.replace(/_/g, "-"), id = (s: string) => `"${s.replace(/"/g, '""')}"`;
 

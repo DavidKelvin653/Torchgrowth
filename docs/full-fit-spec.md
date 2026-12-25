@@ -220,8 +220,8 @@ Leave clinics until later, because they bring sensitive health records and stric
 - [ ] **Guided setup:** connect WhatsApp and Paystack, add products or services, and send a first invoice.
 - [ ] **Import:** bring in customers and products from Excel, CSV or phone contacts. Read a price list or notebook photo, then let the owner check it.
 - [ ] **Plans and billing:** subscriptions, usage limits, failed-payment handling and cancellation. Built and tested only with a simulated Paystack; off until the owner starts it (`docs/billing.md`).
-- [ ] **Simple screen for daily work:** New enquiries, Unpaid invoices, Today's orders or bookings, and Needs you.
-- [ ] **Weak networks and small phones:** usable at 360 px wide and on slow 3G. Drafts survive a lost connection.
+- [ ] **Simple screen for daily work:** New enquiries, Unpaid invoices, Today's orders or bookings, and Needs you. Built: the Today page, without bookings.
+- [ ] **Weak networks and small phones:** usable at 360 px wide and on slow 3G. Drafts survive a lost connection. Built and measured on simulated slow 3G only (`docs/weak-networks.md`).
 - [ ] **Assigned chats:** some staff should see only their own customers. Built: the "Own customers" role, enforced on the server (`docs/access-and-export.md`).
 - [ ] **Data protection:** (full download built) privacy notice, export, deletion, retention rules and a review against Nigerian law by a qualified adviser.
 - [ ] **Reliability:** tested backups that include uploaded files, monitoring, error alerts and a status page.

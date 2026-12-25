@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
 import { Form, ErrorText, useAction, useApi } from "@/components/client";
+import { Kept, useDraft } from "@/components/drafts";
 import { CURRENCIES, plain, show, toMinor } from "@/lib/minor";
 
 type Item = { name: string; quantity: string; price: string; productId: string | null };
@@ -13,9 +13,8 @@ const phoneOf = (p: string) => { const d = p.replace(/[^\d+]/g, ""); return !d ?
 
 export function DocForm({ products, contacts, contactId, source, testOnly, doc }: { products: { id: string; name: string }[]; contacts: { id: string; label: string }[]; contactId: string | null; source: { type: string; id: string } | null; testOnly: boolean; doc?: { id: string; content: Content; currency: string } }) {
   const api = useApi(), { run, busy, error, setError } = useAction(), router = useRouter(), c = doc?.content;
-  const [kind, setKind] = useState<"invoice" | "quote">("invoice"), [who, setWho] = useState(contactId ?? (contacts.length ? "" : "new")), [fresh, setFresh] = useState({ name: "", phone: "", email: "" });
-  const [items, setItems] = useState<Item[]>(c ? c.items.map((i) => ({ name: i.name, quantity: String(i.quantity), price: plain(i.unitPrice).replace(/\.00$/, ""), productId: i.productId })) : [blank()]);
-  const [f, setF] = useState({ currency: doc?.currency ?? "NGN", discount: txt(c?.discount ?? 0), delivery: txt(c?.delivery ?? 0), tax: c?.taxRate ? String(c.taxRate / 100) : "", deposit: txt(c?.deposit ?? 0), dueOn: c?.dueOn ?? "", note: c?.note ?? "", test: testOnly });
+  const draft = useDraft(doc ? null : `invoice:${source?.id ?? contactId ?? "new"}`, { kind: "invoice" as "invoice" | "quote", who: contactId ?? (contacts.length ? "" : "new"), fresh: { name: "", phone: "", email: "" }, items: c ? c.items.map((i) => ({ name: i.name, quantity: String(i.quantity), price: plain(i.unitPrice).replace(/\.00$/, ""), productId: i.productId })) : [blank()], f: { currency: doc?.currency ?? "NGN", discount: txt(c?.discount ?? 0), delivery: txt(c?.delivery ?? 0), tax: c?.taxRate ? String(c.taxRate / 100) : "", deposit: txt(c?.deposit ?? 0), dueOn: c?.dueOn ?? "", note: c?.note ?? "", test: testOnly } }), { kind, who, fresh, items, f } = draft.value, change = (p: Partial<typeof draft.value>) => draft.set({ ...draft.value, ...p });
+  const setKind = (v: typeof kind) => change({ kind: v }), setWho = (v: string) => change({ who: v }), setFresh = (v: typeof fresh) => change({ fresh: v }), setItems = (v: Item[]) => change({ items: v }), setF = (v: typeof f) => change({ f: v });
   const set = (n: number, p: Partial<Item>) => setItems(items.map((x, k) => (k === n ? { ...x, ...p } : x)));
   const opt = (s: string) => (s.trim() ? toMinor(s) : 0);
   const sub = items.reduce((n, i) => n + (toMinor(i.price) ?? 0) * (Number(i.quantity) || 0), 0), rate = Math.round(Number(f.tax || 0) * 100), afterDiscount = sub - (opt(f.discount) ?? 0), total = afterDiscount + Math.round((afterDiscount * rate) / 10000) + (opt(f.delivery) ?? 0);
@@ -30,11 +29,12 @@ export function DocForm({ products, contacts, contactId, source, testOnly, doc }
       if (doc) { await api("/api/payments", { body: { op: "doc.save", id: doc.id, content } }); router.push(`/money/${doc.id}`); return; }
       const contact = who === "new" ? (await api<{ id: string }>("/api/crm/contacts", { body: { contact: { name: fresh.name.trim() || null, phone: phoneOf(fresh.phone), email: fresh.email.trim() || null } } })).id : who;
       const r = await api<{ id: string }>("/api/payments", { body: { op: "doc.create", doc: { kind, contactId: contact, currency: f.currency, test: f.test, content, source } } });
-      router.push(`/money/${r.id}`);
+      draft.clear(); router.push(`/money/${r.id}`);
     }, { refresh: false });
   };
   const L = "label !mb-0";
   return <Form className="mt-6 grid max-w-3xl gap-8" onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <Kept show={draft.kept} again={draft.reset} />
     {!doc && <section className="grid gap-4"><fieldset className="flex gap-6"><legend className="sr-only">What to create</legend>{(["invoice", "quote"] as const).map((k) => <label key={k} className="flex min-h-11 items-center gap-2"><input type="radio" name="kind" className="size-5" checked={kind === k} onChange={() => setKind(k)} />{k === "invoice" ? "Invoice" : "Quote"}</label>)}</fieldset>
       <label className={L}>Customer<select className="input mt-1.5" value={who} onChange={(e) => setWho(e.target.value)}><option value="" disabled>Choose</option><option value="new">New customer</option>{contacts.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
       {who === "new" && <div className="grid gap-3 sm:grid-cols-3"><label className={L}>Name<input maxLength={120} className="input mt-1.5" value={fresh.name} onChange={(e) => setFresh({ ...fresh, name: e.target.value })} /></label><label className={L}>WhatsApp number<input type="tel" placeholder="0803 123 4567" className="input mt-1.5" value={fresh.phone} onChange={(e) => setFresh({ ...fresh, phone: e.target.value })} /></label><label className={L}>Email<input type="email" className="input mt-1.5" value={fresh.email} onChange={(e) => setFresh({ ...fresh, email: e.target.value })} /></label></div>}</section>}

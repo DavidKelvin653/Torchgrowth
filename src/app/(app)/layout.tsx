@@ -11,6 +11,7 @@ import { ROLE_INFO } from "@/lib/roles";
 import { setupOf, steps } from "@/domain/setup";
 import { planNotice, planOf } from "@/domain/plans";
 import { LogoutButton } from "./logout-button";
+import { Connection } from "@/components/drafts";
 
 export const dynamic = "force-dynamic";
 
@@ -32,8 +33,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { user, workspaces, ws } = await pageContext({ staff: true });
   // Only their own customers: no menus, search, alerts or counts, because those speak about everyone.
   if (ws?.role === "staff") return (
-    <AppProvider value={{ csrf: user.csrfToken, workspaceId: ws.id, tz: ws.timezone }}>
+    <AppProvider value={{ user: user.id, csrf: user.csrfToken, workspaceId: ws.id, tz: ws.timezone }}>
       <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-white/[.06] bg-bg/85 px-4 py-2.5 backdrop-blur sm:px-6"><Logo compact />{workspaces.length > 1 ? <WorkspaceSwitcher workspaces={workspaces} current={ws.id} /> : <b className="min-w-0 truncate font-semibold">{ws.name}</b>}<div className="ml-auto flex items-center gap-2"><InstallButton /><LogoutButton /></div></header>
+      <Connection />
       <main className="mx-auto max-w-[1280px] px-4 pb-16 pt-6 sm:px-6">{children}</main>
     </AppProvider>
   );
@@ -52,7 +54,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const daysLeft = project ? Math.ceil((project.launch_at.getTime() - Date.now()) / 86400_000) : 0;
   const workerBadge = worker.state === "online" ? <Badge tone="ok">● Worker online · up {formatUptime(worker.startedAt)}</Badge> : worker.state === "offline" ? <Badge tone="bad">● Worker offline</Badge> : <Badge tone="warn">● Worker not started</Badge>;
   return (
-    <AppProvider value={{ csrf: user.csrfToken, workspaceId: ws?.id ?? null, tz: ws?.timezone ?? "Africa/Lagos" }}>
+    <AppProvider value={{ user: user.id, csrf: user.csrfToken, workspaceId: ws?.id ?? null, tz: ws?.timezone ?? "Africa/Lagos" }}>
       <div className="md:grid md:grid-cols-[76px_1fr] lg:grid-cols-[232px_1fr]">
         <aside className="sidebar sticky top-0 hidden h-dvh flex-col gap-5 overflow-y-auto border-r border-white/[.06] p-3 md:flex lg:p-4">
           <div className="hidden lg:block"><Logo /></div>
@@ -100,6 +102,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <ProfileMenu email={user.email} role={ws ? ROLE_INFO[ws.role].label : "Owner"} />
             </div>
           </header>
+          <Connection />
           <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-4 sm:px-6 md:pb-10"><AreaTabs pins={pins} />{notice && <p className="mb-4 rounded-[10px] border border-line px-3 text-sm"><Link href="/plan" className="flex min-h-11 items-center underline underline-offset-2">{notice}</Link></p>}{children}</main>
         </div>
       </div>

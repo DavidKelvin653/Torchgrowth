@@ -17,4 +17,6 @@ An entry stays here until its cause is proven and fixed. "It passed again" is no
 
 **Most likely, not proven:** the development server was still rebuilding pages and answered later than the test's 15 seconds. The customer's own code is not known to be involved, but that is not proven either. The development server is never used in production.
 
+**A clue, 25 December 2026, 17:20 UTC.** Just after the test machine was restarted, the development server did not start within 180 seconds and warned of a slow disk; minutes later the same start took seconds. A slow disk could explain the first failure too. Not proven.
+
 **Now in place.** `tests/e2e/keep-failures.ts` keeps every browser failure in `data/e2e-failures.log` with the whole error, how long it took, how busy the machine was and the server's last words. If it happens again, start there.

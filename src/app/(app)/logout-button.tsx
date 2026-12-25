@@ -1,11 +1,7 @@
 "use client";
-import { useApi } from "@/components/client";
+import { useSignOut } from "@/components/drafts";
 
 export function LogoutButton() {
-  const api = useApi();
-  return (
-    <button className="mt-1 min-h-9 text-ember hover:underline" onClick={async () => { await api("/api/auth/logout", { method: "POST" }); window.location.href = "/login"; }}>
-      Sign out
-    </button>
-  );
+  const out = useSignOut();
+  return <button className="mt-1 min-h-9 text-ember hover:underline" onClick={() => void out()}>Sign out</button>;
 }
