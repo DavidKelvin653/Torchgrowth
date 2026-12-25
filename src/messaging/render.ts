@@ -1,9 +1,9 @@
 import { AppError } from "@/lib/errors";
 
 /** Template variables available for personalisation. Unknown variables are refused when a template is saved. */
-export const VARIABLES = ["first_name", "name", "company", "brand", "invoice", "amount", "due", "link"] as const;
+export const VARIABLES = ["first_name", "name", "company", "brand", "invoice", "amount", "due", "link", "order"] as const;
 /** These have a value only in invoice messages, so a template that uses them cannot be sent to an audience. */
-export const INVOICE_VARIABLES = ["invoice", "amount", "due", "link"];
+export const INVOICE_VARIABLES = ["invoice", "amount", "due", "link", "order"];
 const RX = /\{\{\s*([a-z_]+)(?:\|([^}]{0,40}))?\s*\}\}/g;
 
 export function templateVariables(body: string, subject = ""): string[] {

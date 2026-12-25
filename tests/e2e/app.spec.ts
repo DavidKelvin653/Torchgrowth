@@ -981,7 +981,78 @@ test("T26: worker offline is shown", async ({ page }) => {
   await expect(page.getByText("Worker offline").first()).toBeVisible();
 });
 
-const PAGES = ["/", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
+test("T41: fashion pack, from set-up to a gown that is ready, on a phone", async ({ page, browser }) => {
+  await login(page);
+  page.setDefaultTimeout(15000);
+  await page.goto("/today");
+  await page.getByRole("link", { name: /Add the fashion pack/ }).click();
+  await page.getByLabel("Usual deposit, in percent").fill("60");
+  await page.getByRole("button", { name: "Add the fashion pack" }).click();
+  await expect(page.getByRole("heading", { name: "Get ready to sell" })).toBeVisible();
+  await page.getByRole("button", { name: "Add 3 example orders" }).click();
+  await expect(page.getByRole("button", { name: "Remove 3 examples" })).toBeVisible();
+  await page.screenshot({ path: "docs/screenshots/fashion-pack.png", fullPage: true });
+  await page.goto("/today");
+  await expect(page.getByText("Sample customer 2")).toBeVisible();
+  await page.goto("/orders/fashion");
+  await page.getByRole("button", { name: "Remove 3 examples" }).click();
+  await expect(page.getByRole("button", { name: "Add 3 example orders" })).toBeVisible();
+  // A quick reply with a gap is not sent by accident.
+  const cid = (await sql<{ id: string }>(`INSERT INTO contacts(workspace_id, name, phone, source) SELECT id, 'Kemi Ojo', '+2348030000041', 'owner' FROM workspaces ORDER BY created_at LIMIT 1 RETURNING id`))[0]!.id;
+  const tid = (await sql<{ id: string }>(`INSERT INTO inbox_threads(workspace_id, contact_id, channel, status, last_inbound_at, waiting_since) SELECT workspace_id, id, 'whatsapp', 'open', now(), now() FROM contacts WHERE id='${cid}' RETURNING id`))[0]!.id;
+  await sql(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated) VALUES ('${tid}','in','Can you sew an ankara gown for my sister wedding?','contact',false)`);
+  await page.goto(`/messaging?tab=inbox&t=${tid}`);
+  await page.getByRole("combobox", { name: "Quick replies" }).selectOption({ label: "Ask size and colour" });
+  await expect(page.getByLabel("Reply", { exact: true })).toHaveValue(/^Hello Kemi, thank you/);
+  await page.getByRole("combobox", { name: "Quick replies" }).selectOption({ label: "Sold out" });
+  let asked = ""; page.once("dialog", (d) => { asked = d.message(); void d.dismiss(); });
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  expect(asked).toContain("[other sizes or colours] is not filled in yet");
+  await page.goto(`/crm?c=${cid}`);
+  await page.getByLabel("Waist", { exact: true }).fill("30.5");
+  await page.getByRole("button", { name: "Save measurements" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  // The order: custom sewing, usual deposit, promised date.
+  await page.goto(`/orders/new?t=${tid}`);
+  await page.getByRole("combobox", { name: /^Item 1/ }).selectOption({ label: "Something else" });
+  await page.getByLabel("Name of item 1").fill("Ankara gown, made to measure");
+  await page.getByLabel("Price each").fill("40000");
+  await expect(page.getByLabel("Deposit to start (60%)")).toHaveValue("24000");
+  const ready = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
+  await page.getByLabel("Promised for").fill(ready);
+  await page.getByLabel("Notes for your team").fill("Lining in cream");
+  await page.getByRole("button", { name: "Save order" }).click();
+  await expect(page.getByText("30.5 in")).toBeVisible();
+  const url = page.url();
+  await page.getByRole("button", { name: "Get a link to share" }).click();
+  const link = await page.getByRole("link", { name: "See what the customer sees" }).getAttribute("href");
+  const guest = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await guest.goto(new URL(link!).pathname);
+  await expect(guest.getByText("Planned for")).toBeVisible();
+  await expect(guest.getByText("Lining in cream")).toHaveCount(0);
+  await expect(guest.getByText("Deposit to start")).toBeVisible();
+  await guest.getByRole("button", { name: "Confirm order" }).click();
+  await guest.getByRole("link", { name: "See how to pay" }).click();
+  await expect(guest.getByText("We have your order")).toBeVisible();
+  await expect(guest.getByText("₦24,000")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  asked = ""; page.once("dialog", (d) => { asked = d.message(); void d.accept(); });
+  await page.getByLabel("Stage").selectOption("Fitting");
+  await expect(page.getByText(/ready for fitting. When can you come in/)).toBeVisible();
+  expect(asked).toContain("₦24,000 is missing");
+  await page.screenshot({ path: "docs/screenshots/fashion-order-mobile.png", fullPage: true });
+  await page.goto("/today");
+  await expect(page.getByRole("link", { name: /Kemi Ojo.*fitting/ })).toBeVisible();
+  await expect(page.getByText("Deposit missing: ₦24,000")).toBeVisible();
+  await page.screenshot({ path: "docs/screenshots/today-mobile.png", fullPage: true });
+  await guest.reload();
+  await expect(guest.getByText("Fitting", { exact: true })).toBeVisible();
+  await guest.screenshot({ path: "docs/screenshots/fashion-customer-mobile.png", fullPage: true });
+  await guest.context().close();
+});
+
+const PAGES = ["/", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

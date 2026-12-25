@@ -2,9 +2,12 @@ import Link from "next/link";
 import { Contact, Gem, Handshake, Users } from "lucide-react";
 import { requireWs } from "@/lib/page";
 import { q } from "@/lib/db";
+import { atLeast } from "@/lib/roles";
 import { consentState, getContact, listSegments, pipeline, rescore, searchContacts, STAGES, timeline } from "@/domain/customers";
 import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
 import { customerValue } from "@/domain/value";
+import { getPack, getSizes } from "@/orders/packs";
+import { SizesForm } from "../orders/fashion/ui";
 import { CustomerValue } from "./value";
 import { AddContact, ConsentForm, ContactActions, DealForm, ImportSignups, MoveDeal, NoteForm, SegmentBuilder } from "./forms";
 
@@ -18,6 +21,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ ta
   const contacts = tab === "contacts" ? await searchContacts(ws.id, { query: sp.q, limit: 100 }) : [];
   const sel = sp.c && /^[0-9a-f-]{36}$/.test(sp.c) ? await getContact(ws.id, sp.c).catch(() => null) : null;
   const detail = sel ? { consents: await consentState(sel.id), events: await timeline(ws.id, sel.id, 40), why: await rescore(sel.id), deals: await q<{ id: string; title: string; stage: string; value: string | null; currency: string | null }>(`SELECT id, title, stage, value::text, currency FROM deals WHERE contact_id=$1 ORDER BY created_at DESC`, [sel.id]) } : null;
+  const sizes = sel ? await getSizes(ws.id, sel.id) : null, measures = Boolean(sel && (sizes || (await getPack(ws.id))));
   const totals = await q<{ lifecycle: string; n: number }>(`SELECT lifecycle, count(*)::int n FROM contacts WHERE workspace_id=$1 GROUP BY 1`, [ws.id]);
   const pipe = tab === "pipeline" ? await pipeline(ws.id) : null;
   const segments = tab === "segments" ? await listSegments(ws.id) : [];
@@ -54,6 +58,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ ta
                     <DealForm contactId={sel.id} />
                   </div>
                 </div>
+                {measures && <section id="sizes" className="mt-5 scroll-mt-20"><h2 className="font-semibold">Measurements</h2><SizesForm key={sel.id} contactId={sel.id} edits={atLeast(ws.role, "editor")} s={sizes ? { unit: sizes.unit, sizes: sizes.sizes, note: sizes.note ?? "" } : null} /></section>}
                 <p className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wider text-muted">Timeline</p>
                 <NoteForm id={sel.id} />
                 <ul className="mt-2 space-y-1 text-sm">{detail.events.map((e, k) => <li key={k}><span className="text-xs text-muted">{fmtDate(e.occurred_at, ws.timezone)}</span> · {e.summary}</li>)}</ul>

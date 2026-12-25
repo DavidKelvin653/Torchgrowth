@@ -23,7 +23,8 @@ export const AREAS: Area[] = [
     { href: "/budget", label: "Boost", hint: "Ad budgets and results" },
     { href: "/competitors", label: "Competitors", hint: "Competitor tracking" },
   ] },
-  { id: "workspace", label: "Workspace", home: "/studio", visible: 7, pages: [
+  { id: "workspace", label: "Workspace", home: "/studio", visible: 8, pages: [
+    { href: "/today", label: "Today", hint: "Late orders, orders due soon, deposits, chats and what is ready" },
     { href: "/studio", label: "Content", hint: "Write and schedule posts" },
     { href: "/calendar", label: "Calendar", hint: "Scheduled content" },
     { href: "/pages", label: "Websites", hint: "Websites, landing pages, forms, events and surveys" },

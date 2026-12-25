@@ -49,10 +49,10 @@ async function nextNumber(c: PoolClient, workspaceId: string, kind: "quote" | "i
   const r = await q1<{ n: number }>(`INSERT INTO payment_settings(workspace_id, ${col}) VALUES ($1,2) ON CONFLICT (workspace_id) DO UPDATE SET ${col}=payment_settings.${col}+1 RETURNING ${col}-1 n`, [workspaceId], c);
   return `${kind === "quote" ? "QUO" : "INV"}-${String(r!.n).padStart(4, "0")}`;
 }
-export async function insertDoc(c: PoolClient, workspaceId: string, actor: string, d: { kind: "quote" | "invoice"; contactId: string | null; currency: string; test: boolean; content: ContentT; sourceType: string | null; sourceId: string | null }) {
+export async function insertDoc(c: PoolClient, workspaceId: string, actor: string, d: { kind: "quote" | "invoice"; contactId: string | null; currency: string; test: boolean; content: ContentT; sourceType: string | null; sourceId: string | null; /** Only for example orders, so they never use up a real number. */ number?: string }) {
   const t = totals(d.content);
   const r = (await q1<{ id: string }>(`INSERT INTO invoices(workspace_id, kind, number, contact_id, test, currency, total, deposit, due_on, source_type, source_id, public_token, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-    [workspaceId, d.kind, await nextNumber(c, workspaceId, d.kind), d.contactId, d.test, d.currency, t.total, d.content.deposit, d.content.dueOn, d.sourceType, d.sourceId, token(), actor], c))!;
+    [workspaceId, d.kind, d.number ?? await nextNumber(c, workspaceId, d.kind), d.contactId, d.test, d.currency, t.total, d.content.deposit, d.content.dueOn, d.sourceType, d.sourceId, token(), actor], c))!;
   await q(`INSERT INTO invoice_versions(invoice_id, version, content, subtotal, tax, total, created_by) VALUES ($1,1,$2,$3,$4,$5,$6)`, [r.id, JSON.stringify(d.content), t.subtotal, t.tax, t.total, actor], c);
   await audit({ workspaceId, actor, action: `${d.kind}.create`, entityType: "invoice", entityId: r.id, metadata: { total: t.total, currency: d.currency } }, c);
   return r.id;
@@ -92,7 +92,8 @@ export async function saveDocIn(c: PoolClient, workspaceId: string, actor: strin
 export async function markSent(c: PoolClient, workspaceId: string, actor: string, id: string) {
   const i = await lockInvoice(c, workspaceId, id);
   if (["cancelled", "refunded", "declined"].includes(i.status)) throw new AppError("CLOSED", `This ${i.kind} is ${i.status}`, 409);
-  if (!i.contact_id) throw new AppError("NO_CUSTOMER", "The customer was deleted", 409);
+  // Example orders never had a customer. They stay practice, and nothing can be sent for them.
+  if (!i.contact_id && !(i.test && i.number.startsWith("SAMPLE-"))) throw new AppError("NO_CUSTOMER", "The customer was deleted", 409);
   if (i.sent_version === i.current_version) return i;
   const v = (await q1<{ content: unknown; total: string }>(`SELECT content, total FROM invoice_versions WHERE invoice_id=$1 AND version=$2`, [id, i.current_version], c))!, content = Content.parse(v.content);
   if (Number(v.total) <= 0) throw new AppError("NOTHING_DUE", "The total is zero", 422);
@@ -123,13 +124,13 @@ export async function setDisputed(workspaceId: string, actor: string, id: string
 export async function invoiceFromQuote(workspaceId: string, actor: string, quoteId: string) {
   return tx((c) => invoiceFromQuoteIn(c, workspaceId, actor, quoteId));
 }
-export async function invoiceFromQuoteIn(c: PoolClient, workspaceId: string, actor: string, quoteId: string) {
+export async function invoiceFromQuoteIn(c: PoolClient, workspaceId: string, actor: string, quoteId: string, dueOn: string | null = null) {
     const i = await lockInvoice(c, workspaceId, quoteId);
     if (i.kind !== "quote" || i.status !== "accepted") throw new AppError("NOT_ACCEPTED", "The customer has not accepted this quote", 409);
     const made = await q1<{ id: string }>(`SELECT id FROM invoices WHERE source_type='quote' AND source_id=$1`, [quoteId], c);
     if (made) return { id: made.id };
     const v = (await q1<{ content: unknown }>(`SELECT content FROM invoice_versions WHERE invoice_id=$1 AND version=$2`, [quoteId, i.sent_version], c))!;
-    return { id: await insertDoc(c, workspaceId, actor, { kind: "invoice", contactId: i.contact_id, currency: i.currency, test: i.test, content: { ...Content.parse(v.content), dueOn: null }, sourceType: "quote", sourceId: quoteId }) };
+    return { id: await insertDoc(c, workspaceId, actor, { kind: "invoice", contactId: i.contact_id, currency: i.currency, test: i.test, content: { ...Content.parse(v.content), dueOn }, sourceType: "quote", sourceId: quoteId, number: i.number.startsWith("SAMPLE-") ? `${i.number}-INV` : undefined }) };
 }
 /** For a sale at the counter, where there may be no customer record. */
 export async function counterInvoice(c: PoolClient, workspaceId: string, actor: string, currency: string, content: ContentT) {
@@ -142,8 +143,8 @@ export async function counterInvoice(c: PoolClient, workspaceId: string, actor: 
 // ---- what the customer sees ------------------------------------------------------------------------
 export async function publicDoc(tokenValue: string) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(tokenValue)) return null;
-  const i = await q1<Invoice & { brand: string; customer: string | null; has_email: boolean; content: unknown; subtotal: string; tax: string; pay_details: string | null; can_pay: boolean; order_number: string | null; address: string | null; pay_token: string | null }>(
-    `SELECT ${COLS}, w.name brand, c.name customer, c.email IS NOT NULL has_email, v.content, v.subtotal, v.tax, s.pay_details, EXISTS (SELECT 1 FROM payment_accounts a WHERE a.workspace_id=i.workspace_id AND a.status='connected' AND a.mode=CASE WHEN i.test THEN 'test' ELSE 'live' END) can_pay, o.number order_number, o.address, n.public_token pay_token
+  const i = await q1<Invoice & { brand: string; customer: string | null; has_email: boolean; content: unknown; subtotal: string; tax: string; pay_details: string | null; can_pay: boolean; order_number: string | null; address: string | null; pay_token: string | null; order_status: string | null; order_step: string | null; ready_by: string | null; courier: string | null; sent_out_at: Date | null }>(
+    `SELECT ${COLS}, w.name brand, c.name customer, c.email IS NOT NULL has_email, v.content, v.subtotal, v.tax, s.pay_details, EXISTS (SELECT 1 FROM payment_accounts a WHERE a.workspace_id=i.workspace_id AND a.status='connected' AND a.mode=CASE WHEN i.test THEN 'test' ELSE 'live' END) can_pay, o.number order_number, o.address, n.public_token pay_token, o.status order_status, o.step order_step, to_char(o.ready_by,'YYYY-MM-DD') ready_by, o.courier, o.sent_out_at
        FROM invoices i JOIN workspaces w ON w.id=i.workspace_id AND w.status='ACTIVE' JOIN invoice_versions v ON v.invoice_id=i.id AND v.version=i.sent_version LEFT JOIN contacts c ON c.id=i.contact_id LEFT JOIN payment_settings s ON s.workspace_id=i.workspace_id LEFT JOIN open_orders o ON (i.kind='quote' AND o.quote_id=i.id) OR (i.kind='invoice' AND o.invoice_id=i.id) LEFT JOIN invoices n ON i.kind='quote' AND n.id=o.invoice_id WHERE i.public_token=$1`, [tokenValue]);
   return i ? { ...i, content: Content.parse(i.content) } : null;
 }

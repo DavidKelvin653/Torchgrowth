@@ -120,7 +120,7 @@ describe("customer value", () => {
 });
 
 it("every industry starter is a valid, distinct agent that can be activated", async () => {
-  expect(PACKS).toHaveLength(9);
+  expect(PACKS).toHaveLength(10);
   for (const p of PACKS) {
     expect(overlapReport(packConfig(p)).filter((r) => r.verdict === "redundant"), p.id).toEqual([]);
     const a = await createCustom(ws, owner, { handle: p.handle, name: p.name, icon: p.icon, color: p.color, config: packConfig(p) });

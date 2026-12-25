@@ -27,20 +27,28 @@ export const TEMPLATES = {
   reminder: { name: "invoice_reminder", body: "Hello {{first_name|there}}, a reminder from {{brand}}: {{amount}} for {{invoice}} is due {{due}}. See it and pay here: {{link}} If you already paid, please ignore this message." },
   receipt: { name: "payment_receipt", body: "Hello {{first_name|there}}, {{brand}} received {{amount}} for {{invoice}}. Your receipt: {{link}} Thank you." },
 } as const;
+/** What a person tells a customer about an order, with one tap. */
+export const ORDER_TEMPLATES = {
+  order_fitting: { name: "order_fitting", body: "Hello {{first_name|there}}, your order {{order}} from {{brand}} is ready for fitting. When can you come in? See your order here: {{link}} Thank you." },
+  order_ready: { name: "order_ready", body: "Hello {{first_name|there}}, your order {{order}} from {{brand}} is ready. See it here, with anything still to pay: {{link}} Thank you." },
+  order_out: { name: "order_out", body: "Hello {{first_name|there}}, your order {{order}} from {{brand}} is on its way to you. See it here: {{link}} Thank you." },
+} as const;
+export type OrderKind = keyof typeof ORDER_TEMPLATES;
+const ALL = { ...TEMPLATES, ...ORDER_TEMPLATES };
 /** WhatsApp needs approved wording for messages outside the 24-hour window. Adds ours as drafts; the owner submits them. */
-export async function addInvoiceTemplates(workspaceId: string, actor: string) {
+export async function addInvoiceTemplates(workspaceId: string, actor: string, set: Record<string, { name: string; body: string }> = TEMPLATES) {
   let n = 0;
-  for (const t of Object.values(TEMPLATES)) if (!(await q1(`SELECT 1 FROM message_templates WHERE workspace_id=$1 AND channel='whatsapp' AND name=$2`, [workspaceId, t.name]))) { await saveTemplate(workspaceId, actor, { channel: "whatsapp", name: t.name, category: "utility", body: t.body }); n++; }
+  for (const t of Object.values(set)) if (!(await q1(`SELECT 1 FROM message_templates WHERE workspace_id=$1 AND channel='whatsapp' AND name=$2`, [workspaceId, t.name]))) { await saveTemplate(workspaceId, actor, { channel: "whatsapp", name: t.name, category: "utility", body: t.body }); n++; }
   return n;
 }
 type Kind = keyof typeof TEMPLATES;
 const sim = (ch: ChannelRow) => (ch.provider === "simulated" ? ", simulated: nobody receives it" : "");
 
 /** Finds a permitted way to reach the customer. Says why when there is none, so a person can use their own phone. */
-async function send(c: PoolClient, ws: Ws, i: Invoice, kind: Kind, p: { amount: string; due: string; link: string }): Promise<{ outboundId: string; via: string } | { reason: string }> {
+async function send(c: PoolClient, ws: Ws, i: Invoice, kind: Kind | OrderKind, p: { amount: string; due: string; link: string; order?: string }): Promise<{ outboundId: string; via: string } | { reason: string }> {
   if (!i.contact_id) return { reason: "The customer was deleted" };
   const contact = (await q1<{ name: string | null; company: string | null; email: string | null; phone: string | null }>(`SELECT name, company, email, phone FROM contacts WHERE id=$1`, [i.contact_id], c))!;
-  const params = { first_name: first(contact.name), invoice: i.number, brand: ws.name, ...p }, text = TEMPLATES[kind].body.replace(/\{\{([a-z_]+)(?:\|([^}]*))?\}\}/g, (_m, k: string, f?: string) => params[k as "due"] || f || "");
+  const params = { first_name: first(contact.name), invoice: i.number, brand: ws.name, ...p }, text = ALL[kind].body.replace(/\{\{([a-z_]+)(?:\|([^}]*))?\}\}/g, (_m, k: string, f?: string) => params[k as "due"] || f || "");
   const channels = await q<ChannelRow>(`SELECT * FROM messaging_channels WHERE workspace_id=$1 AND status='ready'`, [ws.id], c), why: string[] = [];
   const wa = channels.find((x) => x.channel === "whatsapp"), mail = channels.find((x) => x.channel === "email");
   const ref = { invoiceId: i.id, invoiceKind: kind, params };
@@ -50,13 +58,13 @@ async function send(c: PoolClient, ws: Ws, i: Invoice, kind: Kind, p: { amount: 
     if (await isSuppressed(ws.id, "whatsapp", contact.phone, c)) return { reason: "The customer sent STOP on WhatsApp" };
     const th = await q1<{ id: string }>(`SELECT id FROM inbox_threads WHERE workspace_id=$1 AND contact_id=$2 AND channel='whatsapp' AND last_inbound_at > now() - interval '24 hours'`, [ws.id, i.contact_id], c);
     if (th) return { outboundId: await queueDirect(c, ws, wa, { contactId: i.contact_id, address: contact.phone, subject: null, body: i.kind === "quote" ? text.replace("See it and pay here", "Check it and answer here") : text, threadId: th.id, templateId: null, ...ref }), via: `WhatsApp${sim(wa)}` };
-    const t = await q1<{ id: string }>(`SELECT id FROM message_templates WHERE workspace_id=$1 AND channel='whatsapp' AND name=$2 AND category='utility' AND status='approved' ORDER BY updated_at DESC LIMIT 1`, [ws.id, TEMPLATES[kind].name], c), ok = await canMessage(ws.id, i.contact_id, "whatsapp", "service", c);
+    const t = await q1<{ id: string }>(`SELECT id FROM message_templates WHERE workspace_id=$1 AND channel='whatsapp' AND name=$2 AND category='utility' AND status='approved' ORDER BY updated_at DESC LIMIT 1`, [ws.id, ALL[kind].name], c), ok = await canMessage(ws.id, i.contact_id, "whatsapp", "service", c);
     if (t && ok.ok) return { outboundId: await queueDirect(c, ws, wa, { contactId: i.contact_id, address: contact.phone, subject: null, body: text, threadId: null, templateId: t.id, ...ref }), via: `WhatsApp${sim(wa)}` };
-    why.push(!ok.ok ? `WhatsApp: ${ok.reason.toLowerCase()}` : `WhatsApp: the last message is older than 24 hours and the template "${TEMPLATES[kind].name}" is not approved`);
+    why.push(!ok.ok ? `WhatsApp: ${ok.reason.toLowerCase()}` : `WhatsApp: the last message is older than 24 hours and the template "${ALL[kind].name}" is not approved`);
   } else if (contact.phone) why.push("WhatsApp is not set up");
   if (usable(mail) && contact.email) {
     const ok = await canMessage(ws.id, i.contact_id, "email", "service", c);
-    if (ok.ok) return { outboundId: await queueDirect(c, ws, mail, { contactId: i.contact_id, address: contact.email, subject: { invoice: `${i.number} from ${ws.name}`, reminder: `Reminder: ${i.number} from ${ws.name}`, receipt: `Receipt for ${i.number}` }[kind], body: text, threadId: null, templateId: null, ...ref }), via: `email${sim(mail)}` };
+    if (ok.ok) return { outboundId: await queueDirect(c, ws, mail, { contactId: i.contact_id, address: contact.email, subject: { invoice: `${i.number} from ${ws.name}`, reminder: `Reminder: ${i.number} from ${ws.name}`, receipt: `Receipt for ${i.number}`, order_fitting: `${p.order} is ready for fitting`, order_ready: `${p.order} is ready`, order_out: `${p.order} is on its way` }[kind], body: text, threadId: null, templateId: null, ...ref }), via: `email${sim(mail)}` };
     why.push(`Email: ${ok.reason.toLowerCase()}`);
   } else if (contact.email) why.push("Email is not set up");
   return { reason: why.join(". ") || "The customer has no phone number or email address" };
@@ -66,6 +74,19 @@ export function shareText(i: Invoice, brand: string, customer: string | null) {
   const due = nextAmount(i), hello = `Hello${first(customer) ? ` ${first(customer)}` : ""}`;
   if (due <= 0 || i.status === "accepted") return `${hello}, here is ${i.kind} ${i.number} from ${brand}: ${publicUrl(i)}`;
   return `${hello}, here is ${i.kind === "quote" ? "your quote" : "your invoice"} ${i.number} from ${brand} for ${show(i.kind === "quote" ? i.total : due, i.currency)}. ${i.kind === "quote" ? "See it and answer here" : "See it and pay here"}: ${publicUrl(i)}`;
+}
+
+/** The same words for the person's own WhatsApp. */
+export const orderText = (kind: OrderKind, customer: string | null, order: string, brand: string, link: string) => ORDER_TEMPLATES[kind].body.replace(/\{\{([a-z_]+)(?:\|([^}]*))?\}\}/g, (_m, k: string, f?: string) => ({ first_name: first(customer), order, brand, link })[k as "link"] || f || "");
+/** Follows the same rules as every invoice message: STOP, the 24-hour window, approved wording, and never a real person for a practice order. */
+export async function tellAboutOrder(workspaceId: string, invoiceId: string, kind: OrderKind, order: string) {
+  const ws = await wsOf(workspaceId);
+  return tx(async (c) => {
+    const i = await lockInvoice(c, workspaceId, invoiceId);
+    if (await q1(`SELECT 1 FROM outbound_messages WHERE invoice_id=$1 AND invoice_kind=$2 AND status IN ('queued','sending','sent','delivered','read','unclear') AND queued_at > now() - interval '1 hour'`, [i.id, kind], c)) throw new AppError("ALREADY_TOLD", "You already told the customer this in the last hour", 409);
+    const r = await send(c, ws, i, kind, { amount: "", due: "", link: publicUrl(i), order });
+    return "reason" in r ? { sent: false, reason: r.reason } : { sent: true, reason: null, via: r.via };
+  });
 }
 
 /** Sends the current version. `message: false` only locks it and opens the link, for sharing by hand. */
@@ -100,6 +121,8 @@ export async function remind(workspaceId: string, invoiceId: string, kind: "sche
     const i = await lockInvoice(c, workspaceId, invoiceId);
     if (i.kind !== "invoice" || !isOpen(i.status) || owed(i) <= 0) return { queued: false, reason: "Nothing is owed" };
     if (i.disputed_at) return { queued: false, reason: "The invoice is disputed" };
+    // Once the deposit is in, the rest is only due when the order is finished. Nobody is chased for something the shop still has to make.
+    if (kind === "schedule" && Number(i.received) >= Number(i.deposit) && (await q1(`SELECT 1 FROM open_orders WHERE invoice_id=$1 AND ready_by IS NOT NULL AND status='confirmed'`, [i.id], c)) && Number(i.deposit) > 0) return { queued: false, reason: "The order is not ready yet" };
     if (await q1(`SELECT 1 FROM invoice_reminders WHERE invoice_id=$1 AND for_date=$2`, [i.id, today], c)) return { queued: false, reason: "A reminder was already handled today" };
     const r = await send(c, ws, i, "reminder", { amount: show(nextAmount(i), i.currency), due: i.due_on ? when(i.due_on, today) : "now", link: publicUrl(i) }), ok = "outboundId" in r;
     if (ok && i.due_on && today > i.due_on) await q(`UPDATE outbound_messages SET follow_up='overdue' WHERE id=$1`, [r.outboundId], c);

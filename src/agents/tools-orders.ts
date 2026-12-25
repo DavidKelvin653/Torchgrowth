@@ -8,7 +8,7 @@ import { actor, def, Empty, fail, guarded, ok, uuid } from "./tools-kit";
  * Orders and stock for the existing agents. What is deliberately missing: no tool confirms an order for the customer, changes a
  * quantity, a price or a cost, sells at the counter, or marks anything paid or delivered.
  */
-const row = (o: OrderRow) => ({ orderId: o.id, number: o.number, customer: o.customer ?? (o.walk_in ? "Counter sale" : "No name"), status: o.status, items: o.items, total: show(o.total, o.currency), stillToPay: o.invoice_id ? show(o.owed, o.currency) : null, summaryId: o.quote_id, invoiceId: o.invoice_id, ...(o.test ? { practice: "PRACTICE, not a real sale" } : {}) });
+const row = (o: OrderRow) => ({ orderId: o.id, number: o.number, customer: o.customer ?? (o.walk_in ? "Counter sale" : "No name"), status: o.status, items: o.items, total: show(o.total, o.currency), stillToPay: o.invoice_id ? show(o.owed, o.currency) : null, ...(o.ready_by ? { promisedFor: o.ready_by } : {}), ...(o.step ? { stage: o.step } : {}), ...(o.invoice_id && Number(o.deposit) > Number(o.received) ? { depositMissing: show(Number(o.deposit) - Number(o.received), o.currency) } : {}), summaryId: o.quote_id, invoiceId: o.invoice_id, ...(o.test ? { practice: "PRACTICE, not a real sale" } : {}) });
 def({
   id: "stock_levels", title: "Stock levels", permission: "read", input: z.object({ search: z.string().max(80).default("") }).strict(),
   description: "Every item and option in stock with its saved price and how many can still be sold. Quantities set aside for confirmed orders are already taken off. If an item is not listed, say that you do not know.",
@@ -27,7 +27,7 @@ def({
 });
 def({
   id: "orders_list", title: "Orders", permission: "read", input: z.object({ view: z.enum(["open", "done", "cancelled"]).default("open") }).strict(),
-  description: "Customer orders with items, status (new, confirmed, paid, ready, delivered, cancelled) and what is still to pay. A new order is not confirmed by the customer yet.",
+  description: "Customer orders with items, status (new, confirmed, paid, ready, delivered, cancelled) what is still to pay, the promised date and the stage of the work. A new order is not confirmed by the customer yet.",
   run: (ctx, i) => guarded(async () => { const l = await listOrders(ctx.workspaceId, i.view); return ok(l.slice(0, 50).map(row), `${l.length} found`); }),
 });
 def({

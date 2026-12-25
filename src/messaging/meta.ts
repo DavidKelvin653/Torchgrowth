@@ -65,7 +65,7 @@ export async function eraseMedia(workspaceId: string, contactId: string) {
 }
 
 // ---- templates --------------------------------------------------------------------------------------
-const EXAMPLE: Record<string, string> = { first_name: "Ada", name: "Ada Obi", company: "Ada Stores", brand: "Our shop", invoice: "INV-0001", amount: "₦25,000", due: "tomorrow", link: "https://example.com/i/abc" };
+const EXAMPLE: Record<string, string> = { first_name: "Ada", name: "Ada Obi", company: "Ada Stores", brand: "Our shop", invoice: "INV-0001", amount: "₦25,000", due: "tomorrow", order: "ORD-0001", link: "https://example.com/i/abc" };
 export async function submitTemplate(workspaceId: string, userId: string, id: string) {
   const t = await q1<{ name: string; category: string; language: string; body: string; variables: string[]; status: string }>(`SELECT name, category, language, body, variables, status FROM message_templates WHERE workspace_id=$1 AND id=$2 AND channel='whatsapp'`, [workspaceId, id]), ch = await getChannel(workspaceId, "whatsapp");
   if (!t) throw notFound("Template");

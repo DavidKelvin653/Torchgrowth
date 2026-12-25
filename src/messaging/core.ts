@@ -225,7 +225,7 @@ export async function queueMessage(c: PoolClient, ws: { id: string; name: string
 }
 
 /** One service message with ready text, for invoices. With a template, `params` fills it when it is sent. */
-export async function queueDirect(c: PoolClient, ws: { id: string; timezone: string }, ch: ChannelRow, m: { contactId: string; address: string; subject: string | null; body: string; threadId: string | null; templateId: string | null; invoiceId: string; invoiceKind: "invoice" | "reminder" | "receipt"; params: Record<string, string> }) {
+export async function queueDirect(c: PoolClient, ws: { id: string; timezone: string }, ch: ChannelRow, m: { contactId: string; address: string; subject: string | null; body: string; threadId: string | null; templateId: string | null; invoiceId: string; invoiceKind: "invoice" | "reminder" | "receipt" | "order_fitting" | "order_ready" | "order_out"; params: Record<string, string> }) {
   // The customer is waiting for an invoice or receipt; a reminder waits for the morning.
   const notBefore = m.invoiceKind === "reminder" ? quietDelay(ch, ws.timezone, new Date()) : new Date();
   return (await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, template_id, thread_id, purpose, address, subject, body, status, provider, simulated, token, not_before, invoice_id, invoice_kind, params) VALUES ($1,$2,$3,$4,$5,'service',$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14,$15) RETURNING id`,

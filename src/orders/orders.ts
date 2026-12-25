@@ -6,7 +6,7 @@ import { AppError, notFound } from "@/lib/errors";
 import { CURRENCIES } from "@/lib/minor";
 import { cancelDocIn, Content, counterInvoice, insertDoc, invoiceFromQuoteIn, lockInvoice, markSent, saveDocIn, type Invoice } from "@/payments/invoices";
 import { recordManual } from "@/payments/payments";
-import { sendDoc } from "@/payments/reminders";
+import { sendDoc, tellAboutOrder, type OrderKind } from "@/payments/reminders";
 import { label, move } from "./stock";
 
 /**
@@ -14,10 +14,11 @@ import { label, move } from "./stock";
  * Money is never decided here: `docChanged` follows what the invoice says. The order of locks is always document, order, numbering, stock.
  */
 export type OrderStatus = "new" | "confirmed" | "paid" | "ready" | "delivered" | "cancelled";
-export type Order = { id: string; workspace_id: string; number: string; contact_id: string | null; thread_id: string | null; status: OrderStatus; walk_in: boolean; test: boolean; currency: string; subtotal: string; discount: string; address: string | null; quote_id: string | null; invoice_id: string | null; stock_state: "none" | "reserved" | "taken"; sold_by: string | null; created_by: string; created_at: Date; confirmed_at: Date | null; paid_at: Date | null; ready_at: Date | null; delivered_at: Date | null; cancelled_at: Date | null };
+export type Order = { id: string; workspace_id: string; number: string; contact_id: string | null; thread_id: string | null; status: OrderStatus; walk_in: boolean; test: boolean; currency: string; subtotal: string; discount: string; address: string | null; quote_id: string | null; invoice_id: string | null; stock_state: "none" | "reserved" | "taken"; sold_by: string | null; created_by: string; created_at: Date; confirmed_at: Date | null; paid_at: Date | null; ready_at: Date | null; delivered_at: Date | null; cancelled_at: Date | null; ready_by: string | null; step: string | null; work_note: string | null; courier: string | null; sent_out_at: Date | null; sample_name: string | null };
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => { const x = new Date(`${d}T00:00:00Z`); return !Number.isNaN(x.getTime()) && x.toISOString().startsWith(d); }, "Choose a real date");
 const Amount = z.number().int().min(0).max(1e13);
 const Item = z.object({ variantId: z.string().uuid().nullable().default(null), name: z.string().trim().min(1).max(160).optional(), quantity: z.number().int().min(1).max(10_000), unitPrice: Amount }).strict().refine((x) => x.variantId || x.name, "Name every item");
-const Body = { items: z.array(Item).min(1, "Add at least one item").max(50), discount: Amount.default(0), delivery: Amount.default(0), deposit: Amount.default(0), note: z.string().trim().max(1000).nullable().default(null), address: z.string().trim().max(500).nullable().default(null) };
+const Body = { items: z.array(Item).min(1, "Add at least one item").max(50), discount: Amount.default(0), delivery: Amount.default(0), deposit: Amount.default(0), note: z.string().trim().max(1000).nullable().default(null), address: z.string().trim().max(500).nullable().default(null), readyBy: Day.nullable().default(null), workNote: z.string().trim().max(1000).nullable().default(null) };
 export const OrderInput = z.object({ contactId: z.string().uuid(), threadId: z.string().uuid().nullable().default(null), currency: z.enum(CURRENCIES), test: z.boolean().default(false), ...Body }).strict();
 export const OrderChange = z.object(Body).strict();
 type Lines = z.infer<typeof OrderChange>;
@@ -43,22 +44,24 @@ const personOf = (actor: string) => (actor.startsWith("user:") ? actor.slice(5) 
 
 export async function createOrder(workspaceId: string, actor: string, raw: unknown) {
   const b = OrderInput.parse(raw);
-  return tx(async (c) => {
-    if (!(await q1(`SELECT 1 FROM contacts WHERE workspace_id=$1 AND id=$2`, [workspaceId, b.contactId], c))) throw notFound("Customer");
-    let test = b.test;
+  return tx((c) => createIn(c, workspaceId, actor, b));
+}
+/** An example has a name instead of a customer, is always practice, and has its own numbers, so it never touches real records. */
+export async function createIn(c: PoolClient, workspaceId: string, actor: string, b: Omit<z.infer<typeof OrderInput>, "contactId"> & { contactId: string | null }, sample?: { name: string; number: string }) {
+    if (!sample && !(await q1(`SELECT 1 FROM contacts WHERE workspace_id=$1 AND id=$2`, [workspaceId, b.contactId], c))) throw notFound("Customer");
+    let test = b.test || Boolean(sample);
     if (b.threadId) {
       const t = await q1<{ simulated: boolean | null }>(`SELECT (SELECT m.simulated FROM inbox_messages m WHERE m.thread_id=t.id AND m.direction='in' ORDER BY m.at DESC LIMIT 1) simulated FROM inbox_threads t WHERE t.workspace_id=$1 AND t.id=$2 AND t.contact_id=$3`, [workspaceId, b.threadId, b.contactId], c);
       if (!t) throw notFound("Conversation");
       test ||= t.simulated === true; // an order from a simulated chat is always practice
     }
     const r = await resolve(c, workspaceId, b.currency, b);
-    const quoteId = await insertDoc(c, workspaceId, actor, { kind: "quote", contactId: b.contactId, currency: b.currency, test, content: r.content, sourceType: b.threadId ? "thread" : null, sourceId: b.threadId });
-    const o = (await q1<{ id: string; number: string }>(`INSERT INTO open_orders(workspace_id, number, contact_id, thread_id, test, currency, subtotal, discount, address, quote_id, sold_by, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id, number`,
-      [workspaceId, await nextNumber(c, workspaceId), b.contactId, b.threadId, test, b.currency, r.subtotal, b.discount, b.address || null, quoteId, personOf(actor), actor], c))!;
+    const quoteId = await insertDoc(c, workspaceId, actor, { kind: "quote", contactId: b.contactId, currency: b.currency, test, content: r.content, sourceType: b.threadId ? "thread" : null, sourceId: b.threadId, number: sample?.number });
+    const o = (await q1<{ id: string; number: string }>(`INSERT INTO open_orders(workspace_id, number, contact_id, thread_id, test, currency, subtotal, discount, address, quote_id, sold_by, created_by, ready_by, work_note, sample_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id, number`,
+      [workspaceId, sample?.number ?? await nextNumber(c, workspaceId), b.contactId, b.threadId, test, b.currency, r.subtotal, b.discount, b.address || null, quoteId, personOf(actor), actor, b.readyBy, b.workNote || null, sample?.name ?? null], c))!;
     await saveItems(c, o.id, r.items);
     await audit({ workspaceId, actor, action: "order.create", entityType: "open_order", entityId: o.id }, c);
     return { id: o.id, number: o.number, quoteId, test };
-  });
 }
 const plainOrder = async (workspaceId: string, id: string) => { const o = await q1<Order>(`SELECT * FROM open_orders WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]); if (!o) throw notFound("Order"); return o; };
 /** Only before the customer confirms. A summary that was already sent has to be sent again. */
@@ -69,7 +72,7 @@ export async function changeOrder(workspaceId: string, actor: string, id: string
     if (now.status !== "new") throw new AppError("CONFIRMED", "The customer already confirmed this order. Cancel it and make a new one.", 409);
     const r = await resolve(c, workspaceId, o.currency, b);
     await saveDocIn(c, workspaceId, actor, quote.id, r.content);
-    await q(`UPDATE open_orders SET subtotal=$2, discount=$3, address=$4 WHERE id=$1`, [id, r.subtotal, b.discount, b.address || null], c);
+    await q(`UPDATE open_orders SET subtotal=$2, discount=$3, address=$4, ready_by=$5, work_note=$6 WHERE id=$1`, [id, r.subtotal, b.discount, b.address || null, b.readyBy, b.workNote || null], c);
     await q(`DELETE FROM open_order_items WHERE order_id=$1`, [id], c); await saveItems(c, id, r.items);
     return { id };
   });
@@ -97,7 +100,9 @@ async function confirmIn(c: PoolClient, workspaceId: string, quoteId: string, ac
   if (!o) return null;
   if (o.status !== "new") throw new AppError("NOT_NEW", `This order is already ${o.status}`, 409);
   // Numbering first, stock last, as in a counter sale: the same order everywhere, so two sales never wait for each other.
-  const inv = await invoiceFromQuoteIn(c, workspaceId, actor, quoteId);
+  // The rest of the money is due on the day the order was promised, or today if that day has passed.
+  const due = (await q1<{ d: string | null }>(`SELECT to_char(CASE WHEN o.ready_by IS NOT NULL THEN GREATEST(o.ready_by, (now() AT TIME ZONE w.timezone)::date) END,'YYYY-MM-DD') d FROM open_orders o JOIN workspaces w ON w.id=o.workspace_id WHERE o.id=$1`, [o.id], c))!.d;
+  const inv = await invoiceFromQuoteIn(c, workspaceId, actor, quoteId, due);
   await markSent(c, workspaceId, actor, inv.id);
   await stockTo(c, o, "reserved", actor);
   await q(`UPDATE open_orders SET status='confirmed', confirmed_at=now(), invoice_id=$2 WHERE id=$1`, [o.id, inv.id], c);
@@ -150,10 +155,50 @@ export async function setProgress(workspaceId: string, actor: string, id: string
     const inv = await lockInvoice(c, workspaceId, o0.invoice_id!), o = (await q1<Order>(`SELECT * FROM open_orders WHERE id=$1 FOR UPDATE`, [id], c))!;
     if (to === "ready" ? !["confirmed", "paid"].includes(o.status) : !["confirmed", "paid", "ready"].includes(o.status)) throw new AppError("WRONG_STEP", `This order is already ${o.status}`, 409);
     if (to === "delivered") await stockTo(c, o, "taken", actor);
-    await q(`UPDATE open_orders SET status=$2, ${to}_at=now() WHERE id=$1`, [id, to], c);
+    // Finished later than promised: the balance is due from today, not from a day on which there was nothing to collect.
+    if (to === "ready") await q(`UPDATE invoices i SET due_on=(now() AT TIME ZONE w.timezone)::date FROM workspaces w WHERE i.id=$1 AND w.id=i.workspace_id AND i.status IN ('sent','part_paid') AND i.due_on < (now() AT TIME ZONE w.timezone)::date`, [inv.id], c);
+    await q(`UPDATE open_orders SET status=$2, ${to}_at=now(), step=NULL WHERE id=$1`, [id, to], c);
     await audit({ workspaceId, actor, action: `order.${to}`, entityType: "open_order", entityId: id, metadata: { invoice: inv.status } }, c);
     return { id };
   });
+}
+/** Where a confirmed order is in the workshop. The stages are the shop's own words. */
+export async function setStep(workspaceId: string, actor: string, id: string, step: string | null) {
+  const steps = (await (await import("./packs")).getPack(workspaceId))?.steps ?? [];
+  if (step !== null && !steps.includes(step)) throw new AppError("UNKNOWN_STEP", "That stage is not in your list any more", 422);
+  const r = await q1(`UPDATE open_orders SET step=$3 WHERE workspace_id=$1 AND id=$2 AND status IN ('confirmed','paid') RETURNING id`, [workspaceId, id, step]);
+  if (!r) { await plainOrder(workspaceId, id); throw new AppError("WRONG_STEP", "Only a confirmed order that is not ready yet has a stage", 409); }
+  await audit({ workspaceId, actor, action: "order.step", entityType: "open_order", entityId: id, metadata: { step } });
+  return { id };
+}
+export const PlanInput = z.object({ readyBy: Body.readyBy, workNote: Body.workNote }).strict();
+/** After the customer confirmed, the promised date can still move. The date the balance is due moves with it. Prices never do. */
+export async function setPlan(workspaceId: string, actor: string, id: string, raw: unknown) {
+  const b = PlanInput.parse(raw), o0 = await plainOrder(workspaceId, id);
+  if (!o0.invoice_id) throw new AppError("NOT_CONFIRMED", "The customer has not confirmed this order yet. Use Edit.", 409);
+  return tx(async (c) => {
+    const inv = await lockInvoice(c, workspaceId, o0.invoice_id!), o = (await q1<Order>(`SELECT * FROM open_orders WHERE id=$1 FOR UPDATE`, [id], c))!;
+    if (o.status === "delivered" || o.status === "cancelled") throw new AppError("CLOSED", `This order is already ${o.status}`, 409);
+    await q(`UPDATE open_orders SET ready_by=$2, work_note=$3 WHERE id=$1`, [id, b.readyBy, b.workNote || null], c);
+    await q(`UPDATE invoices SET due_on=$2, updated_at=now() WHERE id=$1 AND status IN ('sent','part_paid')`, [inv.id, b.readyBy], c);
+    await audit({ workspaceId, actor, action: "order.plan", entityType: "open_order", entityId: id, metadata: { readyBy: b.readyBy } }, c);
+    return { id };
+  });
+}
+/** With the rider. The goods still count as in the shop until they are delivered, unless they are already paid for. */
+export async function sendOut(workspaceId: string, actor: string, id: string, raw: unknown) {
+  const courier = z.string().trim().max(160).nullable().parse(raw) || null;
+  const r = await q1(`UPDATE open_orders SET sent_out_at=now(), courier=$3 WHERE workspace_id=$1 AND id=$2 AND status='ready' RETURNING id`, [workspaceId, id, courier]);
+  if (!r) { await plainOrder(workspaceId, id); throw new AppError("WRONG_STEP", "Mark the order as ready first", 409); }
+  await audit({ workspaceId, actor, action: "order.sent_out", entityType: "open_order", entityId: id });
+  return { id };
+}
+/** What there is to tell the customer right now, if anything. */
+export const newsOf = (o: Pick<Order, "status" | "step" | "sent_out_at">): OrderKind | null => (o.status === "ready" ? (o.sent_out_at ? "order_out" : "order_ready") : ["confirmed", "paid"].includes(o.status) && /fitting/i.test(o.step ?? "") ? "order_fitting" : null);
+export async function tellCustomer(workspaceId: string, id: string, kind: string) {
+  const o = await plainOrder(workspaceId, id), news = newsOf(o);
+  if (!news || news !== kind || !o.invoice_id) throw new AppError("CHANGED", "The order changed. Look at it again before you tell the customer.", 409);
+  return tellAboutOrder(workspaceId, o.invoice_id, news, o.number);
 }
 export async function cancelOrder(workspaceId: string, actor: string, id: string) {
   const o = await plainOrder(workspaceId, id);
@@ -173,7 +218,7 @@ export async function counterSale(workspaceId: string, user: { id: string; name:
       const saved = new Map((await q<{ id: string; price: string | null }>(`SELECT v.id, COALESCE(v.price, round(p.price*100)::bigint)::text price FROM product_variants v JOIN products p ON p.id=v.product_id WHERE v.workspace_id=$1`, [workspaceId], c)).map((v) => [v.id, Number(v.price)]));
       if (b.discount > 0 || b.items.some((i) => !i.variantId || saved.get(i.variantId) !== i.unitPrice)) throw new AppError("SAVED_PRICE", "Sell at the saved price. A manager can sell at another price.", 403);
     }
-    const r = await resolve(c, workspaceId, b.currency, { items: b.items, discount: b.discount, delivery: 0, deposit: 0, note: null, address: null });
+    const r = await resolve(c, workspaceId, b.currency, { items: b.items, discount: b.discount, delivery: 0, deposit: 0, note: null, address: null, readyBy: null, workNote: null });
     const invoiceId = await counterInvoice(c, workspaceId, actor, b.currency, r.content);
     const o = (await q1<Order>(`INSERT INTO open_orders(workspace_id, number, status, walk_in, currency, subtotal, discount, invoice_id, sold_by, created_by, request_key, confirmed_at) VALUES ($1,$2,'confirmed',true,$3,$4,$5,$6,$7,$8,$9,now()) RETURNING *`, [workspaceId, await nextNumber(c, workspaceId), b.currency, r.subtotal, b.discount, invoiceId, user.id, actor, b.key], c))!;
     await saveItems(c, o.id, r.items);
@@ -186,9 +231,9 @@ export async function counterSale(workspaceId: string, user: { id: string; name:
 }
 
 // ---- reading ----------------------------------------------------------------------------------------
-export type OrderRow = Order & { customer: string | null; items: string; total: string; owed: string; money: string };
-const LIST = `SELECT o.*, c.name customer, (SELECT string_agg(CASE WHEN i.quantity>1 THEN i.quantity || ' × ' ELSE '' END || i.name, '; ' ORDER BY i.id) FROM open_order_items i WHERE i.order_id=o.id) items, d.total::text total, (d.total-d.received)::text owed, d.status money FROM open_orders o JOIN invoices d ON d.id=COALESCE(o.invoice_id, o.quote_id) LEFT JOIN contacts c ON c.id=o.contact_id WHERE o.workspace_id=$1`;
-export const listOrders = (workspaceId: string, view: "open" | "done" | "cancelled" = "open") => q<OrderRow>(`${LIST} AND CASE $2 WHEN 'open' THEN o.status IN ('new','confirmed','paid','ready') WHEN 'done' THEN o.status='delivered' ELSE o.status='cancelled' END ORDER BY CASE WHEN $2='open' THEN array_position(ARRAY['paid','ready','confirmed','new'], o.status) END, o.created_at DESC LIMIT 200`, [workspaceId, view]);
+export type OrderRow = Order & { customer: string | null; items: string; total: string; owed: string; money: string; deposit: string; received: string };
+const LIST = `SELECT o.*, to_char(o.ready_by,'YYYY-MM-DD') ready_by, COALESCE(c.name, o.sample_name) customer, (SELECT string_agg(CASE WHEN i.quantity>1 THEN i.quantity || ' × ' ELSE '' END || i.name, '; ' ORDER BY i.id) FROM open_order_items i WHERE i.order_id=o.id) items, d.total::text total, (d.total-d.received)::text owed, d.status money, d.deposit::text deposit, d.received::text received FROM open_orders o JOIN invoices d ON d.id=COALESCE(o.invoice_id, o.quote_id) LEFT JOIN contacts c ON c.id=o.contact_id WHERE o.workspace_id=$1`;
+export const listOrders = (workspaceId: string, view: "open" | "done" | "cancelled" = "open") => q<OrderRow>(`${LIST} AND CASE $2 WHEN 'open' THEN o.status IN ('new','confirmed','paid','ready') WHEN 'done' THEN o.status='delivered' ELSE o.status='cancelled' END ORDER BY CASE WHEN $2='open' THEN array_position(ARRAY['paid','ready','confirmed','new'], o.status) END, CASE WHEN $2='open' THEN o.ready_by END, o.created_at DESC LIMIT 200`, [workspaceId, view]);
 export async function getOrder(workspaceId: string, id: string) {
   const o = await q1<OrderRow & { phone: string | null; seller: string | null }>(LIST.replace("SELECT o.*,", "SELECT o.*, c.phone, (SELECT email FROM users WHERE id=o.sold_by) seller,") + ` AND o.id=$2`, [workspaceId, id]);
   if (!o) throw notFound("Order");
