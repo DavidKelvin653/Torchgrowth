@@ -72,7 +72,7 @@ export async function portfolio(userId: string): Promise<{ brands: BrandMetrics[
        (SELECT SUM(v.revenue)::text FROM conversions v WHERE v.workspace_id=w.id AND v.occurred_at > now() - interval '30 days') revenue,
        (SELECT SUM(u.cost_usd)::text FROM ai_usage u WHERE u.workspace_id=w.id AND u.created_at > now() - interval '30 days') ai,
        (SELECT count(*)::int FROM missions mi WHERE mi.workspace_id=w.id AND mi.status IN ('planning','active')) missions
-     FROM workspaces w JOIN workspace_members wm ON wm.workspace_id=w.id AND wm.user_id=$1 WHERE w.status='ACTIVE' ORDER BY w.name`, [userId]);
+     FROM workspaces w JOIN workspace_members wm ON wm.workspace_id=w.id AND wm.user_id=$1 AND wm.role<>'staff' WHERE w.status='ACTIVE' ORDER BY w.name`, [userId]);
   const brands: BrandMetrics[] = rows.map((r) => {
     const eng = Number(r.eng), exp = Number(r.exposure);
     return { workspaceId: r.id, name: r.name, accounts: r.accounts, published30d: r.published, engagements30d: eng, exposure30d: exp, engagementRate: exp > 0 ? eng / exp : null,

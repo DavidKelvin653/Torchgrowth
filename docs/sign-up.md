@@ -12,10 +12,8 @@
 
 **Forgotten password.** The installation owner makes a link that works once within 24 hours and signs out every device. They must give it to the right person themselves.
 
-**Plans** (`/plan`, `src/domain/plans.ts`, migration 038). Off until the installation owner sets a price; there is one monthly plan.
-- A month is an ordinary invoice in the owner's own brand. Only an invoice that is fully paid there gives a month, and a full refund takes it back. Nothing is charged automatically and no agent takes part.
-- The next invoice is prepared 5 days before the end (worker job `plans`), once, with one notice inside Torch.
-- A business keeps the price it was first shown. The owner can give free days. Time that passes while billing is off is never held against anyone.
-- 7 days after the end, new work is refused with `PLAN_ENDED` (in `authed`, deny by default, exceptions in `worksAfterPlan`). Reading, open orders, recording money, answering customers, turning things off and deleting always work. Incoming messages and payments are never affected.
+**Plans, discounts, automatic payments and revenue:** `docs/billing.md`.
 
-**Not built:** reading a photo of a price list (needs a real AI model), email checks and self-service password reset (need email sending), automatic card payments for plans, several plan sizes, a download of all data.
+**Someone who sees only their own customers, and downloading everything:** `docs/access-and-export.md`.
+
+**Not built:** reading a photo of a price list (needs a real AI model), email checks and self-service password reset (need email sending).

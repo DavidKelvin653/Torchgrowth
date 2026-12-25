@@ -29,7 +29,14 @@ function Logo({ compact = false }: { compact?: boolean }) {
 }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user, workspaces, ws } = await pageContext();
+  const { user, workspaces, ws } = await pageContext({ staff: true });
+  // Only their own customers: no menus, search, alerts or counts, because those speak about everyone.
+  if (ws?.role === "staff") return (
+    <AppProvider value={{ csrf: user.csrfToken, workspaceId: ws.id, tz: ws.timezone }}>
+      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-white/[.06] bg-bg/85 px-4 py-2.5 backdrop-blur sm:px-6"><Logo compact />{workspaces.length > 1 ? <WorkspaceSwitcher workspaces={workspaces} current={ws.id} /> : <b className="min-w-0 truncate font-semibold">{ws.name}</b>}<div className="ml-auto flex items-center gap-2"><InstallButton /><LogoutButton /></div></header>
+      <main className="mx-auto max-w-[1280px] px-4 pb-16 pt-6 sm:px-6">{children}</main>
+    </AppProvider>
+  );
   const worker = await workerStatus();
   const unread = ws ? await q1<{ n: number }>(`SELECT count(*)::int n FROM notifications WHERE workspace_id=$1 AND read_at IS NULL`, [ws.id]) : null;
   const stop = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);

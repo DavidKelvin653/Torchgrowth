@@ -36,6 +36,8 @@ export async function importItems(workspaceId: string, actor: string, raw: unkno
   const b = ItemsInput.parse(raw), groups = new Map<string, typeof b.items>();
   for (const i of b.items) { const k = i.name.toLowerCase(); groups.set(k, [...(groups.get(k) ?? []), i]); }
   const had = new Set((await q<{ n: string }>(`SELECT lower(name) n FROM products WHERE workspace_id=$1 AND status='ACTIVE' AND lower(name)=ANY($2)`, [workspaceId, [...groups.keys()]])).map((x) => x.n)), skipped: string[] = [];
+  const fresh = [...groups.keys()].filter((k) => !had.has(k)).length;
+  if (fresh) await (await import("./plan-limits")).assertRoom(workspaceId, "items", fresh);
   let added = 0;
   for (const [key, list] of groups) {
     const [first] = list as [(typeof list)[number]], names = new Set(list.map((x) => x.option.toLowerCase()));

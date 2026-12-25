@@ -4,6 +4,7 @@ import { AppError, notFound } from "@/lib/errors";
 import { audit } from "@/lib/audit";
 import { logInteraction, recordConsent, suppress, upsertContact } from "@/domain/customers";
 import { getChannel, notifyHandover, type Ch } from "./core";
+export type { Ch };
 import { randomToken } from "@/lib/crypto";
 
 /**

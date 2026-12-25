@@ -73,7 +73,7 @@ export async function startConnect(platform: string, userId: string, workspaceId
     // Instagram accounts connected through Meta Unified Login reconnect through the Facebook login.
     const c = await q1(`SELECT 1 FROM social_connections WHERE id=$1 AND workspace_id=$2 AND (provider=$3 OR ($3='facebook' AND provider='instagram' AND author_urn LIKE 'instagram:fb:%'))`, [reconnectConnectionId, workspaceId, platform]);
     if (!c) throw notFound("Connected account");
-  }
+  } else await (await import("./plan-limits")).assertFeature(workspaceId, "social");
   const state = randomToken(32);
   const nonce = randomToken(24);
   const pkce = prov.usesPkce ? pkcePair() : null;
@@ -156,7 +156,8 @@ export async function completeAccountChoice(userId: string, choiceId: string, ke
   const wanted = [...new Set(Array.isArray(keys) ? keys : [keys])];
   if (!wanted.length) throw new AppError("CHOICE_EMPTY", "Select at least one account", 400);
   const ch = await q1<{ id: string; workspace_id: string; provider: string; purpose: string; reconnect_connection_id: string | null; choices_ciphertext: string }>(
-    `UPDATE oauth_account_choices SET consumed_at=now() WHERE id=$1 AND user_id=$2 AND consumed_at IS NULL AND expires_at > now() RETURNING *`, [choiceId, userId]);
+    `UPDATE oauth_account_choices SET consumed_at=now() WHERE id=$1 AND user_id=$2 AND consumed_at IS NULL AND expires_at > now()
+        AND EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id=oauth_account_choices.workspace_id AND m.user_id=$2 AND m.role IN ('owner','manager')) RETURNING *`, [choiceId, userId]);
   if (!ch) throw new AppError("CHOICE_INVALID", "This selection has expired or was already used. Connect again.", 400);
   const choices = JSON.parse(decryptSecret(ch.choices_ciphertext, `oauth_choice:${ch.id}`)) as OAuthIdentity[];
   const keyOf = (c: OAuthIdentity) => `${c.provider ?? ch.provider}:${c.sub}`;

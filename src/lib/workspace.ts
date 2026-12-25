@@ -1,5 +1,5 @@
 import { q, q1, type Queryable, pool } from "./db";
-import { notFound } from "./errors";
+import { AppError, notFound } from "./errors";
 import type { Role } from "./roles";
 
 export type Workspace = {
@@ -13,7 +13,7 @@ export type Workspace = {
 };
 
 /** Returns the workspace only if the user is a member. Throws 404 otherwise (no existence leak). */
-export async function requireWorkspace(userId: string, workspaceId: string | null | undefined, c: Queryable = pool()): Promise<Workspace> {
+export async function requireWorkspace(userId: string, workspaceId: string | null | undefined, c: Queryable = pool(), staff = false): Promise<Workspace> {
   if (!workspaceId || !/^[0-9a-f-]{36}$/i.test(workspaceId)) throw notFound("Workspace");
   const ws = await q1<Workspace>(
     `SELECT w.id, w.name, w.timezone, w.brand_settings, w.daily_post_cap, w.status, m.role
@@ -23,6 +23,8 @@ export async function requireWorkspace(userId: string, workspaceId: string | nul
     c,
   );
   if (!ws) throw notFound("Workspace");
+  // Closed by default: a new route or page is out of reach for this role until it is made safe for it.
+  if (ws.role === "staff" && !staff) throw new AppError("FORBIDDEN_ROLE", "You can only open your own customers", 403);
   return ws;
 }
 

@@ -13,7 +13,7 @@ export const GET = authed<{ id: string }>(async ({ req, user, params }) => {
   if (!isUuid(params.id)) throw notFound("Asset");
   const a = await q1<AssetRow>(
     `SELECT a.* FROM assets a JOIN workspace_members m ON m.workspace_id=a.workspace_id
-      WHERE a.id=$1 AND m.user_id=$2 AND a.deleted_at IS NULL`,
+      WHERE a.id=$1 AND m.user_id=$2 AND m.role<>'staff' AND a.deleted_at IS NULL`,
     [params.id, user.id],
   );
   if (!a) throw notFound("Asset");

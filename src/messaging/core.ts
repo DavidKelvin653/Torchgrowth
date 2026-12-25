@@ -174,6 +174,7 @@ async function campaign(workspaceId: string, id: string) {
 /** Owner-only: approve and schedule. Requires a ready channel and an approved template. */
 export async function approveCampaign(workspaceId: string, userId: string, id: string, at: Date) {
   const c = await campaign(workspaceId, id);
+  await (await import("@/domain/plan-limits")).assertFeature(workspaceId, "bulk");
   if (!["draft", "paused"].includes(c.status)) throw new AppError("INVALID_STATE", `Campaign is ${c.status}`, 409);
   const ch = await getChannel(workspaceId, c.channel);
   if (!ch || ch.status !== "ready") throw new AppError("CHANNEL_NOT_READY", `Finish ${c.channel} setup first`, 409);
@@ -470,6 +471,7 @@ export async function setSequenceStatus(workspaceId: string, userId: string, id:
   const s = await q1<{ channel: Ch }>(`SELECT channel FROM message_sequences WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
   if (!s) throw notFound("Sequence");
   if (status === "active") {
+    await (await import("@/domain/plan-limits")).assertFeature(workspaceId, "bulk");
     const ch = await getChannel(workspaceId, s.channel);
     if (!ch || ch.status !== "ready") throw new AppError("CHANNEL_NOT_READY", `Finish ${s.channel} setup first`, 409);
     if (await q1(`SELECT 1 FROM message_sequence_steps st JOIN message_templates t ON t.id=st.template_id WHERE st.sequence_id=$1 AND t.status <> 'approved'`, [id])) throw new AppError("TEMPLATE_NOT_APPROVED", "Every step's template must be approved", 409);

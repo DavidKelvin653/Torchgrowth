@@ -1,3 +1,4 @@
+import { assertRoom } from "@/domain/plan-limits";
 import { z } from "zod";
 import { authed, body, wsOf } from "@/lib/api";
 import { q, q1 } from "@/lib/db";
@@ -34,6 +35,7 @@ export const GET = authed(async ({ req, user }) => {
 export const POST = authed(async ({ req, user }) => {
   const ws = await wsOf(req, user);
   const b = await body(req, ProductInput);
+  await assertRoom(ws.id, "items");
   const url = b.purchaseUrl ? validatePurchaseUrl(b.purchaseUrl) : null;
   if ((b.price && !b.currency) || (!b.price && b.currency)) throw new AppError("PRICE_INCOMPLETE", "Enter both price and currency, or neither", 422);
   if (b.coverAssetId) {

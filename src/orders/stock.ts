@@ -37,6 +37,7 @@ export async function trackProduct(workspaceId: string, actor: string, raw: unkn
   const b = TrackInput.parse(raw), names = b.options.map((o) => o.name.toLowerCase());
   if (new Set(names).size !== names.length) throw new AppError("SAME_OPTION", "Two options have the same name", 422);
   if (b.options.length > 1 && names.includes("")) throw new AppError("NAME_OPTION", "Give every option a name, such as Red, size M", 422);
+  if (!b.productId) await (await import("@/domain/plan-limits")).assertRoom(workspaceId, "items");
   return tx(async (c) => {
     let id = b.productId;
     if (id) {

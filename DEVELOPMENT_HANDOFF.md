@@ -117,3 +117,11 @@ Details: `docs/sign-up.md`. Owner's rule for this part: Torch is for automation,
 Built: `/orders/fashion` set-up, stages and promised dates on orders, usual deposit, team notes, rider, "Tell the customer", measurements, quick replies, sizes by colours in stock, `/today`, example orders, Fashion Desk agent starter, Fashion website type, "late orders" in opportunities. Migration 036. Guide and rules: `docs/fashion-pack.md`.
 Checks: 536/536 unit and integration, 28/28 browser, production build. All simulated. No real vendor, WhatsApp, Paystack or AI model was used, so the stage 6 Yes test is not passed.
 Next: Part 6 of `docs/full-fit-spec.md` (sign-up, guided set-up, import, billing). Still blocked on the owner: production backup, then release of `dream-engine`, then this branch.
+
+### Private chats, full download and billing (25 Dec 2026)
+Migrations 039 and 040. Read `docs/access-and-export.md` and `docs/billing.md` first.
+- **Role `staff` is closed by default:** `requireWorkspace(..., staff)` and `pageContext({ staff })` refuse it unless told otherwise. Do not add a file to the list in `private-chats.test.ts` without checking every read in it.
+- **Full download** finds tables from the database. A new table or a column that sounds like a secret makes `export-all.test.ts` ask for a decision.
+- **Billing** has one source of truth: paid invoices in the owner's brand. `chargeSaved` is the only code that charges a card. It is locked by `ALLOW_LIVE_CHARGES=false`, and no agent can reach it.
+- **Next in Part 6:** a simple screen for daily work, weak networks and small phones, help and support, privacy notice and retention (needs a qualified adviser), reading a photo of a price list (needs a real AI model).
+- **Open:** KI-1 in `docs/known-issues.md`.

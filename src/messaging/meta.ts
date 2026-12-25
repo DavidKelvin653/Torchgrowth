@@ -23,8 +23,7 @@ async function call(ch: ChannelRow, p: string, body?: unknown) {
 
 // ---- pictures and voice notes -----------------------------------------------------------------------
 const MAX = 16 * 1024 * 1024, TYPES = /^(image\/(jpeg|png|webp)|audio\/(ogg|mpeg|mp4|aac|amr))$/;
-const fileOf = (workspaceId: string, id: string) => path.join(path.resolve(env().ASSET_ROOT), "inbox", workspaceId, id);
-export const mediaPath = fileOf;
+export const mediaPath = (workspaceId: string, id: string) => path.join(path.resolve(env().ASSET_ROOT), "inbox", workspaceId, id);
 /** Only Meta's own file servers get the access token. */
 const allowed = (url: string) => { const o = env().MESSAGING_API_BASE_OVERRIDE; if (o && url.startsWith(`${o}/`)) return true; try { const u = new URL(url); return u.protocol === "https:" && /(^|\.)(fbsbx\.com|fbcdn\.net|facebook\.com|whatsapp\.net)$/.test(u.hostname); } catch { return false; } };
 async function download(res: Response) {
@@ -44,7 +43,7 @@ export async function fetchMedia() {
       if (!res.ok || !res.body) throw new AppError("PROVIDER_REJECTED", `File answered ${res.status}`, 502);
       const type = String(info.mime_type ?? "").split(";")[0]!.trim().toLowerCase();
       if (!TYPES.test(type)) { await q(`UPDATE inbox_messages SET media_state='failed', media_type=$2 WHERE id=$1`, [m.id, type.slice(0, 80)]); continue; }
-      const data = await download(res), f = fileOf(m.workspace_id, m.id);
+      const data = await download(res), f = mediaPath(m.workspace_id, m.id);
       await mkdir(path.dirname(f), { recursive: true }); await writeFile(f, data);
       await q(`UPDATE inbox_messages SET media_state='ready', media_type=$2 WHERE id=$1`, [m.id, type]); done++;
     } catch (e) {
@@ -57,11 +56,11 @@ export async function fetchMedia() {
 export async function readMedia(workspaceId: string, messageId: string) {
   const m = await q1<{ id: string; media_type: string }>(`SELECT m.id, m.media_type FROM inbox_messages m JOIN inbox_threads t ON t.id=m.thread_id WHERE t.workspace_id=$1 AND m.id=$2 AND m.media_state='ready'`, [workspaceId, messageId]);
   if (!m) throw notFound("File");
-  return { type: m.media_type, data: await readFile(fileOf(workspaceId, m.id)).catch(() => { throw notFound("File"); }) };
+  return { type: m.media_type, data: await readFile(mediaPath(workspaceId, m.id)).catch(() => { throw notFound("File"); }) };
 }
 /** Files belong to the customer: erasing the customer erases them. */
 export async function eraseMedia(workspaceId: string, contactId: string) {
-  for (const m of await q<{ id: string }>(`SELECT m.id FROM inbox_messages m JOIN inbox_threads t ON t.id=m.thread_id WHERE t.workspace_id=$1 AND t.contact_id=$2 AND m.media_state='ready'`, [workspaceId, contactId])) await rm(fileOf(workspaceId, m.id), { force: true });
+  for (const m of await q<{ id: string }>(`SELECT m.id FROM inbox_messages m JOIN inbox_threads t ON t.id=m.thread_id WHERE t.workspace_id=$1 AND t.contact_id=$2 AND m.media_state='ready'`, [workspaceId, contactId])) await rm(mediaPath(workspaceId, m.id), { force: true });
 }
 
 // ---- templates --------------------------------------------------------------------------------------

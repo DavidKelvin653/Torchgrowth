@@ -38,6 +38,6 @@ describe("navigation map", () => {
   });
   it("leaves no app page unreachable", () => {
     const dirs = fs.readdirSync("src/app/(app)", { withFileTypes: true }).filter((d) => d.isDirectory() && fs.existsSync(`src/app/(app)/${d.name}/page.tsx`)).map((d) => `/${d.name}`);
-    expect(dirs.filter((d) => d !== "/search" && !ALL_PAGES.some((p) => p.href === d))).toEqual([]);
+    expect(dirs.filter((d) => d !== "/search" && d !== "/mine" /* only for the Own customers role, which has no menus */ && !ALL_PAGES.some((p) => p.href === d))).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import { listWorkspaces } from "@/lib/workspace";
 import { audit } from "@/lib/audit";
 import { WORKSPACE_COOKIE, cookieOptions } from "@/lib/auth";
 
-export const GET = authed(async ({ user }) => ({ workspaces: await listWorkspaces(user.id) }));
+export const GET = authed(async ({ user }) => ({ workspaces: (await listWorkspaces(user.id)).map((w) => (w.role === "staff" ? { id: w.id, name: w.name, timezone: w.timezone, role: w.role } : w)) }));
 
 const Create = z.object({ name: z.string().trim().min(1).max(120), timezone: z.string().refine((t) => IANAZone.isValidZone(t), "Unknown timezone") });
 

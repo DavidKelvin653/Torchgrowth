@@ -1,3 +1,4 @@
+import { assertRoom } from "./plan-limits";
 import { z } from "zod";
 import { q, q1, tx } from "@/lib/db";
 import { audit } from "@/lib/audit";
@@ -8,7 +9,7 @@ import { AppError, notFound } from "@/lib/errors";
 import type { Role } from "@/lib/roles";
 
 /** Invitations are links the owner shares personally; Torch sends no email. Only the hash of a link is stored. */
-const GIVEN = z.enum(["manager", "editor", "viewer"]);
+const GIVEN = z.enum(["manager", "editor", "viewer", "staff"]);
 export const Invite = z.object({ email: z.string().trim().toLowerCase().email().max(200), role: GIVEN }).strict();
 
 export const listTeam = (ws: string) => q<{ id: string; email: string; role: Role; joined_at: Date }>(`SELECT u.id, u.email, m.role, m.joined_at FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=$1 ORDER BY m.joined_at`, [ws]);
@@ -17,6 +18,8 @@ export const openInvites = (ws: string) => q<{ id: string; email: string; role: 
 export async function invite(ws: string, userId: string, raw: unknown) {
   const b = Invite.parse(raw);
   if (await q1(`SELECT 1 FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=$1 AND u.email=$2`, [ws, b.email])) throw new AppError("ALREADY_MEMBER", "This person is already in the team", 409);
+  // A new link for the same address replaces the old one, so it takes no extra place.
+  if (!(await q1(`SELECT 1 FROM workspace_invites WHERE workspace_id=$1 AND email=$2 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()`, [ws, b.email]))) await assertRoom(ws, "people");
   const token = randomToken(32);
   await tx(async (c) => {
     await q(`UPDATE workspace_invites SET revoked_at=now() WHERE workspace_id=$1 AND email=$2 AND accepted_at IS NULL AND revoked_at IS NULL`, [ws, b.email], c); // a new link replaces the old one

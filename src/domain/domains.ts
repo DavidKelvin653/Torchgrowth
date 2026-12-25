@@ -57,6 +57,7 @@ async function load(workspaceId: string, id: string) {
 export async function addDomain(workspaceId: string, userId: string, siteId: string, raw: unknown) {
   const hostname = normalise(z.string().max(300).parse(raw));
   await getSite(workspaceId, siteId);
+  await (await import("./plan-limits")).assertFeature(workspaceId, "domain");
   if ((await listDomains(workspaceId, siteId)).length >= MAX_DOMAINS) throw new AppError("TOO_MANY_DOMAINS", `A website can have up to ${MAX_DOMAINS} domains`, 422);
   const r = await q1<{ id: string }>(`INSERT INTO site_domains(workspace_id, site_id, hostname, token, created_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (site_id, hostname) DO NOTHING RETURNING id`, [workspaceId, siteId, hostname, randomToken(18).replace(/[^A-Za-z0-9]/g, "").slice(0, 24), userId]);
   if (!r) throw new AppError("ALREADY_ADDED", "This domain is already on the list", 409);

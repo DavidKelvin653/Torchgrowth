@@ -69,6 +69,8 @@ const schema = z.object({
   AI_API_KEY: z.string().default(""),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().max(4000).default(700),
   ALLOW_LIVE_PUBLISH: bool,
+  /** Second lock on automatic plan payments. Without it no saved card is ever charged, whatever the settings say. */
+  ALLOW_LIVE_CHARGES: bool,
   ALLOW_MOCK_PROVIDER: bool,
   MAX_IMAGE_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
   MAX_VIDEO_BYTES: z.coerce.number().int().positive().default(100 * 1024 * 1024),

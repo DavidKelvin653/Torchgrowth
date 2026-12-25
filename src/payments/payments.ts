@@ -19,7 +19,7 @@ import * as paystack from "./paystack";
  * Every check can run any number of times: it reads the truth from Paystack and applies it once.
  */
 type Account = { id: string; workspace_id: string; mode: "test" | "live"; secret_ciphertext: string; signing_ciphertext: string | null; status: string; last_event_at: Date | null };
-export type Payment = { id: string; workspace_id: string; invoice_id: string | null; account_id: string | null; source: string; mode: "test" | "live" | "manual"; reference: string; expected: string; amount: string; refunded: string; currency: string; status: "pending" | "confirmed" | "failed" | "abandoned" | "review" | "set_aside" | "void"; reason: string | null; provider_id: string | null; pay_url: string | null; recorded_name: string | null; receipt_token: string; paid_at: Date | null; checked_at: Date | null; created_at: Date };
+export type Payment = { id: string; workspace_id: string; invoice_id: string | null; account_id: string | null; source: string; mode: "test" | "live" | "manual"; reference: string; expected: string; amount: string; refunded: string; currency: string; status: "pending" | "confirmed" | "failed" | "abandoned" | "review" | "set_aside" | "void"; reason: string | null; provider_id: string | null; pay_url: string | null; recorded_name: string | null; receipt_token: string; paid_at: Date | null; checked_at: Date | null; created_at: Date; auto: boolean; consent_id: string | null };
 const aad = (id: string) => `payment_account:${id}`;
 const secretOf = (a: Account) => decryptSecret(a.secret_ciphertext, aad(a.id));
 
@@ -48,22 +48,28 @@ export async function disconnectAccount(workspaceId: string, userId: string, mod
 export const listAccounts = (workspaceId: string) => q<{ id: string; mode: "test" | "live"; status: string; has_signing: boolean; last_event_at: Date | null }>(`SELECT id, mode, status, signing_ciphertext IS NOT NULL has_signing, last_event_at FROM payment_accounts WHERE workspace_id=$1 ORDER BY mode`, [workspaceId]);
 
 // ---- starting a payment ----------------------------------------------------------------------------
-/** From the customer's invoice page. The amount is always worked out here, never taken from the browser. */
-export async function startPayment(publicToken: string, email: string | null) {
+const autoOpen = (c: PoolClient, invoiceId: string) => q1(`SELECT 1 FROM payments WHERE invoice_id=$1 AND auto AND status='pending'`, [invoiceId], c);
+/**
+ * From the customer's invoice page. The amount is always worked out here, never taken from the browser.
+ * With `consentId` the payer has just agreed to automatic payments, so they always get a payment of their own: one that somebody
+ * else already opened could save the wrong person's card.
+ */
+export async function startPayment(publicToken: string, email: string | null, consentId: string | null = null) {
   const first = await q1<{ id: string; workspace_id: string }>(`SELECT id, workspace_id FROM invoices WHERE public_token=$1 AND kind='invoice'`, [publicToken]);
   if (!first) throw notFound("Invoice");
   await checkInvoice(first.id); // an earlier payment may have gone through unnoticed
   const made = await tx(async (c) => {
     const i = await lockInvoice(c, first.workspace_id, first.id);
     if (!isOpen(i.status) || owed(i) <= 0) throw new AppError("NOTHING_DUE", i.status === "paid" ? "This invoice is already paid" : "This invoice cannot be paid", 409);
+    if (await autoOpen(c, i.id)) throw new AppError("AUTO_PENDING", "An automatic payment for this invoice is being checked. Look again in a few minutes, so you do not pay twice.", 409);
     const a = await q1<Account>(`SELECT * FROM payment_accounts WHERE workspace_id=$1 AND mode=$2 AND status='connected'`, [i.workspace_id, i.test ? "test" : "live"], c);
     if (!a) throw new AppError("NO_ACCOUNT", "Online payment is not available for this invoice", 409);
     const amount = nextAmount(i);
     const open = await q1<Payment>(`SELECT * FROM payments WHERE invoice_id=$1 AND status='pending' AND expected=$2 AND pay_url IS NOT NULL AND created_at > now() - interval '30 minutes' ORDER BY created_at DESC LIMIT 1`, [i.id, amount], c);
-    if (open) return { url: open.pay_url! };
+    if (open && !consentId) return { url: open.pay_url! };
     const to = (await q1<{ email: string | null }>(`SELECT email FROM contacts WHERE id=$1`, [i.contact_id], c))?.email ?? z.string().trim().toLowerCase().email("Enter your email for the Paystack receipt").parse(email ?? "");
     const reference = `tg-${randomUUID().replace(/-/g, "")}`;
-    const p = (await q1<{ id: string }>(`INSERT INTO payments(workspace_id, invoice_id, account_id, source, mode, reference, expected, currency, status, receipt_token) VALUES ($1,$2,$3,'paystack',$4,$5,$6,$7,'pending',$8) RETURNING id`, [i.workspace_id, i.id, a.id, a.mode, reference, amount, i.currency, token()], c))!;
+    const p = (await q1<{ id: string }>(`INSERT INTO payments(workspace_id, invoice_id, account_id, source, mode, reference, expected, currency, status, receipt_token, consent_id) VALUES ($1,$2,$3,'paystack',$4,$5,$6,$7,'pending',$8,$9) RETURNING id`, [i.workspace_id, i.id, a.id, a.mode, reference, amount, i.currency, token(), consentId], c))!;
     return { a, i, amount, to, reference, id: p.id };
   });
   if ("url" in made) return { url: made.url };
@@ -77,6 +83,45 @@ export async function startPayment(publicToken: string, email: string | null) {
     throw new AppError("PAYMENT_UNAVAILABLE", "The payment page could not be opened. Nothing was charged. Try again in a minute.", 502);
   }
 }
+/** The reusable card behind a confirmed payment, from Paystack's own answer. Null when the payer used something that cannot be charged again. */
+export async function cardOf(paymentId: string) {
+  const p = await q1<Payment>(`SELECT * FROM payments WHERE id=$1 AND status='confirmed' AND source='paystack'`, [paymentId]), a = p && (await q1<Account>(`SELECT * FROM payment_accounts WHERE id=$1`, [p.account_id]));
+  if (!p || !a) return null;
+  const t = await paystack.verify(secretOf(a), p.reference);
+  return t.status === "success" && t.reference === p.reference && t.domain === a.mode && t.card ? { ...t.card, accountId: a.id } : null;
+}
+/**
+ * One automatic charge of a card whose owner agreed to it. `allowed` runs under the invoice's lock and decides again.
+ * The payment exists before Paystack is asked, only one can be open for an invoice, and an unclear answer is never sent again:
+ * `checkPayment` finds out what happened.
+ */
+export async function chargeSaved(workspaceId: string, invoiceId: string, consentId: string, allowed: (c: PoolClient, i: Invoice) => Promise<{ accountId: string; code: string; email: string; max: number; currency: string } | null>) {
+  if (!env().ALLOW_LIVE_CHARGES || !(await checkInvoice(invoiceId))) return "wait" as const; // switched off, or an earlier payment is unclear
+  const made = await tx(async (c) => {
+    const i = await lockInvoice(c, workspaceId, invoiceId), amount = owed(i);
+    if (i.test || !isOpen(i.status) || amount <= 0) return null;
+    // Someone may be on the payment page now.
+    if (await q1(`SELECT 1 FROM payments WHERE invoice_id=$1 AND status='pending' AND (auto OR created_at > now() - interval '1 day')`, [i.id], c)) return null;
+    const card = await allowed(c, i);
+    if (!card || amount > card.max || i.currency !== card.currency) return null;
+    const a = await q1<Account>(`SELECT * FROM payment_accounts WHERE id=$1 AND workspace_id=$2 AND mode='live' AND status='connected'`, [card.accountId, workspaceId], c);
+    if (!a) return null;
+    const reference = `tg-${randomUUID().replace(/-/g, "")}`;
+    const p = (await q1<{ id: string }>(`INSERT INTO payments(workspace_id, invoice_id, account_id, source, mode, reference, expected, currency, status, receipt_token, auto, consent_id) VALUES ($1,$2,$3,'paystack',$4,$5,$6,$7,'pending',$8,true,$9) RETURNING id`, [workspaceId, i.id, a.id, a.mode, reference, amount, i.currency, token(), consentId], c))!;
+    await audit({ workspaceId, actor: "system", action: "payment.auto_charge", entityType: "payment", entityId: p.id, metadata: { amount, consent: consentId } }, c);
+    return { a, i, card, amount, reference, id: p.id };
+  });
+  if (!made) return "wait" as const;
+  let refused = false;
+  try { await paystack.charge(secretOf(made.a), { code: made.card.code, email: made.card.email, amount: made.amount, currency: made.i.currency, reference: made.reference, invoiceId: made.i.id }); }
+  catch (e) { refused = e instanceof AppError && ["PAYSTACK_REJECTED", "PAYSTACK_KEY", "PAYSTACK_NOT_FOUND"].includes(e.code); if (e instanceof AppError && e.code === "PAYSTACK_KEY") await keyRefused(made.a); }
+  const s = await checkPayment(made.id).catch(() => "pending" as const);
+  // Paystack said no in plain words and has no such payment: nothing was charged.
+  if (refused && s === "pending" && (await unknownToPaystack(made.a, made.reference))) { await failAuto(made.id, "Paystack refused to charge this card"); return "failed" as const; }
+  return s;
+}
+const unknownToPaystack = (a: Account, reference: string) => paystack.verify(secretOf(a), reference).then(() => false, (e) => e instanceof AppError && e.code === "PAYSTACK_NOT_FOUND");
+const failAuto = (id: string, reason: string) => q(`UPDATE payments SET status='failed', reason=$2 WHERE id=$1 AND status='pending' AND auto`, [id, reason]);
 async function keyRefused(a: Account) {
   if (await q1(`UPDATE payment_accounts SET status='rejected' WHERE id=$1 AND status='connected' RETURNING id`, [a.id])) await notify({ workspaceId: a.workspace_id, severity: "danger", kind: "payments", message: `Paystack refused your ${a.mode} key. Customers cannot pay online until you connect it again.` });
 }
@@ -114,6 +159,8 @@ export async function checkPayment(paymentId: string): Promise<Payment["status"]
     if (code === "PAYSTACK_KEY") await keyRefused(a);
     // Unknown to Paystack: nobody opened the page. Anything else is unclear, so the payment stays open and is checked again.
     await q(`UPDATE payments SET checked_at=now(), status=CASE WHEN $2 AND status='pending' AND created_at < now() - interval '7 days' THEN 'abandoned' ELSE status END WHERE id=$1`, [p0.id, code === "PAYSTACK_NOT_FOUND"]);
+    // An automatic charge that Paystack still does not know after an hour never reached it.
+    if (code === "PAYSTACK_NOT_FOUND" && p0.auto && p0.status === "pending" && +p0.created_at < Date.now() - 3600_000) { await failAuto(p0.id, "The charge never reached Paystack"); return "failed"; }
     if (code === "PAYSTACK_NOT_FOUND") return p0.status;
     throw e;
   }
@@ -123,7 +170,7 @@ export async function checkPayment(paymentId: string): Promise<Payment["status"]
     await q(`UPDATE payments SET checked_at=now() WHERE id=$1`, [p.id], c);
     if (["set_aside", "void"].includes(p.status)) return { p, status: p.status, news: false };
     if (t.status !== "success" && t.status !== "reversed") {
-      if (p.status === "pending" && (t.status === "failed" || +p.created_at < Date.now() - 7 * 86400_000)) { const s = t.status === "failed" ? "failed" as const : "abandoned" as const; await q(`UPDATE payments SET status=$2, reason=$3 WHERE id=$1`, [p.id, s, s === "failed" ? "The payment did not go through" : null], c); return { p, status: s, news: false }; }
+      if (p.status === "pending" && (t.status === "failed" || +p.created_at < Date.now() - (p.auto ? 1 : 7) * 86400_000)) { const s = t.status === "failed" ? "failed" as const : "abandoned" as const; await q(`UPDATE payments SET status=$2, reason=$3 WHERE id=$1`, [p.id, s, s === "failed" ? "The payment did not go through" : null], c); return { p, status: s, news: false }; }
       return { p, status: p.status, news: false };
     }
     if (p.status === "confirmed" || p.status === "review") {

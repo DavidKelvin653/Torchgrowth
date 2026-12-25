@@ -65,6 +65,7 @@ async function checkRefs(c: PoolClient, workspaceId: string, b: { contactId: str
 }
 export async function createDoc(workspaceId: string, actor: string, raw: unknown) {
   const b = DocInput.parse(raw);
+  if (b.kind === "invoice" && !b.test) await (await import("@/domain/plan-limits")).assertRoom(workspaceId, "invoices");
   return tx(async (c) => { await checkRefs(c, workspaceId, b); return { id: await insertDoc(c, workspaceId, actor, { ...b, sourceType: b.source?.type ?? null, sourceId: b.source?.id ?? null }) }; });
 }
 export async function lockInvoice(c: PoolClient, workspaceId: string, id: string) {

@@ -14,7 +14,9 @@ const MB = 1048576;
 export type Limits = { sites: number; storageMb: number; bandwidthMb: number; custom: boolean };
 export async function limits(workspaceId: string): Promise<Limits> {
   const e = env(), r = await q1<{ max_sites: number | null; storage_mb: number | null; bandwidth_mb: number | null }>(`SELECT * FROM hosting_limits WHERE workspace_id=$1`, [workspaceId]);
-  return { sites: r?.max_sites ?? e.HOSTING_MAX_SITES, storageMb: r?.storage_mb ?? e.HOSTING_STORAGE_MB, bandwidthMb: r?.bandwidth_mb ?? e.HOSTING_BANDWIDTH_MB, custom: Boolean(r) };
+  // What the installation owner set for this brand comes first, then its plan, then the usual limit.
+  const p = r?.max_sites != null && r.storage_mb != null ? null : await (await import("./plans")).planOf(workspaceId);
+  return { sites: r?.max_sites ?? p?.now.limits.sites ?? e.HOSTING_MAX_SITES, storageMb: r?.storage_mb ?? p?.now.limits.storageMb ?? e.HOSTING_STORAGE_MB, bandwidthMb: r?.bandwidth_mb ?? e.HOSTING_BANDWIDTH_MB, custom: Boolean(r) };
 }
 export async function usage(workspaceId: string) {
   const r = (await q1<{ sites: number; storage: string; bytes: string; views: string }>(`SELECT (SELECT count(*)::int FROM sites WHERE workspace_id=$1) sites, (SELECT COALESCE(sum(byte_size),0)::text FROM assets WHERE workspace_id=$1 AND deleted_at IS NULL) storage,

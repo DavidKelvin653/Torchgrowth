@@ -2,14 +2,16 @@
  * Team roles. One gate (`authed` in api.ts) checks every state-changing request against this table.
  * DENY BY DEFAULT: a change that is not listed here needs a Manager, so a new endpoint is never open to
  * Viewers or Editors by accident.
+ *   staff    only the chats given to them (domain/mine.ts); refused by requireWorkspace and pageContext everywhere else
  *   viewer   reads everything in the brand, changes nothing
  *   editor   prepares work: drafts, contacts, chat with agents, missions
  *   manager  also approves, publishes, sends, connects accounts and changes settings
  *   owner    also manages people, autonomy, AI keys and budgets, and the brand itself
  */
-export const ROLES = ["viewer", "editor", "manager", "owner"] as const;
+export const ROLES = ["staff", "viewer", "editor", "manager", "owner"] as const;
 export type Role = (typeof ROLES)[number];
 export const ROLE_INFO: Record<Role, { label: string; does: string }> = {
+  staff: { label: "Own customers", does: "Sees and answers only the chats you give them, with those customers' orders and invoices. Nothing else." },
   viewer: { label: "Viewer", does: "Sees everything, including customers. Changes nothing." },
   editor: { label: "Editor", does: "Prepares drafts, works with customers and talks to agents." },
   manager: { label: "Manager", does: "Also approves, publishes, sends and connects accounts." },
@@ -29,7 +31,7 @@ export const INSTALLATION = [at("system/stop"), at("hosting"), at("workspaces"),
 export const RULES: Rule[] = [
   { path: at(`team(/${id})?`), need: "owner" }, { path: at("autonomy"), need: "owner" }, { path: at(`workspaces/${id}`), need: "owner" },
   { path: at(`ai/(limits|providers|models)(/${id})?(/check)?`), need: "owner" }, { path: at("ai/(budget|builtin)"), need: "owner" },
-  { path: at("plan"), need: "owner" }, { path: at("notifications/read"), need: "viewer" },
+  { path: at("mine"), need: "staff" }, { path: at("plan"), need: "owner" }, { path: at("notifications/read"), need: "viewer" },
   { path: at(`posts(/${id})?`), need: "editor", methods: ["POST", "PATCH"] }, { path: at(`posts/${id}/(cancel|metrics)`), need: "editor" },
   { path: at("content/(carousel|render|render-video|generate|check)"), need: "editor" }, { path: at("intelligence/variations"), need: "editor" },
   { path: at(`assets(/${id})?`), need: "editor", methods: ["POST", "PATCH"] }, { path: at(`commercials(/${id})?(/render)?`), need: "editor", methods: ["POST", "PUT"] },

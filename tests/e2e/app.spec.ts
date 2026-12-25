@@ -1117,18 +1117,36 @@ test("T42: a new business signs up on a phone and has an invoice to share, with 
   await ctx.close();
 });
 
-test("T43: the owner sets a price, and a business sees it, pays its month and can stop", async ({ page, browser }) => {
+test("T43: the owner offers plans, and a business chooses, uses a code, pays its month and can stop", async ({ page, browser }) => {
   await login(page);
   page.setDefaultTimeout(15000);
   page.on("dialog", (d) => void d.accept());
   await page.goto("/plan");
-  await page.getByLabel("Price for one month").fill("5,000");
+  await expect(page.getByText("Billing is off, so nobody is asked to pay.", { exact: false })).toBeVisible();
+  await page.goto("/plan?v=plans");
+  for (const [name, month, year, people] of [["Starter", "5,000", "50,000", "3"], ["Pro", "12,000", "", ""]] as const) {
+    await page.getByRole("button", { name: "Add a plan" }).click();
+    await page.getByLabel("Name of the plan").fill(name);
+    await page.getByLabel("Price for one month").fill(month);
+    await page.getByLabel("Price for one year").fill(year);
+    await page.getByLabel("People in the team").fill(people);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    if (name === "Starter") await page.screenshot({ path: "docs/screenshots/plan-form.png", fullPage: true });
+    await page.getByRole("button", { name: "Save plan" }).click();
+    await expect(page.getByRole("button", { name: `Change ${name}` })).toBeVisible();
+  }
+  await page.goto("/plan?v=codes");
+  await page.getByLabel("Code", { exact: true }).fill("lagos20");
+  await page.getByRole("button", { name: "Make code" }).click();
+  await expect(page.getByText("20% off 3 payments. Used 0")).toBeVisible();
+  await page.goto("/plan?v=settings");
+  await expect(page.getByText(/^Locked on this server/)).toBeVisible();
   await page.getByLabel("Free days at the start").fill("2");
   await page.getByRole("button", { name: "Start billing" }).click();
-  await expect(page.getByText(/Free until .*₦5,000 a month/)).toBeVisible();
-  await page.screenshot({ path: "docs/screenshots/plan-owner.png", fullPage: true });
-  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } }), v = await ctx.newPage();
+  await expect(page.getByRole("button", { name: "Stop billing" })).toBeVisible();
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } }), v = await ctx.newPage(), fits = async () => expect(await v.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   v.setDefaultTimeout(15000);
+  v.on("dialog", (d) => void d.accept());
   await v.goto("/login");
   await v.getByLabel("Email").fill("zee@e2e.test");
   await v.getByLabel("Password").fill("green button parade");
@@ -1136,26 +1154,103 @@ test("T43: the owner sets a price, and a business sees it, pays its month and ca
   await v.waitForURL("**/today");
   await v.getByRole("link", { name: "Your free time ends soon. See your plan" }).click();
   await expect(v.getByRole("heading", { name: /^Free until/ })).toBeVisible();
+  await expect(v.getByRole("checkbox")).toHaveCount(0); // automatic payment is not offered while the server is locked
+  await v.getByRole("button", { name: "Every year" }).click();
+  await expect(v.getByText("₦10,000 less than paying each month")).toBeVisible();
+  await v.getByRole("button", { name: "Every month" }).click();
+  await v.getByRole("button", { name: "Choose Pro, every month" }).click();
+  await expect(v.getByRole("button", { name: "Continue with Torch, ₦12,000" })).toBeVisible();
+  await v.getByRole("button", { name: "Choose Starter, every month" }).click();
+  await v.getByLabel("Discount code").fill("LAGOS20");
+  await v.getByRole("button", { name: "Use code" }).click();
+  await expect(v.getByText("You have 20% off 3 more payments.")).toBeVisible();
+  await v.evaluate(() => window.scrollTo(0, 0));
   await v.screenshot({ path: "docs/screenshots/plan-mobile.png", fullPage: true });
-  expect(await v.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-  await v.getByRole("button", { name: "Continue with Torch, ₦5,000" }).click();
+  await fits();
+  await v.getByRole("button", { name: "Continue with Torch, ₦4,000" }).click();
   await v.waitForURL("**/i/*");
-  await expect(v.getByText("Torch Growth for one month, Zee Couture")).toBeVisible();
+  await expect(v.getByText("Starter plan for one month, Zee Couture")).toBeVisible();
   // The owner records the transfer they received. Only that gives the month.
-  await page.goto("/money");
+  await page.goto("/plan");
   await page.getByRole("link", { name: /Zee Couture/ }).first().click();
   await page.getByRole("button", { name: "Record cash or transfer" }).click();
   await page.getByRole("button", { name: "Record under my name" }).click();
   await expect(page.getByText(/^Recorded by /)).toBeVisible();
   await v.goto("/plan");
   await expect(v.getByRole("heading", { name: /^Paid until/ })).toBeVisible();
-  v.on("dialog", (d) => void d.accept());
+  await page.goto("/plan");
+  await expect(page.getByText("1 paying now. A year counts as twelve parts.")).toBeVisible();
+  await expect(page.getByText("₦4,000").first()).toBeVisible();
+  await page.screenshot({ path: "docs/screenshots/plan-owner.png", fullPage: true, caret: "initial" });
+  // A limit stops only what is new, and says where to go.
   await v.getByRole("button", { name: "Stop my plan" }).click();
   await expect(v.getByText(/Your plan will not continue after/)).toBeVisible();
+  const [file] = await Promise.all([v.waitForEvent("download"), v.getByRole("link", { name: "Download everything" }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^zee-couture-\d{4}-\d\d-\d\d\.zip$/);
+  expect(fs.statSync(await file.path()).size).toBeGreaterThan(2000);
   await ctx.close();
 });
 
-const PAGES = ["/", "/plan", "/start", "/import", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
+test("T44: someone with the Own customers role reaches only the chats given to them", async ({ page, browser }) => {
+  await login(page);
+  page.setDefaultTimeout(15000);
+  await page.goto("/people");
+  await page.getByLabel("Email").fill("seller@e2e.test");
+  await page.getByLabel("Role").first().selectOption("staff");
+  await page.getByRole("button", { name: "Create invitation" }).click();
+  const link = await page.getByLabel("Invitation link").inputValue(), ctx = await browser.newContext({ viewport: { width: 360, height: 780 } }), v = await ctx.newPage();
+  v.setDefaultTimeout(15000);
+  await v.goto(link);
+  await v.getByLabel("Choose a password").fill("quiet harbour lamp");
+  await v.getByRole("button", { name: "Join" }).click();
+  await v.waitForURL("**/mine");
+  await expect(v.getByText("No customers yet.", { exact: false })).toBeVisible();
+  const chat = async (phone: string, name: string, text: string) => {
+    const [t] = await sql<{ id: string }>(`WITH c AS (INSERT INTO contacts(workspace_id, name, phone, source) SELECT id, '${name}', '${phone}', 'owner' FROM workspaces ORDER BY created_at LIMIT 1 RETURNING id, workspace_id) INSERT INTO inbox_threads(workspace_id, contact_id, channel, status, last_inbound_at) SELECT workspace_id, id, 'whatsapp', 'open', now() FROM c RETURNING id`);
+    await sql(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated) VALUES ('${t!.id}','in','${text}','contact',false)`);
+    return t!.id;
+  };
+  const mine = await chat("+2348030000061", "Ngozi Obi", "Is my blouse ready?"), hidden = await chat("+2348030000062", "Hidden Person", "Please keep this private");
+  await page.goto(`/messaging?tab=inbox&t=${mine}`);
+  await page.getByLabel("Assigned to").selectOption({ label: "seller@e2e.test" });
+  await expect(page.getByText(/assigned to seller@e2e.test/)).toBeVisible();
+  await v.goto("/mine");
+  await expect(v.getByText("Hidden Person")).toHaveCount(0);
+  await v.screenshot({ path: "docs/screenshots/my-customers-mobile.png", fullPage: true });
+  await v.getByRole("link", { name: /Ngozi Obi/ }).click();
+  await expect(v.getByRole("button", { name: "Mark as done" })).toBeVisible();
+  await expect(v.getByText("Is my blouse ready?")).toBeVisible();
+  await v.screenshot({ path: "docs/screenshots/my-customer-mobile.png", fullPage: true });
+  expect(await v.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  // Straight to the server, without the screens.
+  for (const path of ["/", "/today", "/crm", `/messaging?tab=inbox&t=${hidden}`, "/money", "/settings", "/people", "/plan"]) { await v.goto(path); expect(new URL(v.url()).pathname, path).toBe("/mine"); }
+  await v.goto(`/mine?t=${hidden}`);
+  await expect(v.getByText("Please keep this private")).toHaveCount(0);
+  // The real security token, from their own click, so a refusal below is about the role and nothing else.
+  await v.goto(`/mine?t=${mine}`);
+  const [req] = await Promise.all([v.waitForRequest("**/api/mine"), v.getByRole("button", { name: "Mark as done" }).click()]);
+  await expect(v.getByRole("button", { name: "Open again" })).toBeVisible();
+  const answers = await v.evaluate(async ({ hidden, csrf, ws }) => {
+    const h = { "x-workspace-id": ws, "x-csrf-token": csrf, "content-type": "application/json" }, out: Record<string, string> = {}, say = async (r: Response) => `${r.status} ${((await r.json().catch(() => ({}))) as { error?: { code?: string } }).error?.code ?? ""}`;
+    for (const p of ["/api/products", "/api/connections", "/api/payments/export?what=invoices", "/api/export"]) out[p] = await say(await fetch(`${p}${p.includes("?") ? "&" : "?"}ws=${ws}`, { headers: h }));
+    const post = (p: string, body: object) => fetch(p, { method: "POST", headers: h, body: JSON.stringify(body) }).then(say);
+    out["other chat"] = await post("/api/mine", { op: "reply", id: hidden, body: "hi" });
+    out["inbox"] = await post("/api/messaging", { op: "inbox.reply", id: hidden, body: "hi" });
+    out["orders"] = await post("/api/orders", { op: "create" });
+    return out;
+  }, { hidden, csrf: req.headers()["x-csrf-token"]!, ws: req.headers()["x-workspace-id"]! });
+  for (const [k, s] of Object.entries(answers)) expect(s, k).toBe(k === "other chat" ? "404 NOT_FOUND" : "403 FORBIDDEN_ROLE");
+  // Taken away: gone at once.
+  await page.goto(`/messaging?tab=inbox&t=${mine}`);
+  await page.getByLabel("Assigned to").selectOption({ label: "Owner" });
+  await expect(page.getByText(/assigned to the owner/)).toBeVisible();
+  await v.goto(`/mine?t=${mine}`);
+  await expect(v.getByText("Is my blouse ready?")).toHaveCount(0);
+  await expect(v.getByText("No customers yet.", { exact: false })).toBeVisible();
+  await ctx.close();
+});
+
+const PAGES = ["/", "/plan", "/plan?v=plans", "/plan?v=codes", "/plan?v=settings", "/start", "/import", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });
