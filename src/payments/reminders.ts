@@ -32,6 +32,7 @@ export const ORDER_TEMPLATES = {
   order_fitting: { name: "order_fitting", body: "Hello {{first_name|there}}, your order {{order}} from {{brand}} is ready for fitting. When can you come in? See your order here: {{link}} Thank you." },
   order_ready: { name: "order_ready", body: "Hello {{first_name|there}}, your order {{order}} from {{brand}} is ready. See it here, with anything still to pay: {{link}} Thank you." },
   order_out: { name: "order_out", body: "Hello {{first_name|there}}, your order {{order}} from {{brand}} is on its way to you. See it here: {{link}} Thank you." },
+  order_waiting: { name: "order_waiting", body: "Hello {{first_name|there}}, your order {{order}} from {{brand}} is waiting for your answer. See it and confirm it here: {{link}} Thank you." },
 } as const;
 export type OrderKind = keyof typeof ORDER_TEMPLATES;
 const ALL = { ...TEMPLATES, ...ORDER_TEMPLATES };
@@ -64,7 +65,7 @@ async function send(c: PoolClient, ws: Ws, i: Invoice, kind: Kind | OrderKind, p
   } else if (contact.phone) why.push("WhatsApp is not set up");
   if (usable(mail) && contact.email) {
     const ok = await canMessage(ws.id, i.contact_id, "email", "service", c);
-    if (ok.ok) return { outboundId: await queueDirect(c, ws, mail, { contactId: i.contact_id, address: contact.email, subject: { invoice: `${i.number} from ${ws.name}`, reminder: `Reminder: ${i.number} from ${ws.name}`, receipt: `Receipt for ${i.number}`, order_fitting: `${p.order} is ready for fitting`, order_ready: `${p.order} is ready`, order_out: `${p.order} is on its way` }[kind], body: text, threadId: null, templateId: null, ...ref }), via: `email${sim(mail)}` };
+    if (ok.ok) return { outboundId: await queueDirect(c, ws, mail, { contactId: i.contact_id, address: contact.email, subject: { invoice: `${i.number} from ${ws.name}`, reminder: `Reminder: ${i.number} from ${ws.name}`, receipt: `Receipt for ${i.number}`, order_fitting: `${p.order} is ready for fitting`, order_ready: `${p.order} is ready`, order_out: `${p.order} is on its way`, order_waiting: `${p.order} is waiting for your answer` }[kind], body: text, threadId: null, templateId: null, ...ref }), via: `email${sim(mail)}` };
     why.push(`Email: ${ok.reason.toLowerCase()}`);
   } else if (contact.email) why.push("Email is not set up");
   return { reason: why.join(". ") || "The customer has no phone number or email address" };
@@ -152,6 +153,7 @@ export async function mayStillSend(c: PoolClient, m: { invoice_id: string; invoi
   const i = await q1<Invoice>(`SELECT ${COLS} FROM invoices i WHERE i.id=$1 FOR SHARE`, [m.invoice_id], c);
   if (!i || i.status === "cancelled") return "The invoice was cancelled";
   if (m.invoice_kind === "reminder" && (!isOpen(i.status) || owed(i) <= 0)) return "Paid before it was sent";
+  if (m.invoice_kind === "order_waiting" && i.status !== "sent") return "The customer already answered";
   if (m.invoice_kind === "reminder" && i.disputed_at) return "The invoice is disputed";
   return null;
 }

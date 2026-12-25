@@ -292,7 +292,7 @@ Finish each stage's Yes test before starting the next.
 
 **Do not wait for stage 8 to sell.** Charge at stage 4, and let pilot customers change the order of everything after it.
 
-Pause new social publishing, SEO, affiliate, website and agent features until stage 4 is complete.
+Pause new social publishing, SEO, affiliate and website features until stage 4 is complete. The owner lifted the pause for agent features on 25 Dec 2026: "Automation comes first". Built since then: `docs/automation.md`.
 
 ---
 

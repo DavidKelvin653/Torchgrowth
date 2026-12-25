@@ -35,7 +35,7 @@ describe("download everything", () => {
     expect(has.map((x) => x.t).filter((t) => !names.includes(t)).sort()).toEqual(["action_keys", "billing_settings", "oauth_account_choices", "oauth_states"]);
     for (const t of ["invoice_versions", "inbox_messages", "open_order_items", "site_page_versions", "link_clicks", "support_ticket_events", "subscription_periods"]) expect(names, t).toContain(t); for (const t of ["sessions", "users", "signup_links"]) expect(names).not.toContain(t);
     // A new column whose name sounds like a secret must be left out, or shown to be harmless and added here.
-    const fine = ["finder_hidden.key", "ai_limits.scope_key", "notifications.dedupe_key", "proposals.dedupe_key", "bot_findings.dedupe_key", "assets.storage_key", "seo_keywords.keyword", "seo_keyword_snapshots.keyword_id"];
+    const fine = ["finder_hidden.key", "prepared_work.key", "ai_limits.scope_key", "notifications.dedupe_key", "proposals.dedupe_key", "bot_findings.dedupe_key", "assets.storage_key", "seo_keywords.keyword", "seo_keyword_snapshots.keyword_id"];
     expect(tables.flatMap((t) => t.columns.filter((c) => /key|token(?!s)|secret|cipher|pass|cred|auth_|hash(?!tag)/.test(c)).map((c) => `${t.name}.${c}`)).filter((x) => !fine.includes(x) && !/token_limit|token_cap|token_version|_mtok|token_expires_at/.test(x)).sort()).toEqual([]);
     for (const c of ["secret_ciphertext", "public_token", "token", "token_hash", "webhook_verify_token", "pay_url"]) expect(isSecret(c), c).toBe(true); for (const c of ["reserved_tokens", "daily_token_limit", "name"]) expect(isSecret(c), c).toBe(false);
   });

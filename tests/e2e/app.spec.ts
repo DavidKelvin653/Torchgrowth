@@ -1020,6 +1020,33 @@ test("T45: on a weak network an order is kept, saved once, and what is unpaid sh
   expect(await kept()).toBe(0);
 });
 
+test("T46: Torch reads an order from a chat by itself, and one tap creates and sends it", async ({ page }) => {
+  test.setTimeout(240_000);
+  await login(page);
+  page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 });
+  await sql(`WITH p AS (INSERT INTO products(workspace_id, name, kind, price, currency) SELECT id, 'Velvet turban', 'other', 6000, 'NGN' FROM workspaces ORDER BY created_at LIMIT 1 RETURNING id, workspace_id) INSERT INTO product_variants(workspace_id, product_id, name, price, on_hand) SELECT workspace_id, id, '', 600000, 5 FROM p`);
+  const [t] = await sql<{ id: string }>(`WITH c AS (INSERT INTO contacts(workspace_id, name, phone, source) SELECT id, 'Bisi Order', '+2348030000081', 'owner' FROM workspaces ORDER BY created_at LIMIT 1 RETURNING id, workspace_id) INSERT INTO inbox_threads(workspace_id, contact_id, channel, status, last_inbound_at, waiting_since) SELECT workspace_id, id, 'whatsapp', 'open', now(), now() - interval '1 minute' FROM c RETURNING id`);
+  await sql(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated, at) VALUES ('${t!.id}','in','Good morning, I want 2 velvet turban please','contact',false, now() - interval '1 minute')`);
+  // The real worker prepares it. Nothing is created yet.
+  await expect.poll(async () => (await sql<{ n: string }>(`SELECT count(*) n FROM prepared_work WHERE thread_id='${t!.id}' AND kind='order'`))[0]!.n, { timeout: 150_000, intervals: [2000] }).toBe("1");
+  const orders = async () => (await sql<{ n: string }>(`SELECT count(*) n FROM open_orders WHERE thread_id='${t!.id}'`))[0]!.n;
+  expect(await orders()).toBe("0");
+  await page.goto("/today");
+  const step = page.getByRole("listitem").filter({ hasText: "Bisi Order wants to order" });
+  await expect(step.getByText("2 × Velvet turban, ₦6,000")).toBeVisible(); await expect(step.getByText("Total ₦12,000")).toBeVisible();
+  for (const s of ["Follow up on orders", "Let AI read customer chats"]) await expect(page.getByRole("switch", { name: s })).not.toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "docs/screenshots/ready-for-your-yes-mobile.png", fullPage: true });
+  await page.goto(`/messaging?tab=inbox&t=${t!.id}`);
+  await page.getByRole("button", { name: "Create order and send summary" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /Done|Saved/ })).toBeVisible();
+  expect(await orders()).toBe("1");
+  await page.goto("/today"); await expect(page.getByText("Bisi Order wants to order")).toHaveCount(0);
+  await page.getByRole("switch", { name: "Follow up on orders" }).click();
+  await expect.poll(async () => (await sql<{ follow_up: boolean }>(`SELECT follow_up FROM work_settings`))[0]?.follow_up).toBe(true);
+  await sql(`UPDATE work_settings SET follow_up=false`);
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);

@@ -42,19 +42,19 @@ export async function saveAutoRules(workspaceId: string, userId: string, raw: un
 }
 
 /** Live records only: the price a person saved, and what can still be sold. */
-const sellables = (workspaceId: string) => q<Sellable>(`SELECT COALESCE(v.id, p.id) id, p.id "productId", p.name product, COALESCE(v.name,'') "option", COALESCE(v.price, round(p.price*100)::bigint)::float8 price, p.currency, CASE WHEN v.id IS NULL THEN NULL ELSE v.on_hand-v.reserved END free
+export const sellables = (workspaceId: string) => q<Sellable>(`SELECT COALESCE(v.id, p.id) id, p.id "productId", p.name product, COALESCE(v.name,'') "option", COALESCE(v.price, round(p.price*100)::bigint)::float8 price, p.currency, CASE WHEN v.id IS NULL THEN NULL ELSE v.on_hand-v.reserved END free
     FROM products p LEFT JOIN product_variants v ON v.product_id=p.id AND v.archived_at IS NULL WHERE p.workspace_id=$1 AND p.status='ACTIVE' ORDER BY p.name, v.name LIMIT 2000`, [workspaceId]);
 
 export type Verdict = { send: true; kinds: Kind[]; text: string } | { send: false; to: "person" | "left" | "greeting"; kinds: Kind[]; reason: string };
-/** What Torch would answer. Used for real messages and for the owner's own try-out, so both always agree. */
-export async function answerFor(workspaceId: string, message: string): Promise<Verdict> {
+/** What Torch would answer. Used for real messages and for the owner's own try-out, so both always agree. `anyway` also answers questions that are switched off, for a draft that a person approves. */
+export async function answerFor(workspaceId: string, message: string, anyway = false): Promise<Verdict> {
   const r = read(message), left = (reason: string, kinds: Kind[] = []): Verdict => ({ send: false, to: "left", kinds, reason });
   if (r.is === "sensitive" || r.is === "person") return { send: false, to: "person", kinds: [], reason: r.reason! };
   if (r.is === "greeting") return { send: false, to: "greeting", kinds: [], reason: "Only a greeting" };
   if (r.is === "unknown") return left(r.reason!);
   if (r.is !== "question") return left("Not understood");
   const rules = new Map((await autoRules(workspaceId)).map((x) => [x.kind, x])), off = r.kinds.filter((k) => !rules.get(k)!.enabled);
-  if (off.length) return left(`Switched off: ${off.join(", ")}`, r.kinds);
+  if (off.length && !anyway) return left(`Switched off: ${off.join(", ")}`, r.kinds);
   const parts: string[] = [], items = r.kinds.includes("price") || r.kinds.includes("availability");
   if (!items && r.words.length) return left(`Torch does not know the word "${r.words[0]!.slice(0, 40)}"`, r.kinds);
   if (items) {

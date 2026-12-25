@@ -34,7 +34,7 @@ describe("setting up the pack", () => {
   it("adds drafts once, switches nothing on, and keeps the owner's own changes", async () => {
     expect(await setup()).toEqual({ added: true });
     expect(await listReplies(ws)).toHaveLength(FASHION.replies.length);
-    expect(await q1(`SELECT count(*)::int n, bool_and(status='draft') d FROM message_templates WHERE workspace_id=$1`, [ws])).toEqual({ n: 6, d: true });
+    expect(await q1(`SELECT count(*)::int n, bool_and(status='draft') d FROM message_templates WHERE workspace_id=$1`, [ws])).toEqual({ n: 7, d: true });
     expect(await q1(`SELECT status FROM custom_agents WHERE workspace_id=$1 AND handle='fashion-desk'`, [ws])).toEqual({ status: "draft" });
     expect(await q1(`SELECT reminders_on, receipts_on, reminder_days FROM payment_settings WHERE workspace_id=$1`, [ws])).toEqual({ reminders_on: false, receipts_on: false, reminder_days: [-1, 0, 3] });
     expect(await q(`SELECT 1 FROM messaging_channels`)).toHaveLength(0); expect(await out()).toHaveLength(0);

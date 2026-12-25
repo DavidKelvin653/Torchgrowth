@@ -12,6 +12,8 @@ import { AutoReplies, VoiceNotes } from "./auto";
 import { voiceDraft, voiceProviders } from "@/messaging/voice";
 import { listReplies } from "@/orders/packs";
 import { QuickReplies } from "../orders/fashion/ui";
+import { preparedWork } from "@/domain/prepared";
+import { Prepared } from "../today/prepared";
 import { autoRules, autoSummary } from "@/messaging/auto-reply";
 import { listSegments } from "@/domain/customers";
 import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
@@ -55,7 +57,7 @@ export default async function Messaging({ searchParams }: { searchParams: Promis
       {tab === "campaigns" && <CampaignsTab wsId={ws.id} tz={ws.timezone} templates={templates.filter((t) => t.status === "approved").map((t) => ({ id: t.id, channel: t.channel, name: t.name }))} segments={(await listSegments(ws.id)).map((s) => ({ id: s.id, name: s.name }))} />}
       {tab === "sequences" && <SequencesTab wsId={ws.id} templates={templates.map((t) => ({ id: t.id, channel: t.channel, name: `${t.name} (${t.status})` }))} />}
       {tab === "care" && <CareTab wsId={ws.id} tz={ws.timezone} manage={atLeast(ws.role, "manager")} owner={ws.role === "owner"} />}
-      {tab === "inbox" && <InboxTab wsId={ws.id} tz={ws.timezone} selected={sp.t} />}
+      {tab === "inbox" && <InboxTab wsId={ws.id} tz={ws.timezone} selected={sp.t} manage={atLeast(ws.role, "manager")} />}
       {tab === "tickets" && <TicketsTab wsId={ws.id} tz={ws.timezone} />}
       {tab === "simulator" && <SimulatorTab wsId={ws.id} tz={ws.timezone} />}
     </>
@@ -88,12 +90,13 @@ async function SequencesTab({ wsId, templates }: { wsId: string; templates: { id
   </div>;
 }
 
-async function InboxTab({ wsId, tz, selected }: { wsId: string; tz: string; selected?: string }) {
+async function InboxTab({ wsId, tz, selected, manage }: { wsId: string; tz: string; selected?: string; manage: boolean }) {
   const threads = await listThreads(wsId);
   const sel = selected && threads.find((t) => t.id === selected);
   const people = await q<{ id: string; email: string }>(`SELECT u.id, u.email FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=$1 AND m.role<>'viewer' ORDER BY u.email`, [wsId]);
   const msgs = sel ? await threadMessages(wsId, sel.id) : [], heard = msgs.at(-1);
   const draft = sel && heard?.direction === "in" && heard.transcript ? await voiceDraft(wsId, sel.name, heard.transcript, heard.transcript_clear === true) : null;
+  const work = sel ? await preparedWork(wsId, sel.id) : [], step = work[0], answer = step?.kind === "reply" ? step.text : null;
   return <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
     <Card className="!p-2">{threads.length ? <ul>{threads.map((t) => <li key={t.id}><Link href={`/messaging?tab=inbox&t=${t.id}`} className={`block rounded-[10px] p-2.5 text-sm hover:bg-white/[.04] ${t.id === selected ? "bg-white/[.06]" : ""}`}>
       <span className="flex items-center gap-2"><b className="min-w-0 flex-1 truncate">{t.name ?? t.email ?? t.phone}</b><Badge>{t.channel}</Badge><Badge tone={ST[t.status]}>{t.status}</Badge></span>
@@ -101,7 +104,8 @@ async function InboxTab({ wsId, tz, selected }: { wsId: string; tz: string; sele
     {sel ? <Card>
       <CardTitle title={sel.name ?? sel.email ?? sel.phone ?? "Conversation"} subtitle={`${sel.channel} · assigned to ${sel.assigned_to === "owner" ? "the owner" : sel.assigned_to === "agent:support" ? "the Support agent" : sel.person ?? "a former team member"}${sel.handover_reason ? ` · handover: ${sel.handover_reason}` : ""}`} />
       <ul className="space-y-2">{msgs.map((m, k) => <li key={k} className={`max-w-[85%] rounded-[14px] px-3 py-2 text-sm ${m.direction === "in" ? "bg-white/[.05]" : "ml-auto bg-ember/15"}`}>{m.media_kind && m.media_state === "ready" && (m.media_kind === "image" ? <img src={`/api/messaging/media/${m.id}?ws=${wsId}`} alt="Picture from the customer" className="mb-2 max-h-80 rounded-lg" /> : <audio controls preload="none" className="mb-2 w-full" src={`/api/messaging/media/${m.id}?ws=${wsId}`} />)}{m.media_kind && m.media_state !== "ready" && <p className="text-warn">{m.media_state === "waiting" ? "Fetching the file…" : "The file could not be fetched. Open WhatsApp to see it."}</p>}{m.transcript_state === "ready" ? <><p className="whitespace-pre-wrap break-words">{m.transcript_parts?.map((p, k) => (p.u ? <mark key={k} className="rounded bg-warn/20 px-0.5 text-inherit underline decoration-warn decoration-dotted underline-offset-4">{p.t}</mark> : p.t))}</p><p className="mt-1 text-xs text-muted">{m.transcript_note ?? (m.transcript_clear ? "Written out from the voice note." : "Written out from the voice note. Marked words may be wrong, so listen to them.")}</p></> : <p className="whitespace-pre-wrap break-words">{m.body}</p>}{m.transcript_state === "failed" && <p className="text-xs text-muted">Not written out. {m.transcript_note}</p>}<p className="mt-1 text-[11px] text-muted">{m.direction === "in" ? "Customer" : m.auto ? "Automatic answer" : m.author} · {fmtDate(m.at, tz)}{m.simulated ? " · SIMULATED" : ""}{m.status ? ` · ${({ queued: "waiting to be sent", sending: "being sent", blocked: "not sent", skipped: "not sent", failed: "not sent", unclear: "may not have arrived" } as Record<string, string>)[m.status] ?? m.status}` : ""}{m.reason && ["blocked", "skipped", "failed", "unclear"].includes(m.status ?? "") ? `: ${m.reason}` : ""}</p></li>)}</ul>
-      {sel.channel === "whatsapp" && (!sel.last_inbound_at || Date.now() - sel.last_inbound_at.getTime() > 24 * 3600_000) ? <p className="mt-3 text-sm text-warn">The 24-hour WhatsApp reply window is closed: only an approved template can be sent.</p> : <ReplyBox key={sel.id} id={sel.id} ready={sel.waiting_since ? draft ?? holdingReply(sel.name) : null} replies={await listReplies(wsId)} name={sel.name} />}
+      {step && !answer && <section className="mt-4 border-t border-line pt-2"><h2 className="font-semibold">Ready for your yes</h2><Prepared key={step.id} work={[step]} manage={manage} /></section>}
+      {sel.channel === "whatsapp" && (!sel.last_inbound_at || Date.now() - sel.last_inbound_at.getTime() > 24 * 3600_000) ? <p className="mt-3 text-sm text-warn">The 24-hour WhatsApp reply window is closed: only an approved template can be sent.</p> : <ReplyBox key={sel.id} id={sel.id} ready={sel.waiting_since && (answer || !step) ? answer ?? draft ?? holdingReply(sel.name) : null} replies={await listReplies(wsId)} name={sel.name} />}
       <ThreadActions id={sel.id} contactId={sel.contact_id} assigned={sel.assigned_to} people={people} />
     </Card> : <Card className="hidden xl:block"><Empty title="Choose a conversation" /></Card>}
   </div>;

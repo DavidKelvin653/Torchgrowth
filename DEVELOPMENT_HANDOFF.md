@@ -128,3 +128,8 @@ Migrations 039 and 040. Read `docs/access-and-export.md` and `docs/billing.md` f
 
 ### Today and weak networks (25 Dec 2026)
 Migration 041. Read `docs/weak-networks.md`. A new daily form should use `useDraft`, and its route belongs in `once-paths.ts` if its answer holds no secret.
+
+## Automation: prepared steps and follow-up (25 Dec 2026)
+Migration 042. Read `docs/automation.md`. `src/domain/prepared.ts` prepares; only `act()` executes, after a person's yes (or the owner's follow-up switch for `tell` and `nudge`). A new kind of step needs a check in `run()` that reads the facts again.
+
+Next: the owner's AI Workforce Builder specification, `docs/workforce-builder-spec.md`, with its requirement matrix in `docs/workforce-builder.md`. The help guide and support line wait behind it.
