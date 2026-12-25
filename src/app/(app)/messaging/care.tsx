@@ -1,14 +1,14 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 type S = { waitMinutes: number; openDays: number[]; opens: string; closes: string; followUpOn: boolean; followUpText: string; rateMarketing: string; rateUtility: string; rateService: string; monthlyLimit: string; currency: string };
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export function CareSettings({ s, manage }: { s: S; manage: boolean }) {
   const api = useApi(), { run, busy, error, setError } = useAction(), [f, setF] = useState(s), [saved, setSaved] = useState(false);
   const L = "label !mb-0", num = (t: string) => (t.trim() === "" ? null : Number(t.replace(/,/g, "")));
-  return <form className="grid max-w-2xl gap-8" onChange={() => setSaved(false)} onSubmit={(e) => { e.preventDefault(); const n = [f.rateMarketing, f.rateUtility, f.rateService, f.monthlyLimit].map(num); if (n.some((x) => x !== null && !Number.isFinite(x))) return setError("Prices must be numbers"); void run(() => api("/api/messaging", { body: { op: "inbox.settings", settings: { waitMinutes: Number(f.waitMinutes), openDays: f.openDays, opens: f.opens, closes: f.closes, followUpOn: f.followUpOn, followUpText: f.followUpText, rateMarketing: n[0], rateUtility: n[1], rateService: n[2], monthlyLimit: n[3] } } })).then((r) => setSaved(Boolean(r))); }}>
+  return <Form className="grid max-w-2xl gap-8" onChange={() => setSaved(false)} onSubmit={(e) => { e.preventDefault(); const n = [f.rateMarketing, f.rateUtility, f.rateService, f.monthlyLimit].map(num); if (n.some((x) => x !== null && !Number.isFinite(x))) return setError("Prices must be numbers"); void run(() => api("/api/messaging", { body: { op: "inbox.settings", settings: { waitMinutes: Number(f.waitMinutes), openDays: f.openDays, opens: f.opens, closes: f.closes, followUpOn: f.followUpOn, followUpText: f.followUpText, rateMarketing: n[0], rateUtility: n[1], rateService: n[2], monthlyLimit: n[3] } } })).then((r) => setSaved(Boolean(r))); }}>
     <fieldset disabled={!manage} className="grid gap-4"><legend className="text-lg font-semibold">Customers waiting for a reply</legend>
       <div className="mt-2 grid gap-3 sm:grid-cols-3"><label className={L}>Alert after (minutes)<input type="number" min={5} max={1440} className="input mt-1.5" value={f.waitMinutes} onChange={(e) => setF({ ...f, waitMinutes: Number(e.target.value) })} /></label><label className={L}>Open from<input type="time" className="input mt-1.5" value={f.opens} onChange={(e) => setF({ ...f, opens: e.target.value })} /></label><label className={L}>Until<input type="time" className="input mt-1.5" value={f.closes} onChange={(e) => setF({ ...f, closes: e.target.value })} /></label></div>
       <div role="group" aria-label="Open days" className="flex flex-wrap gap-x-5 gap-y-1">{DAYS.map((d, i) => <label key={d} className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" checked={f.openDays.includes(i + 1)} onChange={(e) => setF({ ...f, openDays: e.target.checked ? [...f.openDays, i + 1] : f.openDays.filter((x) => x !== i + 1) })} />{d}</label>)}</div>
@@ -17,7 +17,7 @@ export function CareSettings({ s, manage }: { s: S; manage: boolean }) {
     <fieldset disabled={!manage} className="grid gap-4"><legend className="text-lg font-semibold">What messages cost</legend><p className="mt-1 text-sm text-muted">Copy the price of one message for your country from Meta&apos;s WhatsApp price list. Torch multiplies it by the messages it sends.</p>
       <div className="grid gap-3 sm:grid-cols-4">{([["rateService", "Replies"], ["rateUtility", "Updates"], ["rateMarketing", "Marketing"], ["monthlyLimit", "Monthly limit"]] as const).map(([k, l]) => <label key={k} className={L}>{l} ({f.currency})<input inputMode="decimal" className="input mt-1.5" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>)}</div><p className="text-sm text-muted">You are warned at 80% of the limit. At 100% Torch sends no more WhatsApp messages until next month or until you raise it.</p></fieldset>
     {manage && <div className="flex items-center gap-3"><Button variant="primary" disabled={busy}>Save</Button>{saved && <span role="status" className="text-sm text-muted">Saved</span>}</div>}<ErrorText error={error} />
-  </form>;
+  </Form>;
 }
 export function SyncTemplates({ live }: { live: boolean }) {
   const api = useApi(), { run, busy, error } = useAction(), [note, setNote] = useState("");

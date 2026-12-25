@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { Badge, Button, cn } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 import { SitePage, type SiteFrame } from "@/components/site-page";
 import type { CatalogueItem, FormBlock, PageContentT } from "@/domain/pages";
 
@@ -23,10 +23,10 @@ export function NewPage({ templates }: { templates: { id: string; label: string 
   const { run, busy, error } = useAction();
   const [f, setF] = useState({ title: "", slug: "", template: templates[0]!.id });
   return (
-    <form id="new" onSubmit={(e) => { e.preventDefault(); void run(async () => { const r = await api<{ id: string }>("/api/pages", { body: { op: "create", page: { ...f, slug: f.slug || slugify(f.title) } } }); router.push(`/pages?p=${r.id}`); }); }}>
+    <Form id="new" onSubmit={(e) => { e.preventDefault(); void run(async () => { const r = await api<{ id: string }>("/api/pages", { body: { op: "create", page: { ...f, slug: f.slug || slugify(f.title) } } }); router.push(`/pages?p=${r.id}`); }); }}>
       <div role="group" aria-label="Template" className="flex flex-wrap gap-2">{templates.map((t) => <button key={t.id} type="button" aria-pressed={f.template === t.id} className={cn("chip", f.template === t.id && "chip-on")} onClick={() => setF({ ...f, template: t.id })}>{t.label}</button>)}</div>
       <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"><label className="label !mb-0">Page name<input className="input mt-1.5" required minLength={2} maxLength={120} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label><label className="label !mb-0">Address<input className="input mt-1.5" maxLength={61} placeholder={slugify(f.title) || "spring-offer"} value={f.slug} onChange={(e) => setF({ ...f, slug: e.target.value.toLowerCase() })} /></label><Button variant="primary" disabled={busy || f.title.trim().length < 2}>Create page</Button></div><ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 

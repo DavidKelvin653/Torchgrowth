@@ -83,9 +83,9 @@ describe("emergency stop and concurrency", () => {
     const conn = await seedConnection(a);
     const camp = await activeCampaign(a, conn, await seedProduct(a), 3);
     await grant(a, camp, conn, { maxDaily: 1 });
-    // Three slots on the same local day (tomorrow), prepared concurrently by three planners.
+    // Three slots on the same local day (tomorrow), prepared concurrently by three planners. All within the 36 hours prepared ahead, at any time of day.
     const day = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
-    for (const hh of ["10", "12", "14"])
+    for (const hh of ["06", "08", "10"])
       await q(`INSERT INTO occurrences(campaign_id, workspace_id, intended_local_date, local_slot, scheduled_at, state) VALUES ($1,$2,$3,$4,$5,'PLANNED')`, [camp, a, day, `${hh}:00`, `${day}T${hh}:00:00+01:00`]);
     const results = await Promise.all([prepareNextOccurrence(), prepareNextOccurrence(), prepareNextOccurrence()]);
     expect(results.filter((r) => r === "prepared").length).toBeGreaterThanOrEqual(1);

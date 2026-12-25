@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 const VARIABLES = [["angle", "Content angle"], ["caption", "Caption"], ["hook", "Opening hook"], ["cta", "Call to action"], ["thumbnail", "Thumbnail / cover"], ["format", "Format"], ["posting_time", "Posting time"]] as const;
 const METRICS = [["engagement_rate", "Engagement rate"], ["click_rate", "Click rate (tracked links)"], ["views", "Views (directional)"], ["avg_view_pct", "Average % viewed (YouTube, directional)"]] as const;
@@ -16,7 +16,7 @@ export function NewExperiment({ posts }: { posts: P[] }) {
   const provider = chosen.length ? posts.find((p) => p.id === chosen[0]![0])?.provider : null;
   const valid = f.name.trim().length >= 2 && f.hypothesis.trim().length >= 5 && new Set(chosen.map(([, a]) => a)).size >= 2;
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+    <Form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       await api("/api/experiments", { body: { ...f, posts: chosen.map(([postId, arm]) => ({ postId, arm })) } });
       setArms({}); setF({ ...f, name: "", hypothesis: "" });
     }); }}>
@@ -46,7 +46,7 @@ export function NewExperiment({ posts }: { posts: P[] }) {
       <Button variant="primary" disabled={busy || !valid}>Start experiment</Button>
       <p className="text-xs text-muted">Nothing is approved, scheduled or published by starting an experiment.</p>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 

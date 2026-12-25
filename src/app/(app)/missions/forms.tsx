@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 const SPEC = [["scout", "Scout"], ["creative", "Creative"], ["boost", "Boost"], ["tracker", "Tracker"], ["publisher", "Publisher"], ["guardian", "Guardian"]] as const;
 
@@ -20,7 +20,7 @@ export function NewMission() {
     router.push(`/missions?m=${r.id}`);
   }, { refresh: true });
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <Form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <label className="label">Objective<textarea className="input !min-h-[90px]" required minLength={10} maxLength={4000} value={f.objective} onChange={(e) => set({ objective: e.target.value })} placeholder="Grow my Instagram and YouTube audience for 30 days and increase product sales" /></label>
       <label className="label">Success metrics (one per line, optional)<textarea className="input !min-h-[64px]" value={f.metrics} onChange={(e) => set({ metrics: e.target.value })} placeholder={"More Reel views than last month\nTracked-link sales"} /></label>
       <fieldset><legend className="label">Specialists (none selected = Commander chooses)</legend>
@@ -39,7 +39,7 @@ export function NewMission() {
       <p className="text-xs text-muted">Results are not guaranteed: agents report measured outcomes only. AI usage counts against your AI Engine budgets.</p>
       <Button variant="primary" className="w-full" disabled={busy || f.objective.trim().length < 10}>Start mission</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 

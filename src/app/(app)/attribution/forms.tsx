@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 export function CostForm({ campaigns, launches }: { campaigns: { id: string; name: string }[]; launches: { id: string; name: string }[] }) {
   const api = useApi();
@@ -9,7 +9,7 @@ export function CostForm({ campaigns, launches }: { campaigns: { id: string; nam
   const first = campaigns[0] ? `c:${campaigns[0].id}` : `l:${launches[0]!.id}`;
   const [f, setF] = useState({ target: first, kind: "ad_spend", amount: "", currency: "NGN", incurredOn: new Date().toISOString().slice(0, 10), note: "" });
   return (
-    <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+    <Form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       await api("/api/costs", { body: { campaignId: f.target.startsWith("c:") ? f.target.slice(2) : null, launchId: f.target.startsWith("l:") ? f.target.slice(2) : null, kind: f.kind, amount: Number(f.amount), currency: f.currency.toUpperCase(), incurredOn: f.incurredOn, ...(f.note ? { note: f.note } : {}) } });
       setF({ ...f, amount: "", note: "" });
     }); }}>
@@ -23,7 +23,7 @@ export function CostForm({ campaigns, launches }: { campaigns: { id: string; nam
       <label className="label">Note (optional)<input className="input" maxLength={200} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
       <Button disabled={busy || !f.amount || Number.isNaN(Number(f.amount))}>Add cost</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 

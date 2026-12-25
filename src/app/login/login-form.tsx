@@ -1,4 +1,5 @@
 "use client";
+import { Form } from "@/components/client";
 import { useState } from "react";
 import { Button } from "@/components/ui";
 
@@ -6,7 +7,7 @@ export function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
-    <form
+    <Form
       className="space-y-4"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -25,6 +26,6 @@ export function LoginForm() {
       <div><label className="label" htmlFor="password">Password</label><input id="password" name="password" type="password" autoComplete="current-password" required className="input" /></div>
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
       <Button variant="primary" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
-    </form>
+    </Form>
   );
 }

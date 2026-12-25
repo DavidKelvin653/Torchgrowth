@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge, Button } from "@/components/ui";
-import { ErrorText } from "@/components/client";
+import { Form, ErrorText } from "@/components/client";
 import { plain, toMinor } from "@/lib/minor";
 import { useMoney } from "../lists";
 
@@ -22,10 +22,10 @@ export function Actions({ doc: d, canEdit, manage, edits }: { doc: D; canEdit: b
     {canEdit && <Button asChild><Link href={`/money/${d.id}?edit=1`}>Edit</Link></Button>}
     {what === "quote" && d.status === "accepted" && edits && (d.invoiceId ? <Button asChild variant="primary"><Link href={`/money/${d.invoiceId}`}>Open its invoice</Link></Button> : <Button variant="primary" disabled={busy} onClick={() => void op("quote.invoice", { id: d.id }).then((r) => { if (r) router.push(`/money/${String(r.id)}`); })}>Create invoice</Button>)}
     {manage && what === "invoice" && d.open && <>
-      {!open ? <Button onClick={() => { setOpen(true); setKey(crypto.randomUUID()); setF({ source: "transfer", amount: plain(d.owed), at: nowLocal() }); }}>Record cash or transfer</Button> : <form className="grid gap-3 rounded-[10px] border border-line p-4" onSubmit={(e) => { e.preventDefault(); const amount = toMinor(f.amount); if (!amount) return setError("Enter an amount such as 12,500"); void op("payment.record", { payment: { invoiceId: d.id, source: f.source, amount, paidAt: new Date(f.at).toISOString(), key } }).then((r) => { if (r) setOpen(false); }); }}>
+      {!open ? <Button onClick={() => { setOpen(true); setKey(crypto.randomUUID()); setF({ source: "transfer", amount: plain(d.owed), at: nowLocal() }); }}>Record cash or transfer</Button> : <Form className="grid gap-3 rounded-[10px] border border-line p-4" onSubmit={(e) => { e.preventDefault(); const amount = toMinor(f.amount); if (!amount) return setError("Enter an amount such as 12,500"); void op("payment.record", { payment: { invoiceId: d.id, source: f.source, amount, paidAt: new Date(f.at).toISOString(), key } }).then((r) => { if (r) setOpen(false); }); }}>
         <p className="text-sm">Check your bank account or cash first. A screenshot or alert can be fake.</p>
         <label className="label !mb-0">How<select className="input mt-1.5" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}><option value="transfer">Bank transfer</option><option value="cash">Cash</option><option value="card_terminal">Card machine</option></select></label><label className="label !mb-0">Amount<input required inputMode="decimal" className="input mt-1.5" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label><label className="label !mb-0">When<input required type="datetime-local" className="input mt-1.5" value={f.at} onChange={(e) => setF({ ...f, at: e.target.value })} /></label>
-        <Button variant="primary" disabled={busy}>Record under my name</Button><Button type="button" onClick={() => setOpen(false)}>Close</Button></form>}
+        <Button variant="primary" disabled={busy}>Record under my name</Button><Button type="button" onClick={() => setOpen(false)}>Close</Button></Form>}
       <Button disabled={busy || d.disputed} onClick={() => void op("remind", { id: d.id }).then((r) => { if (r) setNote(r.queued ? "Reminder is on its way." : String(r.reason)); })}>Send a reminder now</Button>
       <Button disabled={busy} onClick={() => void op("doc.dispute", { id: d.id, on: !d.disputed })}>{d.disputed ? "Dispute is settled" : "Mark as disputed"}</Button></>}
     {manage && !closed && d.status !== "paid" && !d.hasMoney && <Button disabled={busy} onClick={() => { if (confirm(`Cancel this ${what}? This cannot be undone.`)) void op("doc.cancel", { id: d.id }); }}>Cancel {what}</Button>}

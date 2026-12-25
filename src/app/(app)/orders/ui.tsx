@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 import { CURRENCIES, plain, show, toMinor } from "@/lib/minor";
 
 export type Pick = { id: string; label: string; price: number | null; currency: string | null; free: number };
@@ -30,7 +30,7 @@ export function OrderForm({ picks, contacts, contactId, threadId, edit }: { pick
     const r = await op(edit ? "change" : "create", edit ? { id: edit.id, order: body } : { order: { ...body, contactId: who, threadId: who === contactId ? threadId : null, currency: f.currency, test: f.test } }, false);
     if (r) { router.push(`/orders/${String(r.id)}`); router.refresh(); }
   };
-  return <form className="mt-6 grid max-w-3xl gap-8" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+  return <Form className="mt-6 grid max-w-3xl gap-8" onSubmit={(e) => { e.preventDefault(); void save(); }}>
     {!edit && <label className={L}>Customer<select className="input mt-1.5" value={who} onChange={(e) => setWho(e.target.value)}><option value="" disabled>Choose</option>{contacts.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>}
     <section><h2 className="text-lg font-semibold">Items</h2><ul className="mt-2 grid gap-5">{lines.map((l, n) => { const p = picks.find((x) => x.id === l.variantId); return <li key={n} className="grid grid-cols-[5rem_1fr_auto] items-end gap-3 sm:grid-cols-[1fr_5rem_9rem_auto]">
       <div className="col-span-3 grid gap-2 sm:col-span-1"><label className={L}>Item {n + 1}<select className="input mt-1.5" value={l.variantId} onChange={(e) => { const x = picks.find((v) => v.id === e.target.value); set(n, { variantId: e.target.value, price: x?.price ? txt(x.price) : l.price }); }}><option value="">Something else</option>{picks.map((x) => <option key={x.id} value={x.id}>{x.label} ({x.free > 0 ? `${x.free} left` : "sold out"})</option>)}</select></label>
@@ -42,7 +42,7 @@ export function OrderForm({ picks, contacts, contactId, threadId, edit }: { pick
       <label className={`${L} sm:col-span-3`}>Note to the customer<input maxLength={1000} className="input mt-1.5" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
       {!edit && <><label className={L}>Currency<select className="input mt-1.5" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label><label className="flex min-h-11 items-center gap-2 self-end sm:col-span-2"><input type="checkbox" className="size-5" checked={f.test} onChange={(e) => setF({ ...f, test: e.target.checked })} />Practice order: no stock or sales change</label></>}</section>
     <div className="flex flex-wrap items-center gap-4 border-t border-line pt-4"><p className="mr-auto text-xl font-semibold tabular-nums">{show(Math.max(0, total), f.currency)}</p><Button variant="primary" disabled={busy}>Save order</Button></div><ErrorText error={error} />
-  </form>;
+  </Form>;
 }
 
 type O = { id: string; status: string; url: string | null; unsent: boolean; share: string; phone: string | null; invoiceId: string | null; owed: number; currency: string };

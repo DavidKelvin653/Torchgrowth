@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 export function LinkForm({ products, campaigns }: { products: { id: string; name: string; url: string }[]; campaigns: { id: string; name: string }[] }) {
   const api = useApi();
@@ -14,7 +14,7 @@ export function LinkForm({ products, campaigns }: { products: { id: string; name
   const [appendClickId, setAppendClickId] = useState(false);
   const [made, setMade] = useState<string | null>(null);
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await api<{ shortUrl: string }>("/api/links", { body: { destinationUrl: url, label, productId: productId || null, platform, campaignId: campaignId || null, appendClickId } }); setMade(r.shortUrl); }); }}>
+    <Form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await api<{ shortUrl: string }>("/api/links", { body: { destinationUrl: url, label, productId: productId || null, platform, campaignId: campaignId || null, appendClickId } }); setMade(r.shortUrl); }); }}>
       {products.length > 0 && <label className="label">Product<select className="input" value={productId} onChange={(e) => { setProductId(e.target.value); setUrl(products.find((p) => p.id === e.target.value)?.url ?? ""); }}><option value="">None</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
       <label className="label">Destination (https)<input className="input" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} /></label>
       <div className="grid grid-cols-2 gap-2">
@@ -26,7 +26,7 @@ export function LinkForm({ products, campaigns }: { products: { id: string; name
       <Button variant="primary" disabled={busy || !url}>Create link</Button>
       {made && <p role="status" className="break-all text-sm text-ok">Created: <code>{made}</code></p>}
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -36,7 +36,7 @@ export function ConversionForm({ codes, campaigns }: { codes: { code: string; la
   const { run, busy, error } = useAction();
   const [f, setF] = useState({ when: new Date().toISOString().slice(0, 16), revenue: "", currency: "NGN", code: "", ref: "", eventType: "purchase", campaignId: "" });
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(async () => { await api("/api/conversions", { body: { occurredAt: new Date(f.when).toISOString(), revenue: f.revenue ? Number(f.revenue) : null, currency: f.revenue ? f.currency.toUpperCase() : null, linkCode: f.code || null, externalRef: f.ref || null, eventType: f.eventType, campaignId: f.campaignId || null } }); setF({ ...f, revenue: "", ref: "" }); }); }}>
+    <Form className="space-y-3" onSubmit={(e) => { e.preventDefault(); run(async () => { await api("/api/conversions", { body: { occurredAt: new Date(f.when).toISOString(), revenue: f.revenue ? Number(f.revenue) : null, currency: f.revenue ? f.currency.toUpperCase() : null, linkCode: f.code || null, externalRef: f.ref || null, eventType: f.eventType, campaignId: f.campaignId || null } }); setF({ ...f, revenue: "", ref: "" }); }); }}>
       <label className="label">What happened<select className="input" value={f.eventType} onChange={(e) => setF({ ...f, eventType: e.target.value })}>{EVENTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       <label className="label">When<input className="input" type="datetime-local" required value={f.when} onChange={(e) => setF({ ...f, when: e.target.value })} /></label>
       <div className="grid grid-cols-[1fr_90px] gap-2"><label className="label">Amount<input className="input" inputMode="decimal" value={f.revenue} onChange={(e) => setF({ ...f, revenue: e.target.value })} /></label><label className="label">Currency<input className="input" maxLength={3} value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })} /></label></div>
@@ -45,6 +45,6 @@ export function ConversionForm({ codes, campaigns }: { codes: { code: string; la
       <label className="label">Order reference (prevents duplicates)<input className="input" value={f.ref} maxLength={120} onChange={(e) => setF({ ...f, ref: e.target.value })} /></label>
       <Button disabled={busy}>{f.eventType === "purchase" ? "Record sale" : "Record conversion"}</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }

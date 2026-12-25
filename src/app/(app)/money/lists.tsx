@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 import { toMinor } from "@/lib/minor";
 
 export function useMoney() {
@@ -23,10 +23,10 @@ export function Expenses({ rows, manage, today }: { rows: { id: string; spent_on
   const { op, busy, error, setError } = useMoney(), empty = { spentOn: today, amount: "", category: "", note: "" };
   const [f, setF] = useState(empty);
   return <section className="mt-6">
-    {manage && <form className="grid items-end gap-3 sm:grid-cols-[9rem_9rem_1fr_1fr_auto]" onSubmit={(e) => { e.preventDefault(); const amount = toMinor(f.amount); if (!amount) return setError("Enter an amount such as 12,500"); void op("expense.add", { expense: { spentOn: f.spentOn, amount, currency: "NGN", category: f.category, note: f.note || null } }).then((r) => { if (r) setF(empty); }); }}>
+    {manage && <Form className="grid items-end gap-3 sm:grid-cols-[9rem_9rem_1fr_1fr_auto]" onSubmit={(e) => { e.preventDefault(); const amount = toMinor(f.amount); if (!amount) return setError("Enter an amount such as 12,500"); void op("expense.add", { expense: { spentOn: f.spentOn, amount, currency: "NGN", category: f.category, note: f.note || null } }).then((r) => { if (r) setF(empty); }); }}>
       <label className="label !mb-0">Date<input type="date" required max={today} className="input mt-1.5" value={f.spentOn} onChange={(e) => setF({ ...f, spentOn: e.target.value })} /></label><label className="label !mb-0">Amount (₦)<input required inputMode="decimal" className="input mt-1.5" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
       <label className="label !mb-0">What for<input required maxLength={60} list="expense-kinds" className="input mt-1.5" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} /></label><datalist id="expense-kinds">{["Stock", "Delivery", "Rent", "Salaries", "Power and fuel", "Data and phone", "Adverts", "Bank charges"].map((k) => <option key={k} value={k} />)}</datalist>
-      <label className="label !mb-0">Note<input maxLength={300} className="input mt-1.5" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label><Button variant="primary" disabled={busy}>Add expense</Button></form>}
+      <label className="label !mb-0">Note<input maxLength={300} className="input mt-1.5" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label><Button variant="primary" disabled={busy}>Add expense</Button></Form>}
     <ErrorText error={error} />
     <ul className="mt-6 divide-y divide-line">{rows.map((r) => <li key={r.id} className="grid grid-cols-[1fr_auto_auto] items-center gap-4 py-3"><div className="min-w-0"><p className="font-medium">{r.category}</p><p className="truncate text-sm text-muted">{r.spent_on}{r.note ? `, ${r.note}` : ""}</p></div><span className="tabular-nums">{r.amount}</span>{manage && <Button size="sm" disabled={busy} aria-label={`Remove ${r.category} ${r.amount}`} onClick={() => { if (confirm(`Remove ${r.category}, ${r.amount}?`)) void op("expense.remove", { id: r.id }); }}>Remove</Button>}</li>)}</ul>
     {!rows.length && <p className="mt-6 text-muted">No expenses yet.</p>}

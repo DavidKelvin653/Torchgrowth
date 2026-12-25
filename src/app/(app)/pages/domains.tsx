@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Copy } from "lucide-react";
 import { Badge, Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 type D = { id: string; hostname: string; status: "pending" | "verified" | "active" | "lost"; primary: boolean; detail: string | null; record: { type: string; name: string; value: string }; checked: string | null; cert: { until: string; days: number } | null };
 const S = { pending: { tone: "warn", label: "waiting for DNS" }, verified: { tone: "info", label: "almost there" }, active: { tone: "ok", label: "working" }, lost: { tone: "bad", label: "disconnected" } } as const;
@@ -14,7 +14,7 @@ export function Domains({ siteId, live, max, target, domains }: { siteId: string
   const op = (body: Record<string, unknown>) => run(() => api("/api/domains", { body }));
   return (
     <section className="mt-12"><h2 className="text-xl font-semibold">Your own domain</h2><p className="text-sm text-muted">Use an address you already own, such as www.yourbusiness.com. Torch does not sell domains.</p>
-      {domains.length < max && <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/domains", { body: { op: "add", siteId, hostname: host } }); setHost(""); }); }}><label className="label !mb-0 min-w-0 flex-1 basis-60 sm:max-w-sm">Domain<input className="input mt-1.5" required maxLength={300} autoCapitalize="none" spellCheck={false} placeholder="www.yourbusiness.com" value={host} onChange={(e) => setHost(e.target.value)} /></label><Button disabled={busy || host.trim().length < 4}>Add domain</Button></form>}
+      {domains.length < max && <Form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/domains", { body: { op: "add", siteId, hostname: host } }); setHost(""); }); }}><label className="label !mb-0 min-w-0 flex-1 basis-60 sm:max-w-sm">Domain<input className="input mt-1.5" required maxLength={300} autoCapitalize="none" spellCheck={false} placeholder="www.yourbusiness.com" value={host} onChange={(e) => setHost(e.target.value)} /></label><Button disabled={busy || host.trim().length < 4}>Add domain</Button></Form>}
       <ErrorText error={error} />
       {domains.length > 0 && <ul className="mt-5 divide-y divide-line border-y border-line">{domains.map((d) => (
         <li key={d.id} className="py-5"><div className="flex flex-wrap items-center gap-2"><b className="min-w-0 break-all font-medium">{d.hostname}</b><Badge tone={S[d.status].tone}>{S[d.status].label}</Badge>{d.primary && <Badge tone="muted">main address</Badge>}

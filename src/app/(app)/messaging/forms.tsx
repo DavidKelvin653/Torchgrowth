@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 function useOp() {
   const api = useApi();
@@ -17,7 +17,7 @@ export function ChannelSetup({ channel, current }: { channel: "email" | "whatsap
   const [f, setF] = useState({ provider: current?.provider ?? "simulated", displayName: current?.displayName ?? "", fromEmail: current?.fromEmail ?? "", replyTo: current?.replyTo ?? "", postalAddress: current?.postalAddress ?? "", phoneDisplay: current?.phoneDisplay ?? "", phoneNumberId: current?.phoneNumberId ?? "", wabaId: current?.wabaId ?? "", apiKey: "", webhookSecret: "", dailyLimit: current?.dailyLimit ?? 500, weeklyMarketingCap: current?.weeklyMarketingCap ?? 3 });
   const live = f.provider !== "simulated";
   return (
-    <form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op("channel.setup", { channel_input: { channel, provider: f.provider, displayName: f.displayName, dailyLimit: Number(f.dailyLimit), weeklyMarketingCap: Number(f.weeklyMarketingCap),
+    <Form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op("channel.setup", { channel_input: { channel, provider: f.provider, displayName: f.displayName, dailyLimit: Number(f.dailyLimit), weeklyMarketingCap: Number(f.weeklyMarketingCap),
       ...(channel === "email" ? { fromEmail: f.fromEmail, replyTo: f.replyTo || null, postalAddress: f.postalAddress } : { phoneDisplay: f.phoneDisplay, ...(live ? { phoneNumberId: f.phoneNumberId, wabaId: f.wabaId } : {}) }),
       ...(f.apiKey ? { apiKey: f.apiKey } : {}), ...(f.webhookSecret ? { webhookSecret: f.webhookSecret } : {}) } }); }}>
       <label className="label">Provider<select className="input" value={f.provider} onChange={(e) => setF({ ...f, provider: e.target.value })}>
@@ -38,7 +38,7 @@ export function ChannelSetup({ channel, current }: { channel: "email" | "whatsap
         <label className="label">Marketing messages per person per week<input className="input" type="number" min={1} max={14} value={f.weeklyMarketingCap} onChange={(e) => setF({ ...f, weeklyMarketingCap: Number(e.target.value) })} /></label></div>
       <Button variant="primary" disabled={busy}>{current ? "Save settings" : "Set up"}</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -57,7 +57,7 @@ export function TemplateForm() {
   const { op, busy, error } = useOp();
   const [f, setF] = useState({ channel: "email", name: "", category: "marketing", language: "en", subject: "", body: "" });
   return (
-    <form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op("template.save", { template: { ...f, subject: f.channel === "email" ? f.subject : undefined } }); }}>
+    <Form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op("template.save", { template: { ...f, subject: f.channel === "email" ? f.subject : undefined } }); }}>
       <div className="grid grid-cols-3 gap-2 [&>*]:min-w-0">
         <label className="label">Channel<select className="input" value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select></label>
         <label className="label">Category<select className="input" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}><option value="marketing">Marketing</option><option value="utility">Utility / service</option></select></label>
@@ -67,7 +67,7 @@ export function TemplateForm() {
       {f.channel === "email" && <label className="label">Subject<input className="input" required maxLength={150} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></label>}
       <label className="label">Body<textarea className="input !min-h-[140px]" required maxLength={f.channel === "email" ? 10000 : 1024} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} placeholder={"Hi {{first_name|there}},\n…"} /></label>
       <Button variant="primary" disabled={busy}>Save draft</Button><ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -80,12 +80,12 @@ export function NewCampaign({ templates, segments }: { templates: { id: string; 
   const { op, busy, error } = useOp();
   const [f, setF] = useState({ name: "", templateId: templates[0]!.id, segmentId: "", subjectB: "" });
   const t = templates.find((x) => x.id === f.templateId)!;
-  return <form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op("campaign.create", { campaign: { channel: t.channel, name: f.name, templateId: f.templateId, segmentId: f.segmentId || null, subjectB: t.channel === "email" && f.subjectB.trim() ? f.subjectB.trim() : null } }); }}>
+  return <Form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op("campaign.create", { campaign: { channel: t.channel, name: f.name, templateId: f.templateId, segmentId: f.segmentId || null, subjectB: t.channel === "email" && f.subjectB.trim() ? f.subjectB.trim() : null } }); }}>
     <label className="label">Name<input className="input" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
     <label className="label">Approved template<select className="input" value={f.templateId} onChange={(e) => setF({ ...f, templateId: e.target.value })}>{templates.map((x) => <option key={x.id} value={x.id}>{x.channel}: {x.name}</option>)}</select></label>
     <label className="label">Segment<select className="input" value={f.segmentId} onChange={(e) => setF({ ...f, segmentId: e.target.value })}><option value="">Everyone with consent</option>{segments.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
     {t.channel === "email" && <label className="label">Test a second subject (optional)<input className="input" maxLength={150} placeholder="Half the audience gets this subject" value={f.subjectB} onChange={(e) => setF({ ...f, subjectB: e.target.value })} /></label>}
-    <Button variant="primary" disabled={busy}>Create draft</Button><ErrorText error={error} /></form>;
+    <Button variant="primary" disabled={busy}>Create draft</Button><ErrorText error={error} /></Form>;
 }
 
 export function CampaignControls({ id, status }: { id: string; status: string }) {
@@ -109,7 +109,7 @@ export function NewSequence({ templates }: { templates: { id: string; channel: s
   const [f, setF] = useState({ channel: "email", name: "", trigger: "signup", triggerValue: "" });
   const [steps, setSteps] = useState<{ delayHours: number; templateId: string }[]>([]);
   const list = templates.filter((t) => t.channel === f.channel);
-  return <form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op("sequence.save", { sequence: { ...f, triggerValue: f.triggerValue || null, steps } }); }}>
+  return <Form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op("sequence.save", { sequence: { ...f, triggerValue: f.triggerValue || null, steps } }); }}>
     <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0">
       <label className="label">Channel<select className="input" value={f.channel} onChange={(e) => { setF({ ...f, channel: e.target.value }); setSteps([]); }}><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select></label>
       <label className="label">Starts when<select className="input" value={f.trigger} onChange={(e) => setF({ ...f, trigger: e.target.value })}><option value="signup">Someone signs up</option><option value="tag_added">A tag is added</option><option value="became_customer">Someone becomes a customer</option><option value="inactive">Inactive for N days</option><option value="cart_abandoned">A cart is abandoned</option></select></label>
@@ -121,7 +121,7 @@ export function NewSequence({ templates }: { templates: { id: string; channel: s
       <select className="input" aria-label={`Template step ${k + 1}`} value={s.templateId} onChange={(e) => setSteps(steps.map((x, j) => (j === k ? { ...x, templateId: e.target.value } : x)))}>{list.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
       <Button size="sm" type="button" onClick={() => setSteps(steps.filter((_, j) => j !== k))}>✕</Button></div>)}
       <Button size="sm" type="button" disabled={!list.length || steps.length >= 10} onClick={() => setSteps([...steps, { delayHours: steps.length ? 72 : 0, templateId: list[0]!.id }])}>+ Step (hours after previous)</Button></fieldset>
-    <Button variant="primary" disabled={busy || !steps.length}>Save (paused)</Button><ErrorText error={error} /></form>;
+    <Button variant="primary" disabled={busy || !steps.length}>Save (paused)</Button><ErrorText error={error} /></Form>;
 }
 
 export function SequenceToggle({ id, status }: { id: string; status: string }) {
@@ -132,10 +132,10 @@ export function SequenceToggle({ id, status }: { id: string; status: string }) {
 export function ReplyBox({ id, ready }: { id: string; ready: string | null }) {
   const { op, busy, error } = useOp();
   const [body, setBody] = useState("");
-  return <form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void op("inbox.reply", { id, body }).then((r) => { if (r) setBody(""); }); }}>
+  return <Form className="mt-3 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void op("inbox.reply", { id, body }).then((r) => { if (r) setBody(""); }); }}>
     {ready && <div className="flex basis-full flex-wrap items-center gap-2 rounded-[10px] border border-line p-3 text-sm"><p className="min-w-0 flex-1 basis-60">{ready}</p><Button type="button" size="sm" disabled={busy} onClick={() => void op("inbox.reply", { id, body: ready })}>Send this now</Button><Button type="button" size="sm" onClick={() => setBody(ready)}>Edit first</Button></div>}
     <textarea className="input min-w-0 flex-1 !min-h-[64px]" aria-label="Reply" maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write a reply" />
-    <Button variant="primary" disabled={busy || !body.trim()}>Send</Button><ErrorText error={error} /></form>;
+    <Button variant="primary" disabled={busy || !body.trim()}>Send</Button><ErrorText error={error} /></Form>;
 }
 
 export function ThreadActions({ id, contactId, assigned, people }: { id: string; contactId: string; assigned: string; people: { id: string; email: string }[] }) {
@@ -159,12 +159,12 @@ export function SimulateInbound() {
   const { op, busy, error } = useOp();
   const router = useRouter();
   const [f, setF] = useState({ channel: "whatsapp", address: "", name: "", body: "" });
-  return <form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op<{ threadId: string }>("simulate.inbound", f, { refresh: false }).then(() => router.push("/messaging?tab=inbox")); }}>
+  return <Form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void op<{ threadId: string }>("simulate.inbound", f, { refresh: false }).then(() => router.push("/messaging?tab=inbox")); }}>
     <div className="grid grid-cols-2 gap-2 [&>*]:min-w-0"><label className="label">Channel<select className="input" value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
       <label className="label">Name<input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label></div>
     <label className="label">{f.channel === "email" ? "Email" : "Phone (+country)"}<input className="input" required value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></label>
     <label className="label">Message<textarea className="input !min-h-[70px]" required value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></label>
-    <Button disabled={busy}>Receive (simulated)</Button><ErrorText error={error} /></form>;
+    <Button disabled={busy}>Receive (simulated)</Button><ErrorText error={error} /></Form>;
 }
 
 export function NewTicket() { return <p className="mt-3 text-xs text-muted">Open tickets from a conversation in the Inbox, or ask Support in the Arena.</p>; }

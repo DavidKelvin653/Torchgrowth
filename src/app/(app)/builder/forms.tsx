@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 type Tool = { id: string; title: string; description: string; permission: string; sensitive: boolean };
 type Model = { ref: string; label: string; available: boolean };
@@ -30,11 +30,11 @@ export function Creator({ tools, models }: { tools: Tool[]; models: Model[] }) {
     </div>
   );
   return (
-    <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => { const r = await api<{ source: string; note: string | null; draft: Draft; overlap: Overlap }>({ op: "draft", description: desc }); setDraft({ ...r.draft, source: r.source, note: r.note, overlap: r.overlap }); }, { refresh: false }); }}>
+    <Form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => { const r = await api<{ source: string; note: string | null; draft: Draft; overlap: Overlap }>({ op: "draft", description: desc }); setDraft({ ...r.draft, source: r.source, note: r.note, overlap: r.overlap }); }, { refresh: false }); }}>
       <label className="label">What should this agent do?<textarea className="input !min-h-[110px]" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="e.g. Answer wholesale enquiries using our price list and FAQ, friendly and brief, and flag big orders to me." /></label>
       <Button variant="primary" className="w-full" disabled={busy || desc.trim().length < 15}>{busy ? "Drafting…" : "Draft agent"}</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -49,7 +49,7 @@ function AgentForm({ initial, tools, models, submitLabel, busy, error, withHandl
   const groups = ["read", "draft", "control"].map((p) => ({ p, items: tools.filter((t) => t.permission === p) }));
   const num = (v: string) => (v.trim() === "" ? null : Number(v));
   return (
-    <form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); onSubmit({ ...d, ...(note ? { note } : {}) }); }}>
+    <Form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); onSubmit({ ...d, ...(note ? { note } : {}) }); }}>
       <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-2">
         <label className="label">Icon<input className="input text-center" value={d.icon} maxLength={4} onChange={(e) => setD({ ...d, icon: e.target.value })} /></label>
         <label className="label">Name<input className="input" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} required minLength={2} maxLength={60} /></label>
@@ -86,7 +86,7 @@ function AgentForm({ initial, tools, models, submitLabel, busy, error, withHandl
       {!withHandle && <label className="label">Change note (optional)<input className="input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} /></label>}
       <div className="flex flex-wrap gap-2"><Button variant="primary" disabled={busy}>{busy ? "Saving…" : submitLabel}</Button>{onCancel && <Button type="button" onClick={onCancel}>Discard</Button>}</div>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -135,7 +135,7 @@ export function ImportAgent() {
   const [handle, setHandle] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   return (
-    <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+    <Form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       let doc: unknown; try { doc = JSON.parse(text); } catch { throw new Error("That is not valid JSON"); }
       const r = await api<{ agent: { id: string }; droppedTools: string[]; modelCleared: boolean }>({ op: "import", doc, handle });
       setMsg(`Imported as a draft.${r.droppedTools.length ? ` Tools not available here were left out: ${r.droppedTools.join(", ")}.` : ""}${r.modelCleared ? " Choose a model again (models are not carried between brands)." : ""}`);
@@ -148,7 +148,7 @@ export function ImportAgent() {
       <Button className="w-full" disabled={busy || !text.trim()}>Import</Button>
       {msg && <p role="status" className="text-sm text-ok">{msg}</p>}
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -157,13 +157,13 @@ export function KnowledgeForm({ id }: { id: string }) {
   const { run, busy, error } = useAction();
   const [f, setF] = useState({ title: "", content: "" });
   return (
-    <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api({ op: "knowledge.add", id, ...f }); setF({ title: "", content: "" }); }); }}>
+    <Form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api({ op: "knowledge.add", id, ...f }); setF({ title: "", content: "" }); }); }}>
       <label className="label">Title<input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={160} /></label>
       <label className="label">Text (paste, or load a .txt/.md file)<textarea className="input !min-h-[100px]" value={f.content} onChange={(e) => setF({ ...f, content: e.target.value })} /></label>
       <input className="input" type="file" accept=".txt,.md,text/plain,text/markdown" aria-label="Load a text file" onChange={(e) => { const file = e.target.files?.[0]; if (file) void file.text().then((t) => setF((x) => ({ title: x.title || file.name.replace(/\.[^.]+$/, ""), content: t.slice(0, 200_000) }))); }} />
       <Button size="sm" disabled={busy || !f.title.trim() || !f.content.trim()}>Add document</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -187,7 +187,7 @@ export function Playground({ id, versions, current }: { id: string; versions: nu
   const [version, setVersion] = useState(current);
   const [out, setOut] = useState<TestResult | null>(null);
   return (
-    <form className="space-y-2 text-sm" onSubmit={(e) => { e.preventDefault(); void run(async () => setOut(await api<TestResult>({ op: "test", id, message: msg, version })), { refresh: true }); }}>
+    <Form className="space-y-2 text-sm" onSubmit={(e) => { e.preventDefault(); void run(async () => setOut(await api<TestResult>({ op: "test", id, message: msg, version })), { refresh: true }); }}>
       <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-2">
         <label className="label">Test message<input className="input" value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={4000} /></label>
         <label className="label">Version<select className="input" value={version} onChange={(e) => setVersion(Number(e.target.value))}>{versions.map((v) => <option key={v} value={v}>v{v}{v === current ? " (current)" : ""}</option>)}</select></label>
@@ -201,6 +201,6 @@ export function Playground({ id, versions, current }: { id: string; versions: nu
         {out.withheldTools.length > 0 && <p className="text-xs text-muted">Not run in the playground: {out.withheldTools.join(", ")}</p>}
         {out.knowledge.length > 0 && <p className="text-xs text-muted">Knowledge used: {out.knowledge.join(", ")}</p>}
       </div>}
-    </form>
+    </Form>
   );
 }

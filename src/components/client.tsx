@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
 type Ctx = { csrf: string; workspaceId: string | null; tz: string };
@@ -64,4 +64,14 @@ export function ErrorText({ error }: { error: string | null }) {
       {error}
     </p>
   );
+}
+
+const never = () => () => {};
+/**
+ * Use this for every form. On a slow phone a form is visible before its code runs, and what someone chooses in that moment stays on
+ * screen but is never registered. So the form cannot be touched until it works.
+ */
+export function Form(props: React.ComponentProps<"form">) {
+  const ready = useSyncExternalStore(never, () => true, () => false);
+  return <form {...props} inert={!ready} />;
 }

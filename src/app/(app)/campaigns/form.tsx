@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -16,7 +16,7 @@ export function CampaignForm({ tz, connections, products }: { tz: string; connec
   if (!connections.length || !products.length) return <Card><p>You need at least one connected account and one product first.</p></Card>;
   return (
     <Card className="max-w-3xl">
-      <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); run(async () => {
+      <Form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); run(async () => {
         const r = await api<{ id: string }>("/api/campaigns", { body: { name: f.name, goal: f.goal, connectionId: f.connectionId, productIds: f.productIds, weekdays: f.weekdays, localTime: f.localTime, timezone: f.timezone, startsOn: f.startsOn, endsOn: f.endsOn || null, approvalMode: f.approvalMode, contentTypes: f.image ? ["text", "image"] : ["text"], maxDailyPosts: 1 } });
         router.push(`/campaigns/${r.id}`);
       }, { refresh: false }); }}>
@@ -36,7 +36,7 @@ export function CampaignForm({ tz, connections, products }: { tz: string; connec
           <p className="mt-2 text-sm text-muted">Want posts to publish without approving each one? After you authorize the campaign, open it and set up <b>autonomous publishing</b> with your own limits (accounts, categories, volume, time window, end date).</p></fieldset>
         <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="size-5 accent-[#FF6A27]" checked={f.image} onChange={(e) => setF({ ...f, image: e.target.checked })} /> Attach a branded template graphic to each post</label>
         <div className="sm:col-span-2"><Button variant="primary" disabled={busy || !f.productIds.length || !f.weekdays.length}>Save draft campaign</Button><ErrorText error={error} /></div>
-      </form>
+      </Form>
     </Card>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 
@@ -10,7 +10,7 @@ export function Guidelines({ workspaceId, initial }: { workspaceId: string; init
   const { run, busy, error } = useAction();
   const [f, setF] = useState(initial);
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(() => api(`/api/workspaces/${workspaceId}`, { method: "PATCH", body: { brand: { accentColor: f.accentColor, secondaryColor: f.secondaryColor, fontStyle: f.fontStyle, tone: f.tone, visualDos: lines(f.visualDos).slice(0, 15), visualDonts: lines(f.visualDonts).slice(0, 15) } } })); }}>
+    <Form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(() => api(`/api/workspaces/${workspaceId}`, { method: "PATCH", body: { brand: { accentColor: f.accentColor, secondaryColor: f.secondaryColor, fontStyle: f.fontStyle, tone: f.tone, visualDos: lines(f.visualDos).slice(0, 15), visualDonts: lines(f.visualDonts).slice(0, 15) } } })); }}>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 [&>*]:min-w-0">
         <label className="label">Accent colour<input className="input !p-1" type="color" value={f.accentColor} onChange={(e) => setF({ ...f, accentColor: e.target.value.toUpperCase() })} /></label>
         <label className="label">Secondary colour<input className="input !p-1" type="color" value={f.secondaryColor} onChange={(e) => setF({ ...f, secondaryColor: e.target.value.toUpperCase() })} /></label>
@@ -23,7 +23,7 @@ export function Guidelines({ workspaceId, initial }: { workspaceId: string; init
       </div>
       <Button variant="primary" disabled={busy}>Save guidelines</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -34,7 +34,7 @@ export function AudienceForm() {
   const [f, setF] = useState(empty);
   const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
   return (
-    <form className="grid gap-3 md:grid-cols-2 [&>*]:min-w-0" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+    <Form className="grid gap-3 md:grid-cols-2 [&>*]:min-w-0" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       await api("/api/audiences", { body: { name: f.name, description: f.description, locations: list(f.locations), ageRange: f.ageRange || null, interests: list(f.interests), platforms: f.platforms, isPrimary: f.isPrimary } });
       setF(empty);
     }); }}>
@@ -47,7 +47,7 @@ export function AudienceForm() {
         <button key={p} type="button" aria-pressed={on} onClick={() => setF({ ...f, platforms: on ? f.platforms.filter((x) => x !== p) : [...f.platforms, p] })} className={`min-h-9 rounded-full border px-3 text-xs font-semibold capitalize ${on ? "border-ember bg-ember/15 text-ember" : "border-line text-muted"}`}>{p}</button>); })}</div></fieldset>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-5 accent-[#FF6A27]" checked={f.isPrimary} onChange={(e) => setF({ ...f, isPrimary: e.target.checked })} /> Primary audience</label>
       <div className="md:col-span-2"><Button variant="primary" disabled={busy || !f.name.trim()}>Add audience</Button><ErrorText error={error} /></div>
-    </form>
+    </Form>
   );
 }
 

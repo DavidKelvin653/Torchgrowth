@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button, Card, CardTitle } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 const opt = (v: string) => (v.trim() === "" ? null : Number(v));
 
@@ -16,7 +16,7 @@ export function NewPlanForm({ today }: { today: string }) {
   return (
     <Card className="h-fit">
       <CardTitle title="New budget plan" subtitle="Benchmarks are optional. Use figures from your own past campaigns or your ad platform's forecast tool." />
-      <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); run(async () => {
+      <Form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); run(async () => {
         await api("/api/budget", { body: { name: f.name, platform: f.platform, objective: f.objective, currency: f.currency.toUpperCase(), totalBudget: Number(f.totalBudget), startsOn: f.startsOn, endsOn: f.endsOn,
           benchmarkCpc: opt(f.cpc), benchmarkCpm: opt(f.cpm), benchmarkCvr: opt(f.cvr), productPrice: opt(f.price), grossMarginPct: opt(f.margin), googleAdsCampaignId: gadsCampaign.trim() || null } });
         setF({ ...f, name: "", totalBudget: "" });
@@ -33,7 +33,7 @@ export function NewPlanForm({ today }: { today: string }) {
         {f.platform === "Google Ads" && <div><label className="label" htmlFor="bp-gads">Google Ads campaign ID (optional, for automatic daily results)</label><input id="bp-gads" className="input" inputMode="numeric" value={gadsCampaign} onChange={(e) => setGadsCampaign(e.target.value.replace(/\D/g, ""))} /></div>}
         <Button variant="primary" disabled={busy || !f.name || !f.totalBudget}>Create plan</Button>
         <ErrorText error={error} />
-      </form>
+      </Form>
     </Card>
   );
 }
@@ -43,7 +43,7 @@ export function ResultForm({ planId, currency }: { planId: string; currency: str
   const { run, busy, error } = useAction();
   const [f, setF] = useState({ start: "", end: "", spend: "", impressions: "", clicks: "", conversions: "", revenue: "" });
   return (
-    <form onSubmit={(e) => { e.preventDefault(); run(async () => { await api(`/api/budget/${planId}/results`, { body: { periodStart: f.start, periodEnd: f.end, spend: Number(f.spend), impressions: opt(f.impressions), clicks: opt(f.clicks), conversions: opt(f.conversions), revenue: opt(f.revenue) } }); setF({ start: "", end: "", spend: "", impressions: "", clicks: "", conversions: "", revenue: "" }); }); }}>
+    <Form onSubmit={(e) => { e.preventDefault(); run(async () => { await api(`/api/budget/${planId}/results`, { body: { periodStart: f.start, periodEnd: f.end, spend: Number(f.spend), impressions: opt(f.impressions), clicks: opt(f.clicks), conversions: opt(f.conversions), revenue: opt(f.revenue) } }); setF({ start: "", end: "", spend: "", impressions: "", clicks: "", conversions: "", revenue: "" }); }); }}>
       <p className="mb-2 text-sm font-semibold">Record real results from your ad platform report</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
         <input aria-label="Period start" type="date" required className="input" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} />
@@ -56,7 +56,7 @@ export function ResultForm({ planId, currency }: { planId: string; currency: str
       </div>
       <Button size="sm" className="mt-2" disabled={busy}>Add results</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 

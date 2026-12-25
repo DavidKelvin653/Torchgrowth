@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { DateTime } from "luxon";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 export function NewLaunch({ products, tz }: { products: { id: string; name: string }[]; tz: string }) {
   const api = useApi();
@@ -11,7 +11,7 @@ export function NewLaunch({ products, tz }: { products: { id: string; name: stri
   const { run, busy, error } = useAction();
   const [f, setF] = useState({ productId: products[0]!.id, name: "", slug: "", date: "", objective: "waitlist", betaEnabled: false, collectName: false, privacyUrl: "" });
   return (
-    <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+    <Form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       const r = await api<{ id: string }>("/api/launches", { body: { productId: f.productId, name: f.name, slug: f.slug, launchAt: DateTime.fromISO(f.date, { zone: tz }).toISO(), objective: f.objective, betaEnabled: f.betaEnabled, collectName: f.collectName, privacyUrl: f.privacyUrl || null } });
       router.push(`/launches?l=${r.id}`);
     }, { refresh: false }); }}>
@@ -25,7 +25,7 @@ export function NewLaunch({ products, tz }: { products: { id: string; name: stri
       <label className="label">Privacy policy link (required to publish)<input className="input" type="url" value={f.privacyUrl} onChange={(e) => setF({ ...f, privacyUrl: e.target.value })} placeholder="https://…" /></label>
       <Button variant="primary" className="w-full" disabled={busy}>Create launch</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 

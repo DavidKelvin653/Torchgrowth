@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Card } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 type P = { id: string; name: string; kind: string; description: string; facts: string[]; url: string | null; urlConfirmed: boolean; price: string | null; currency: string | null; coverAssetId: string | null };
 
@@ -30,7 +30,7 @@ export function ProductEditor({ product, images }: { product: P | null; images: 
         </div>
       )}
       {(open || !product) && (
-        <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); run(async () => { if (product) await api(`/api/products/${product.id}`, { method: "PATCH", body: payload() }); else { await api("/api/products", { body: payload() }); setOpen(false); setF({ ...f, name: "", description: "", facts: "", url: "", price: "", currency: "" }); } }); }}>
+        <Form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); run(async () => { if (product) await api(`/api/products/${product.id}`, { method: "PATCH", body: payload() }); else { await api("/api/products", { body: payload() }); setOpen(false); setF({ ...f, name: "", description: "", facts: "", url: "", price: "", currency: "" }); } }); }}>
           <div><label className="label" htmlFor={`n-${product?.id}`}>Name</label><input id={`n-${product?.id}`} className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
           <div><label className="label" htmlFor={`k-${product?.id}`}>Type</label><select id={`k-${product?.id}`} className="input" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="book">Book</option><option value="course">Course / masterclass</option><option value="service">Service</option><option value="other">Other</option></select></div>
           <div className="sm:col-span-2"><label className="label" htmlFor={`d-${product?.id}`}>Approved description</label><textarea id={`d-${product?.id}`} className="input !min-h-[90px]" value={f.description} maxLength={1500} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Accurate description you are happy to publish." /></div>
@@ -45,7 +45,7 @@ export function ProductEditor({ product, images }: { product: P | null; images: 
             {!product && <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>}
             {product && <Button type="button" variant="danger" size="sm" className="ml-auto" disabled={busy} onClick={() => { if (confirm("Archive this product? Campaigns using it will need re-authorization.")) run(() => api(`/api/products/${product.id}`, { method: "PATCH", body: { archive: true } })); }}>Archive</Button>}
           </div>
-        </form>
+        </Form>
       )}
       <ErrorText error={error} />
     </Card>
@@ -58,12 +58,12 @@ export function UploadForm() {
   const [rights, setRights] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!file) return; const fd = new FormData(); fd.set("file", file); fd.set("rightsConfirmed", String(rights)); run(async () => { await api("/api/assets", { form: fd }); setFile(null); (e.target as HTMLFormElement).reset(); }); }}>
+    <Form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!file) return; const fd = new FormData(); fd.set("file", file); fd.set("rightsConfirmed", String(rights)); run(async () => { await api("/api/assets", { form: fd }); setFile(null); (e.target as HTMLFormElement).reset(); }); }}>
       <input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,audio/mpeg,audio/wav,audio/mp4,.m4a" className="input" aria-label="Choose file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-5 accent-[#FF6A27]" checked={rights} onChange={(e) => setRights(e.target.checked)} /> I own or am licensed to publish this media (required for music).</label>
       <Button variant="primary" disabled={busy || !file}>{busy ? "Uploading…" : "Upload"}</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 

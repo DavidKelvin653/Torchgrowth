@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 export function AddContact() {
   const api = useApi();
@@ -11,7 +11,7 @@ export function AddContact() {
   const [f, setF] = useState({ name: "", email: "", phone: "", company: "", lifecycle: "lead", emailConsent: false, waConsent: false, evidence: "" });
   const consent = f.emailConsent || f.waConsent;
   return (
-    <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+    <Form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       const consents = [...(f.emailConsent ? [{ channel: "email", purpose: "marketing", status: "granted", source: "owner entry", evidence: f.evidence }] : []), ...(f.waConsent ? [{ channel: "whatsapp", purpose: "marketing", status: "granted", source: "owner entry", evidence: f.evidence }] : [])];
       const r = await api<{ id: string }>("/api/crm/contacts", { body: { contact: { name: f.name || null, email: f.email || null, phone: f.phone || null, company: f.company || null, lifecycle: f.lifecycle }, consents } });
       router.push(`/crm?c=${r.id}`);
@@ -31,7 +31,7 @@ export function AddContact() {
       {consent && <label className="label">How and when did they agree?<input className="input" required minLength={5} value={f.evidence} onChange={(e) => setF({ ...f, evidence: e.target.value })} placeholder="Signed the newsletter sheet at the 3 Dec workshop" /></label>}
       <Button variant="primary" className="w-full" disabled={busy || (!f.email && !f.phone)}>Add contact</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -49,7 +49,7 @@ export function ConsentForm({ id, hasEmail, hasPhone }: { id: string; hasEmail: 
   if (!hasEmail && !hasPhone) return null;
   return (
     <details className="mt-2 text-sm"><summary className="cursor-pointer text-ember">Record consent change</summary>
-      <form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); void run(() => api(`/api/crm/contacts/${id}`, { body: { action: "consent", consent: { ...f, source: "owner entry" } } })); }}>
+      <Form className="mt-2 space-y-2" onSubmit={(e) => { e.preventDefault(); void run(() => api(`/api/crm/contacts/${id}`, { body: { action: "consent", consent: { ...f, source: "owner entry" } } })); }}>
         <div className="grid grid-cols-3 gap-1.5">
           <select className="input !text-sm" aria-label="Channel" value={f.channel} onChange={(e) => setF({ ...f, channel: e.target.value })}>{hasEmail && <option value="email">Email</option>}{hasPhone && <option value="whatsapp">WhatsApp</option>}</select>
           <select className="input !text-sm" aria-label="Purpose" value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })}><option value="marketing">Marketing</option><option value="service">Service</option></select>
@@ -57,7 +57,7 @@ export function ConsentForm({ id, hasEmail, hasPhone }: { id: string; hasEmail: 
         </div>
         <input className="input" required minLength={5} aria-label="Evidence" placeholder="Evidence: how, when, where" value={f.evidence} onChange={(e) => setF({ ...f, evidence: e.target.value })} />
         <Button size="sm" disabled={busy}>Save</Button><ErrorText error={error} />
-      </form></details>
+      </Form></details>
   );
 }
 
@@ -65,20 +65,20 @@ export function NoteForm({ id }: { id: string }) {
   const api = useApi();
   const { run, busy, error } = useAction();
   const [note, setNote] = useState("");
-  return <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api(`/api/crm/contacts/${id}`, { body: { action: "note", note } }); setNote(""); }); }}>
+  return <Form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api(`/api/crm/contacts/${id}`, { body: { action: "note", note } }); setNote(""); }); }}>
     <input className="input min-w-0 flex-1" maxLength={500} aria-label="Note" placeholder="Add a note (no sensitive personal data)" value={note} onChange={(e) => setNote(e.target.value)} />
-    <Button size="sm" disabled={busy || !note.trim()}>Add</Button><ErrorText error={error} /></form>;
+    <Button size="sm" disabled={busy || !note.trim()}>Add</Button><ErrorText error={error} /></Form>;
 }
 
 export function DealForm({ contactId }: { contactId: string }) {
   const api = useApi();
   const { run, busy, error } = useAction();
   const [f, setF] = useState({ title: "", value: "", currency: "NGN" });
-  return <form className="mt-2 flex flex-wrap gap-1.5 text-sm" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/crm/deals", { body: { contactId, title: f.title, value: f.value ? Number(f.value) : null, currency: f.value ? f.currency : null } }); setF({ ...f, title: "", value: "" }); }); }}>
+  return <Form className="mt-2 flex flex-wrap gap-1.5 text-sm" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/crm/deals", { body: { contactId, title: f.title, value: f.value ? Number(f.value) : null, currency: f.value ? f.currency : null } }); setF({ ...f, title: "", value: "" }); }); }}>
     <input className="input min-w-0 flex-1" aria-label="Deal title" placeholder="New deal title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
     <input className="input !w-24" aria-label="Value" inputMode="decimal" placeholder="Value" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} />
     <input className="input !w-20" aria-label="Currency" maxLength={3} value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value.toUpperCase() })} />
-    <Button size="sm" disabled={busy || !f.title.trim()}>Open deal</Button><ErrorText error={error} /></form>;
+    <Button size="sm" disabled={busy || !f.title.trim()}>Open deal</Button><ErrorText error={error} /></Form>;
 }
 
 const NEXT: Record<string, string[]> = { new: ["qualified", "lost"], qualified: ["proposal", "lost"], proposal: ["negotiation", "won", "lost"], negotiation: ["won", "lost"] };

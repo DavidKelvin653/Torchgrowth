@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Badge, Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 import { Markdown } from "../_arena/markdown";
 
 export function AddModel({ providers }: { providers: { id: string; label: string }[] }) {
@@ -10,7 +10,7 @@ export function AddModel({ providers }: { providers: { id: string; label: string
   const [f, setF] = useState({ providerId: providers[0]?.id ?? "", modelId: "", tier: "standard", vision: false, tools: true, priceIn: "", priceOut: "" });
   const num = (x: string) => (x === "" ? null : Number(x));
   return (
-    <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 [&>*]:min-w-0" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+    <Form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 [&>*]:min-w-0" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       await api("/api/ai/models", { body: { providerId: f.providerId, modelId: f.modelId, tier: f.tier, vision: f.vision, tools: f.tools, priceInPerMTok: num(f.priceIn), priceOutPerMTok: num(f.priceOut) } });
       setF({ ...f, modelId: "", priceIn: "", priceOut: "" });
     }); }}>
@@ -25,7 +25,7 @@ export function AddModel({ providers }: { providers: { id: string; label: string
       <label className="label">Output $/1M tokens (optional)<input className="input" inputMode="decimal" value={f.priceOut} onChange={(e) => setF({ ...f, priceOut: e.target.value.replace(/[^\d.]/g, "") })} /></label>
       <div className="flex items-end sm:col-span-2"><Button variant="primary" disabled={busy || !f.modelId || !f.providerId}>Add model</Button></div>
       <div className="sm:col-span-2 lg:col-span-4"><ErrorText error={error} /></div>
-    </form>
+    </Form>
   );
 }
 

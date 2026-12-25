@@ -956,6 +956,24 @@ test("T39: automatic answers are off until the owner confirms them, and an uncle
   for (const path of [`/messaging?tab=inbox&t=${tid}`, "/messaging?tab=care"]) { await page.goto(path); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true); }
 });
 
+test("T40: on a slow phone, a choice made while the page is still loading is never lost", async ({ page }) => {
+  await login(page);
+  page.setDefaultTimeout(20000);
+  await sql(`WITH p AS (INSERT INTO products(workspace_id, name, price, currency) SELECT id, 'Slow phone cap', 3500, 'NGN' FROM workspaces ORDER BY created_at LIMIT 1 RETURNING id, workspace_id) INSERT INTO product_variants(workspace_id, product_id, name, price, on_hand) SELECT workspace_id, id, '', 350000, 4 FROM p`);
+  await page.goto("/orders/new"); // compiled once, so only the scripts below are slow
+  await page.route(/\/_next\/static\/.*\.js/, async (r) => { await new Promise((ok) => setTimeout(ok, 2500)); await r.continue(); });
+  await page.goto("/orders/new", { waitUntil: "commit" });
+  await page.getByRole("combobox", { name: /^Item 1/ }).selectOption({ label: "Slow phone cap (4 left)" });
+  await expect(page.getByLabel("Price each")).toHaveValue("3500");
+  await page.goto("/messaging?tab=care", { waitUntil: "commit" });
+  const box = page.getByRole("checkbox", { name: "What does it cost?" });
+  await box.check();
+  await page.getByRole("button", { name: "Confirm and save" }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.reload(); await expect(box).toBeChecked();
+});
+
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
   await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);

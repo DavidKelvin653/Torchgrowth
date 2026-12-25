@@ -1,4 +1,5 @@
 "use client";
+import { Form } from "@/components/client";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui";
 
@@ -24,7 +25,7 @@ export function SignupForm({ slug, collectName, beta, consentText, privacyUrl, s
     </div>
   );
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setState({ busy: true }); void (async () => {
+    <Form className="space-y-3" onSubmit={(e) => { e.preventDefault(); setState({ busy: true }); void (async () => {
       const res = await fetch(`/api/public/launch/${slug}/signup`, { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: f.email, ...(collectName && f.name ? { name: f.name } : {}), wantsBeta: beta && f.wantsBeta, ...(beta && f.wantsBeta && f.betaNote ? { betaNote: f.betaNote } : {}), consent: f.consent, ...(source ? { source } : {}), ...(referral ? { ref: referral } : {}), website: f.website }) }).catch(() => null);
       const j = res ? ((await res.json().catch(() => ({}))) as { error?: string; referralUrl?: string | null; removalUrl?: string | null }) : { error: "Network error. Please try again." };
@@ -38,6 +39,6 @@ export function SignupForm({ slug, collectName, beta, consentText, privacyUrl, s
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" required className="mt-0.5 size-5 shrink-0 accent-[#FF6A27]" checked={f.consent} onChange={(e) => setF({ ...f, consent: e.target.checked })} /><span>{consentText} <a className="underline" href={privacyUrl} target="_blank" rel="noopener noreferrer">Privacy policy</a></span></label>
       <Button variant="primary" className="w-full" disabled={state.busy || !f.consent}>{live ? "Keep me updated" : "Join the waiting list"}</Button>
       {state.error && <p role="alert" className="text-sm text-bad">{state.error}</p>}
-    </form>
+    </Form>
   );
 }

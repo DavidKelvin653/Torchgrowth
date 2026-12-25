@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 export function AddAgent() {
   const api = useApi();
@@ -9,7 +9,7 @@ export function AddAgent() {
   const [f, setF] = useState({ manifestUrl: "", manifest: "", apiKey: "", handle: "" });
   const [msg, setMsg] = useState<string | null>(null);
   return (
-    <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+    <Form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       let manifest: unknown;
       if (f.manifest.trim()) { try { manifest = JSON.parse(f.manifest); } catch { throw new Error("The pasted manifest is not valid JSON"); } }
       const r = await api<{ status: string; inspection: { verdict: string } }>("/api/agent-connect", { body: { ...(f.manifestUrl ? { manifestUrl: f.manifestUrl } : {}), ...(manifest ? { manifest } : {}), ...(f.apiKey ? { apiKey: f.apiKey } : {}), ...(f.handle ? { handle: f.handle } : {}) } });
@@ -23,7 +23,7 @@ export function AddAgent() {
       <Button variant="primary" className="w-full" disabled={busy || (!f.manifestUrl && !f.manifest.trim())}>{busy ? "Inspecting…" : "Inspect agent"}</Button>
       {msg && <p role="status" className="text-sm text-ok">{msg}</p>}
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -44,7 +44,7 @@ export function ApproveAgent({ agent }: { agent: A }) {
   return (
     <details className="mt-3 rounded-[12px] border border-warn/40 bg-warn/5 p-3" open>
       <summary className="cursor-pointer font-semibold">Review and approve</summary>
-      <form className="mt-2 space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void run(() => api(`/api/agent-connect/${agent.id}`, { body: { action: "approve", grantedScopes: scopes, allowedTools: tools, taskTool: taskTool || null, approvedCapabilities: caps, monthlyCostLimitUsd: limit ? Number(limit) : null, ratePerHour: rate, ...(reason ? { exceptionReason: reason } : {}), confirm: true } })); }}>
+      <Form className="mt-2 space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void run(() => api(`/api/agent-connect/${agent.id}`, { body: { action: "approve", grantedScopes: scopes, allowedTools: tools, taskTool: taskTool || null, approvedCapabilities: caps, monthlyCostLimitUsd: limit ? Number(limit) : null, ratePerHour: rate, ...(reason ? { exceptionReason: reason } : {}), confirm: true } })); }}>
         <fieldset><legend className="label">Responsibilities it may take</legend>{agent.capabilities.map((c) => <label key={c.id} className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-[#FF6A27]" checked={caps.includes(c.id)} onChange={() => flip(caps, setCaps, c.id)} />{c.title}{c.redundant ? <span className="text-xs text-bad">(redundant)</span> : null}</label>)}</fieldset>
         {needsReason && <label className="label">Why is it better than your existing agents? (required, 30+ characters)<textarea className="input !min-h-[60px]" value={reason} onChange={(e) => setReason(e.target.value)} /></label>}
         <fieldset><legend className="label">Data it may receive</legend>{agent.permissions.length ? agent.permissions.map((p) => <label key={p.id} className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-[#FF6A27]" checked={scopes.includes(p.id)} onChange={() => flip(scopes, setScopes, p.id)} />{p.label}</label>) : <p className="text-muted">It asks for no Torch data.</p>}</fieldset>
@@ -57,7 +57,7 @@ export function ApproveAgent({ agent }: { agent: A }) {
         <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[#FF6A27]" checked={ok} onChange={(e) => setOk(e.target.checked)} /><span>I approve this agent for these responsibilities, data and limits. It cannot publish, spend or use Torch tools.</span></label>
         <Button variant="primary" disabled={busy || !ok || !caps.length}>Approve and activate</Button>
         <ErrorText error={error} />
-      </form>
+      </Form>
     </details>
   );
 }

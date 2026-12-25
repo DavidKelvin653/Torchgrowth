@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 const KINDS: { id: string; label: string; paid: boolean; needsKey: boolean; base: string; light: string; strong: string }[] = [
   { id: "ollama", label: "Ollama (self-hosted, no per-call cost)", paid: false, needsKey: false, base: "http://localhost:11434/v1", light: "e.g. llama3.2:3b", strong: "e.g. qwen2.5:14b" },
@@ -28,7 +28,7 @@ export function AddProvider() {
     setOpen(false);
   });
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+    <Form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="label">Provider<select className="input" value={kind} onChange={(e) => { const nk = KINDS.find((x) => x.id === e.target.value)!; setKind(nk.id); set({ isPaid: nk.paid }); }}>{KINDS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
         <label className="label">Name<input className="input" maxLength={60} value={f.label} placeholder={k.label} onChange={(e) => set({ label: e.target.value })} /></label>
@@ -51,7 +51,7 @@ export function AddProvider() {
       </div>
       <div className="flex gap-2"><Button variant="primary" disabled={busy || !f.lightModel}>Save provider</Button><Button type="button" onClick={() => setOpen(false)}>Cancel</Button></div>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -81,7 +81,7 @@ export function BudgetForm({ budget }: { budget: B }) {
   const [b, setB] = useState({ ...budget, dc: budget.dailyCostLimitUsd?.toString() ?? "", mc: budget.monthlyCostLimitUsd?.toString() ?? "" });
   const num = (v: string) => (v === "" ? null : Number(v));
   return (
-    <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void run(() => api("/api/ai/budget", { method: "PUT", body: { dailyTokenLimit: b.dailyTokenLimit, monthlyTokenLimit: b.monthlyTokenLimit, dailyCostLimitUsd: num(b.dc), monthlyCostLimitUsd: num(b.mc), maxOutputTokens: b.maxOutputTokens } })); }}>
+    <Form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void run(() => api("/api/ai/budget", { method: "PUT", body: { dailyTokenLimit: b.dailyTokenLimit, monthlyTokenLimit: b.monthlyTokenLimit, dailyCostLimitUsd: num(b.dc), monthlyCostLimitUsd: num(b.mc), maxOutputTokens: b.maxOutputTokens } })); }}>
       <div className="grid grid-cols-2 gap-2">
         <label className="label">Daily tokens<input className="input" type="number" min={0} value={b.dailyTokenLimit} onChange={(e) => setB({ ...b, dailyTokenLimit: Number(e.target.value) })} /></label>
         <label className="label">Monthly tokens<input className="input" type="number" min={0} value={b.monthlyTokenLimit} onChange={(e) => setB({ ...b, monthlyTokenLimit: Number(e.target.value) })} /></label>
@@ -91,7 +91,7 @@ export function BudgetForm({ budget }: { budget: B }) {
       </div>
       <Button size="sm" variant="primary" disabled={busy}>Save limits</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 
@@ -121,7 +121,7 @@ export function AddLimit({ agents, providers }: { agents: { id: string; label: s
   const opts = scope === "agent" ? agents : providers;
   const num = (x: string) => (x === "" ? null : Number(x));
   return (
-    <form className="grid gap-2 sm:grid-cols-3 lg:grid-cols-7 [&>*]:min-w-0" onSubmit={(e) => { e.preventDefault(); void run(() => api("/api/ai/limits", { body: { scope, scopeKey: key, dailyTokens: num(v.dt), monthlyTokens: num(v.mt), dailyCostUsd: num(v.dc), monthlyCostUsd: num(v.mc) } })); }}>
+    <Form className="grid gap-2 sm:grid-cols-3 lg:grid-cols-7 [&>*]:min-w-0" onSubmit={(e) => { e.preventDefault(); void run(() => api("/api/ai/limits", { body: { scope, scopeKey: key, dailyTokens: num(v.dt), monthlyTokens: num(v.mt), dailyCostUsd: num(v.dc), monthlyCostUsd: num(v.mc) } })); }}>
       <label className="label">Scope<select className="input" value={scope} onChange={(e) => { setScope(e.target.value as "agent" | "provider"); setKey(""); }}><option value="agent">Agent</option><option value="provider">Provider</option></select></label>
       <label className="label">Which<select className="input" value={key} onChange={(e) => setKey(e.target.value)} required><option value="">Choose…</option>{opts.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
       <label className="label">Tokens/day<input className="input" inputMode="numeric" value={v.dt} onChange={(e) => setV({ ...v, dt: e.target.value.replace(/\D/g, "") })} /></label>
@@ -130,7 +130,7 @@ export function AddLimit({ agents, providers }: { agents: { id: string; label: s
       <label className="label">$/month<input className="input" inputMode="decimal" value={v.mc} onChange={(e) => setV({ ...v, mc: e.target.value.replace(/[^\d.]/g, "") })} /></label>
       <div className="flex items-end"><Button variant="primary" className="w-full" disabled={busy || !key}>Add limit</Button></div>
       <div className="sm:col-span-3 lg:col-span-7"><ErrorText error={error} /></div>
-    </form>
+    </Form>
   );
 }
 

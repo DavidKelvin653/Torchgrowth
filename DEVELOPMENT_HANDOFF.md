@@ -101,4 +101,5 @@ Built ahead of the paid pilot (stage 4) because the owner said "Just build other
 - Orders in chat, stock by option, counter sales: `src/orders/`, tests `orders-stock.test.ts`, T38.
 - Automatic answers: `src/messaging/{questions,auto-reply}.ts`, tests `auto-replies.test.ts` (over 200 questions, no invented price), T39. All off by default, no AI writes them.
 - Voice notes: `src/messaging/voice.ts`, `meterAudio` in the AI engine, tests `voice-notes.test.ts` (SIMULATED speech server). Off by default. Not tested with real speech.
-Checks: unit+integration 522/522 (62 files), E2E 26/26, build, types and lint pass. Yes tests for stages 1 to 5: **not passed** (need live customers, money and speakers).
+- Forms: GitHub's run showed that a choice made before a page's code was running was lost. Every client form now uses `Form` from `src/components/client.tsx`, which cannot be touched until it works (T40). Use it for new forms.
+Checks: unit+integration 522/522 (62 files), E2E 27/27, build, types and lint pass. Yes tests for stages 1 to 5: **not passed** (need live customers, money and speakers).

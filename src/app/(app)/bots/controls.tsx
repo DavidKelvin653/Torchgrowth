@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Play } from "lucide-react";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 const PRESETS = [[30, "Every 30 min"], [60, "Hourly"], [360, "Every 6 h"], [720, "Every 12 h"], [1440, "Daily"], [10080, "Weekly"]] as const;
 
@@ -27,16 +27,16 @@ export function BotControls({ bot, enabled, interval, dailyLimit, config }: { bo
         <Button size="sm" disabled={busy} onClick={() => run(async () => { const r = await api<{ status: string; summary: string }>(`/api/bots/${bot}/run`, { method: "POST" }); setResult(`${r.status}: ${r.summary}`); })}><Play size={14} /> Run now</Button>
       </div>
       {bot === "trends" && (
-        <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); patch({ config: { ...config, regionCode: region.toUpperCase().slice(0, 2) } }); }}>
+        <Form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); patch({ config: { ...config, regionCode: region.toUpperCase().slice(0, 2) } }); }}>
           <label className="text-xs text-muted">YouTube region (2 letters)<input className="input !min-h-9 !w-20 !py-1 text-sm uppercase" maxLength={2} value={region} onChange={(e) => setRegion(e.target.value)} /></label>
           <Button size="sm" disabled={busy}>Save</Button>
-        </form>
+        </Form>
       )}
       {bot === "strategy" && (
-        <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); patch({ config: { ...config, maxPendingDrafts: Math.max(1, Math.min(10, Number(maxDrafts))) } }); }}>
+        <Form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); patch({ config: { ...config, maxPendingDrafts: Math.max(1, Math.min(10, Number(maxDrafts))) } }); }}>
           <label className="text-xs text-muted">Max experiment drafts waiting for approval<input className="input !min-h-9 !w-20 !py-1 text-sm" type="number" min={1} max={10} value={maxDrafts} onChange={(e) => setMaxDrafts(e.target.value)} /></label>
           <Button size="sm" disabled={busy}>Save</Button>
-        </form>
+        </Form>
       )}
       {result && <p role="status" className="text-sm text-muted">{result}</p>}
       <ErrorText error={error} />

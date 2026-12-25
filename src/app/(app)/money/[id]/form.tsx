@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 import { CURRENCIES, plain, show, toMinor } from "@/lib/minor";
 
 type Item = { name: string; quantity: string; price: string; productId: string | null };
@@ -34,7 +34,7 @@ export function DocForm({ products, contacts, contactId, source, testOnly, doc }
     }, { refresh: false });
   };
   const L = "label !mb-0";
-  return <form className="mt-6 grid max-w-3xl gap-8" onSubmit={(e) => { e.preventDefault(); save(); }}>
+  return <Form className="mt-6 grid max-w-3xl gap-8" onSubmit={(e) => { e.preventDefault(); save(); }}>
     {!doc && <section className="grid gap-4"><fieldset className="flex gap-6"><legend className="sr-only">What to create</legend>{(["invoice", "quote"] as const).map((k) => <label key={k} className="flex min-h-11 items-center gap-2"><input type="radio" name="kind" className="size-5" checked={kind === k} onChange={() => setKind(k)} />{k === "invoice" ? "Invoice" : "Quote"}</label>)}</fieldset>
       <label className={L}>Customer<select className="input mt-1.5" value={who} onChange={(e) => setWho(e.target.value)}><option value="" disabled>Choose</option><option value="new">New customer</option>{contacts.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
       {who === "new" && <div className="grid gap-3 sm:grid-cols-3"><label className={L}>Name<input maxLength={120} className="input mt-1.5" value={fresh.name} onChange={(e) => setFresh({ ...fresh, name: e.target.value })} /></label><label className={L}>WhatsApp number<input type="tel" placeholder="0803 123 4567" className="input mt-1.5" value={fresh.phone} onChange={(e) => setFresh({ ...fresh, phone: e.target.value })} /></label><label className={L}>Email<input type="email" className="input mt-1.5" value={fresh.email} onChange={(e) => setFresh({ ...fresh, email: e.target.value })} /></label></div>}</section>}
@@ -44,5 +44,5 @@ export function DocForm({ products, contacts, contactId, source, testOnly, doc }
     <section className="grid gap-3 sm:grid-cols-3"><label className={L}>Discount<input inputMode="decimal" className="input mt-1.5" value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} /></label><label className={L}>Delivery fee<input inputMode="decimal" className="input mt-1.5" value={f.delivery} onChange={(e) => setF({ ...f, delivery: e.target.value })} /></label><label className={L}>Tax (%)<input inputMode="decimal" className="input mt-1.5" value={f.tax} onChange={(e) => setF({ ...f, tax: e.target.value })} /></label><label className={L}>Deposit to pay first<input inputMode="decimal" className="input mt-1.5" value={f.deposit} onChange={(e) => setF({ ...f, deposit: e.target.value })} /></label><label className={L}>Due date<input type="date" className="input mt-1.5" value={f.dueOn} onChange={(e) => setF({ ...f, dueOn: e.target.value })} /></label>{!doc && <label className={L}>Currency<select className="input mt-1.5" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>{CURRENCIES.map((x) => <option key={x}>{x}</option>)}</select></label>}
       <label className={`${L} sm:col-span-3`}>Note to the customer<textarea rows={3} maxLength={1000} className="input mt-1.5" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>{!doc && <label className="flex min-h-11 items-center gap-3 sm:col-span-3"><input type="checkbox" className="size-5" checked={f.test} onChange={(e) => setF({ ...f, test: e.target.checked })} />This is a test. It takes only test payments and is left out of your figures.</label>}</section>
     <div className="flex flex-wrap items-center gap-4"><p className="text-xl font-semibold tabular-nums">Total {show(Number.isFinite(total) ? Math.max(0, total) : 0, f.currency)}</p><Button variant="primary" disabled={busy}>{busy ? "Saving…" : doc ? "Save changes" : `Save ${kind}`}</Button></div><ErrorText error={error} />
-  </form>;
+  </Form>;
 }

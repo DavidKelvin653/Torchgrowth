@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 /** Compliant manual publishing: the owner posts in the TikTok app, then records the link (owner-verified evidence). */
 export function ManualExport({ postId, videoUrl, caption }: { postId: string; videoUrl: string; caption: string }) {
@@ -21,11 +21,11 @@ export function ManualExport({ postId, videoUrl, caption }: { postId: string; vi
         <Button asChild size="sm"><a href={videoUrl} download>Download video</a></Button>
         <Button size="sm" type="button" onClick={async () => { await navigator.clipboard.writeText(caption); setCopied(true); }}>{copied ? "Caption copied" : "Copy caption"}</Button>
       </div>
-      <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void run(() => api(`/api/posts/${postId}/manual-published`, { body: { link } })); }}>
+      <Form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void run(() => api(`/api/posts/${postId}/manual-published`, { body: { link } })); }}>
         <label className="sr-only" htmlFor="tt-link">TikTok video link</label>
         <input id="tt-link" className="input min-w-0 flex-1" placeholder="https://www.tiktok.com/@you/video/…" value={link} onChange={(e) => setLink(e.target.value)} />
         <Button size="sm" variant="primary" disabled={busy || link.length < 10}>I posted it</Button>
-      </form>
+      </Form>
       <ErrorText error={error} />
     </div>
   );

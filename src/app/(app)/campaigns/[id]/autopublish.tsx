@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Badge, Button } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 type Auth = { id: string; status: string; status_reason: string | null; connection_ids: string[]; angles: string[]; content_types: string[]; max_daily: number; max_weekly: number; window_start: string; window_end: string; expires_at: string; created_at: string; ai_cost_limit_usd: string | null };
 type Preview = { issues: string[]; slots: { at: string; local: string; outcome: "auto" | "approval"; reason: string }[]; note: string };
@@ -41,7 +41,7 @@ export function AutopublishPanel({ campaignId, campaignActive, current, history,
           <p className="mt-2 text-xs text-muted">Pausing or revoking returns unsent automatic posts to your approval queue. Posts already sending cannot be recalled.</p>
         </div>
       ) : !campaignActive ? <p className="text-sm text-muted">Authorize and activate the campaign first; then you can let it publish within limits.</p> : (
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api(`/api/campaigns/${campaignId}/autopublish`, { body: { ...body(), confirm: true } }); setPreview(null); setConfirm(false); }); }}>
+        <Form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api(`/api/campaigns/${campaignId}/autopublish`, { body: { ...body(), confirm: true } }); setPreview(null); setConfirm(false); }); }}>
           <fieldset><legend className="label">Accounts</legend><div className="flex flex-wrap gap-2">{connections.map((c) => (
             <label key={c.id} className={`chip ${f.connectionIds.includes(c.id) ? "chip-on" : ""} ${c.eligible ? "" : "opacity-50"}`} title={c.reason ?? undefined}>
               <input type="checkbox" className="sr-only" disabled={!c.eligible || c.isCampaign} checked={f.connectionIds.includes(c.id)} onChange={() => toggle("connectionIds", c.id)} />{c.name}{c.reason ? ` (${c.reason})` : ""}</label>))}</div></fieldset>
@@ -67,7 +67,7 @@ export function AutopublishPanel({ campaignId, campaignActive, current, history,
             <label className="mt-2 flex items-start gap-2"><input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[#FF6A27]" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /><span>I reviewed this and authorize these posts to publish without individual approval, within these limits. This does not allow any paid advertising.</span></label>
           </div>}
           <Button variant="primary" disabled={busy || !preview || preview.issues.length > 0 || !confirm}>Authorize autonomous publishing</Button>
-        </form>
+        </Form>
       )}
       <ErrorText error={error} />
       {history.length > 0 && <details className="text-sm"><summary className="cursor-pointer text-muted">Authorization history ({history.length})</summary>

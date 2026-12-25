@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button, cn } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 import { problems, simulate, TEMPLATES, type Range, type SimResult, type Template } from "@/domain/simulator";
 
 type Saved = { id: string; name: string; template: string; inputs: Record<string, Range>; mid: number; chance: number };
@@ -40,7 +40,7 @@ export function Simulator({ currency, history, saved }: { currency: string | nul
             </fieldset>); })}
         </section>
         <section aria-label="Result" aria-live="polite" className="min-w-0">{result ? <Result r={result} currency={currency} /> : <p role="alert" className="text-warn">{bad[0]}</p>}
-          {result && <form className="mt-8 flex flex-wrap items-end gap-2 border-t border-line pt-5" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/simulator", { body: { name, template: id, inputs } }); setName(""); }); }}><label className="label !mb-0 min-w-0 flex-1 basis-52">Save this scenario<input className="input mt-1.5" placeholder="e.g. Launch with a small budget" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></label><Button disabled={busy || !name.trim()}>Save</Button></form>}
+          {result && <Form className="mt-8 flex flex-wrap items-end gap-2 border-t border-line pt-5" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/simulator", { body: { name, template: id, inputs } }); setName(""); }); }}><label className="label !mb-0 min-w-0 flex-1 basis-52">Save this scenario<input className="input mt-1.5" placeholder="e.g. Launch with a small budget" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></label><Button disabled={busy || !name.trim()}>Save</Button></Form>}
           <ErrorText error={error} />
         </section>
       </div>

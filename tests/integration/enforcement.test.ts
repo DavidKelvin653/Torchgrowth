@@ -131,9 +131,12 @@ describe("Guardian hardening", () => {
   });
   it("reservations left by a stopped process are released", async () => {
     await createProvider(ws, owner, { kind: "ollama", label: "Local", lightModel: "s", strongModel: "b", isPaid: false });
-    await q(`INSERT INTO ai_usage(workspace_id, purpose, status, reserved_tokens, created_at) VALUES ($1,'t','pending',90000, now() - interval '1 hour')`, [ws]);
-    expect((await usageTotals(ws)).dayTokens).toBe(90000);
-    expect(await releaseStaleReservations()).toBe(1);
+    await q(`INSERT INTO ai_usage(workspace_id, purpose, status, reserved_tokens, created_at) VALUES ($1,'t','pending',90000, now())`, [ws]);
+    expect((await usageTotals(ws)).dayTokens).toBe(90000); expect(await releaseStaleReservations()).toBe(0);
+    // Only the start time changes, and it stays today, so this also holds just after midnight.
+    await q(`UPDATE ai_usage SET created_at = greatest(now() - interval '1 hour', date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') WHERE workspace_id=$1`, [ws]);
+    const minutes = (await q1<{ n: number }>(`SELECT floor(extract(epoch FROM now() - created_at) / 60)::int n FROM ai_usage WHERE workspace_id=$1`, [ws]))!.n;
+    expect(await releaseStaleReservations(Math.min(30, minutes))).toBe(1);
     expect((await usageTotals(ws)).dayTokens).toBe(0);
   });
 });

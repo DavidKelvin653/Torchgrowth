@@ -1,4 +1,5 @@
 "use client";
+import { Form } from "@/components/client";
 import { useEffect, useState } from "react";
 import type { CatalogueItem, FormBlock, PageContentT } from "@/domain/pages";
 import { DEFAULT_LOOK, siteVars, type Look } from "@/lib/site-look";
@@ -66,7 +67,7 @@ function SiteForm({ form, test, slug, consent, privacyUrl, btn, heading }: { for
     <section id="form" className="scroll-mt-6 border-t border-[var(--s-line)] py-10">
       {st.done ? <p role="status" className="text-2xl font-semibold">{st.done}</p> : <>
         <h2 className={heading}>{form.heading}</h2>
-        <form className="mt-6 max-w-md space-y-4" onSubmit={(e) => { e.preventDefault(); void send(new FormData(e.currentTarget)); }}>
+        <Form className="mt-6 max-w-md space-y-4" onSubmit={(e) => { e.preventDefault(); void send(new FormData(e.currentTarget)); }}>
           {form.fields.map((f) => { const p = { required: f.required, name: f.key }; const label = <>{f.label}{!f.required && <span className="font-normal text-[var(--s-soft)]"> (optional)</span>}</>;
             if (f.type === "rating") return <fieldset key={f.key}><legend className="font-medium">{label}</legend><div className="mt-2 flex gap-2">{[1, 2, 3, 4, 5].map((n) => <label key={n} className="grid size-12 cursor-pointer place-items-center rounded-[var(--s-round)] border border-[var(--s-field)] font-semibold has-[:checked]:border-[var(--s-accent)] has-[:checked]:bg-[var(--s-accent)] has-[:checked]:text-[var(--s-on)] has-[:focus-visible]:outline-2"><input type="radio" className="sr-only" name={f.key} required={f.required} value={n} />{n}</label>)}</div><p className="mt-1 text-sm text-[var(--s-soft)]">1 is poor, 5 is excellent</p></fieldset>;
             return <label key={f.key} className="block font-medium">{label}{f.type === "long" ? <textarea className={`${cls} min-h-28`} maxLength={3000} {...p} /> : f.type === "choice" ? <select className={cls} {...p}><option value="">Choose</option>{f.options.map((o) => <option key={o}>{o}</option>)}</select> : <input className={cls} maxLength={300} type={f.type === "email" ? "email" : f.type === "phone" ? "tel" : "text"} autoComplete={f.type === "email" ? "email" : f.type === "phone" ? "tel" : f.key === "name" ? "name" : undefined} {...p} />}</label>; })}
@@ -75,7 +76,7 @@ function SiteForm({ form, test, slug, consent, privacyUrl, btn, heading }: { for
           <button className={`${btn} disabled:opacity-60`} disabled={st.busy || !ready}>{st.busy ? "Sending…" : form.button}</button>
           {privacyUrl && <p className="text-sm text-[var(--s-soft)]">We use your answers to reply to you. See our <a className="underline" href={privacyUrl} target="_blank" rel="noopener noreferrer">privacy policy</a>.</p>}
           {st.error && <p role="alert" className="font-medium text-[var(--s-error)]">{st.error}</p>}
-        </form></>}
+        </Form></>}
     </section>
   );
 }

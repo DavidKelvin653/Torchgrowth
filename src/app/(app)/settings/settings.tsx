@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Button, Card, CardTitle } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 type W = { id: string; name: string; timezone: string; dailyPostCap: number; brandName: string; audience: string; tone: string; defaultCta: string; defaultHashtags: string; forbiddenClaims: string; approvedTips: string; accentColor: string };
 
@@ -14,7 +14,7 @@ export function WorkspaceSettings({ ws }: { ws: W }) {
   return (
     <Card>
       <CardTitle title="Workspace & brand kit" subtitle="Used by templates and AI generation. Kept separate per workspace." />
-      <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); setSaved(false); run(async () => {
+      <Form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); setSaved(false); run(async () => {
         await api(`/api/workspaces/${ws.id}`, { method: "PATCH", body: { name: f.name, timezone: f.timezone, dailyPostCap: Number(f.dailyPostCap), brand: { brandName: f.brandName, audience: f.audience, tone: f.tone, defaultCta: f.defaultCta, defaultHashtags: f.defaultHashtags.split(/[\s,]+/).filter(Boolean).slice(0, 5), forbiddenClaims: lines(f.forbiddenClaims), approvedTips: lines(f.approvedTips), accentColor: f.accentColor } } });
         setSaved(true);
       }); }}>
@@ -30,7 +30,7 @@ export function WorkspaceSettings({ ws }: { ws: W }) {
         <div className="sm:col-span-2"><label className="label" htmlFor="fc">Forbidden claims (one per line, in addition to built-in guards)</label><textarea id="fc" className="input !min-h-[80px]" value={f.forbiddenClaims} onChange={(e) => setF({ ...f, forbiddenClaims: e.target.value })} /></div>
         <div><label className="label" htmlFor="cap">Account-wide daily post cap</label><input id="cap" type="number" min={1} max={10} className="input" value={f.dailyPostCap} onChange={(e) => setF({ ...f, dailyPostCap: Number(e.target.value) })} /><p className="mt-1 text-xs text-muted">Raising it requires re-authorizing campaigns.</p></div>
         <div className="flex items-end gap-3 sm:col-span-2"><Button variant="primary" disabled={busy}>Save</Button>{saved && <span className="text-sm text-ok">Saved</span>}</div>
-      </form>
+      </Form>
       <ErrorText error={error} />
     </Card>
   );
@@ -44,11 +44,11 @@ export function NewWorkspace({ defaultTz }: { defaultTz: string }) {
   return (
     <Card>
       <CardTitle title="Add a workspace" subtitle="Each brand (e.g. MoneyShift Africa, Crystal Garden Estate) keeps its own accounts, content, campaigns and history." />
-      <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); run(async () => { await api("/api/workspaces", { body: { name, timezone: tz } }); setName(""); }); }}>
+      <Form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); run(async () => { await api("/api/workspaces", { body: { name, timezone: tz } }); setName(""); }); }}>
         <div className="min-w-[200px] flex-1"><label className="label" htmlFor="nwn">Name</label><input id="nwn" className="input" required value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div className="min-w-[180px]"><label className="label" htmlFor="nwt">Timezone</label><input id="nwt" className="input" value={tz} onChange={(e) => setTz(e.target.value)} /></div>
         <Button disabled={busy}>Create</Button>
-      </form>
+      </Form>
       <ErrorText error={error} />
     </Card>
   );

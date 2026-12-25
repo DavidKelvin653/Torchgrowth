@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Badge, Button, Card, CardTitle, cn } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 type Media = { id: string; kind: string; original_name: string | null; width: number | null; height: number | null; duration_ms: number | null };
 type TextLayer = { id: string; type: "text"; text: string; style: "headline" | "body" | "caption" | "cta"; position: "top" | "center" | "bottom"; animation: "none" | "fade" | "slide_up"; startMs: number; color?: string };
@@ -22,7 +22,7 @@ export function NewFromTemplate({ templates, products, videos }: { templates: { 
   const [f, setF] = useState({ template: "product_showcase", preset: "vertical", productId: products[0]?.id ?? "", headline: "", points: "", cta: "", recordings: [] as string[] });
   const needsProduct = f.template === "product_showcase";
   return (
-    <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+    <Form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       const r = await api<{ id: string }>("/api/commercials", { body: { template: f.template, preset: f.preset, productId: f.productId || null, headline: f.headline || undefined, points: f.points.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 5), cta: f.cta || undefined, recordingAssetIds: f.recordings } });
       router.push(`/commercial?p=${r.id}`);
     }, { refresh: false }); }}>
@@ -37,7 +37,7 @@ export function NewFromTemplate({ templates, products, videos }: { templates: { 
       <label className="label">Call to action (optional)<input className="input" maxLength={40} value={f.cta} onChange={(e) => setF({ ...f, cta: e.target.value })} placeholder="Learn more" /></label>
       <Button variant="primary" className="w-full" disabled={busy}>Create</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
 

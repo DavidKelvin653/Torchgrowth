@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Activity, Archive, Bot, Contact, Handshake, Mail, LifeBuoy, Search, ShoppingBag, Share2, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, GitBranch, Coins, MousePointerClick } from "lucide-react";
-import { ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
+import { Form, ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
 import { Badge, Button, cn } from "@/components/ui";
 import { Markdown } from "./markdown";
 
@@ -254,7 +254,7 @@ export function Arena({ data }: { data: ArenaData }) {
         </div>
 
         {/* Composer */}
-        <form className="sticky bottom-[84px] z-10 mt-auto rounded-[18px] border border-ember/60 bg-surface/95 p-2.5 shadow-[0_0_0_1px_rgba(255,106,39,.15),0_0_28px_-10px_rgba(255,106,39,.6)] backdrop-blur md:bottom-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <Form className="sticky bottom-[84px] z-10 mt-auto rounded-[18px] border border-ember/60 bg-surface/95 p-2.5 shadow-[0_0_0_1px_rgba(255,106,39,.15),0_0_28px_-10px_rgba(255,106,39,.6)] backdrop-blur md:bottom-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
           {attach.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-1.5">{attach.map((id) => { const im = data.images.find((i) => i.id === id); return (
               <span key={id} className="flex max-w-full items-center gap-1.5 rounded-full border border-line bg-elevated py-1 pl-1 pr-2 text-xs">
@@ -307,7 +307,7 @@ export function Arena({ data }: { data: ArenaData }) {
             <span className="ml-auto hidden text-xs text-muted sm:inline">{mode === "chat" ? (choice === "auto" ? "Torch picks the agent" : `To ${AGENT_STYLE[choice].short}`) : MODES.find((x) => x.id === mode)!.help}</span>
             <Button variant="primary" size="sm" className="ml-auto sm:ml-0" disabled={busy || !input.trim() || !data.aiReady} aria-label="Send">{busy ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowUp size={16} />} <span className="hidden sm:inline">Send</span></Button>
           </div>
-        </form>
+        </Form>
       </section>
 
       {/* Agent roster */}

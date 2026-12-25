@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { AlertTriangle, CalendarClock, CheckCircle2, Send, XCircle } from "lucide-react";
 import { Button, Card, CardTitle } from "@/components/ui";
-import { ErrorText, useAction, useApi } from "@/components/client";
+import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 export function PostActions(p: { postId: string; status: string; revisionId: string; approved: boolean; isCampaign: boolean; tz: string; accountName: string; accountStatus: string; isMock: boolean; liveAllowed: boolean; scheduledAt: string | null }) {
   const api = useApi();
@@ -113,7 +113,7 @@ export function MetricsForm({ postId }: { postId: string }) {
   const [f, setF] = useState({ impressions: "", reactions: "", comments: "", reshares: "" });
   const v = (x: string) => (x.trim() === "" ? null : Math.max(0, Math.floor(Number(x))));
   return (
-    <form onSubmit={(e) => { e.preventDefault(); run(async () => { await api(`/api/posts/${postId}/metrics`, { body: { impressions: v(f.impressions), reactions: v(f.reactions), comments: v(f.comments), reshares: v(f.reshares) } }); setF({ impressions: "", reactions: "", comments: "", reshares: "" }); }); }}>
+    <Form onSubmit={(e) => { e.preventDefault(); run(async () => { await api(`/api/posts/${postId}/metrics`, { body: { impressions: v(f.impressions), reactions: v(f.reactions), comments: v(f.comments), reshares: v(f.reshares) } }); setF({ impressions: "", reactions: "", comments: "", reshares: "" }); }); }}>
       <p className="mb-2 text-sm font-semibold">Add figures from LinkedIn (open the post on LinkedIn, then Analytics)</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {(["impressions", "reactions", "comments", "reshares"] as const).map((k) => (
@@ -122,6 +122,6 @@ export function MetricsForm({ postId }: { postId: string }) {
       </div>
       <Button size="sm" className="mt-2" disabled={busy || Object.values(f).every((x) => !x)}>Save figures</Button>
       <ErrorText error={error} />
-    </form>
+    </Form>
   );
 }
