@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui";
 import { Tour } from "@/components/tour";
 import { ROLE_INFO } from "@/lib/roles";
 import { setupOf, steps } from "@/domain/setup";
+import { planNotice, planOf } from "@/domain/plans";
 import { LogoutButton } from "./logout-button";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const unread = ws ? await q1<{ n: number }>(`SELECT count(*)::int n FROM notifications WHERE workspace_id=$1 AND read_at IS NULL`, [ws.id]) : null;
   const stop = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);
   // A business that joined by itself gets its own three steps, not the set-up of this installation.
-  const guest = ws ? await setupOf(ws.id) : null, own = Boolean(guest?.signedUp), checklist = ws ? (own ? steps(guest!) : await setupChecklist(ws.id)) : [];
+  const guest = ws ? await setupOf(ws.id) : null, own = Boolean(guest?.signedUp), plan = own ? await planOf(ws!.id) : null, notice = planNotice(plan), checklist = ws ? (own ? steps(guest!) : await setupChecklist(ws.id)) : [];
   const done = checklist.filter((c) => c.done).length;
   const prefs = await q1<{ pins: string[]; tour_done: boolean }>(`SELECT pins, tour_done FROM user_prefs WHERE user_id=$1`, [user.id]);
   const pins = prefs?.pins ?? [];
@@ -92,7 +93,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <ProfileMenu email={user.email} role={ws ? ROLE_INFO[ws.role].label : "Owner"} />
             </div>
           </header>
-          <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-4 sm:px-6 md:pb-10"><AreaTabs pins={pins} />{children}</main>
+          <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-4 sm:px-6 md:pb-10"><AreaTabs pins={pins} />{notice && <p className="mb-4 rounded-[10px] border border-line px-3 text-sm"><Link href="/plan" className="flex min-h-11 items-center underline underline-offset-2">{notice}</Link></p>}{children}</main>
         </div>
       </div>
       <CommandPalette />

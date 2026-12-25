@@ -109,7 +109,8 @@ Details: `docs/sign-up.md`. Owner's rule for this part: Torch is for automation,
 - Migration 037; `src/domain/signup.ts`, `src/domain/setup.ts`, `src/lib/{intake,tenancy,public-form}.ts`; pages `/join/[token]`, `/reset/[token]`, `/start`, `/import`; "New businesses" on `/people`.
 - Closed on the way: the installation-wide activity log was visible to every brand; any brand owner could switch on the server owner's paid AI; a brand could point its AI address inside the server; captions could use the server owner's AI key for any brand.
 - Tests: `tests/unit/intake.test.ts`, `tests/integration/signup.test.ts`, E2E T42. 572 unit+integration, 29 E2E, all simulated.
-- Next in Part 6: plans and billing (needs the owner's prices and approval), assigned chats, support, data export and account closing. Photo reading and email checks wait for a real AI model and email sending.
+- Plans and billing added next (migration 038, `src/domain/plans.ts`, `/plan`, E2E T43): off until the owner sets a price.
+- Next in Part 6: assigned chats, support, full data export. Photo reading and email checks wait for a real AI model and email sending.
 - NOT PASSED: the one-hour test with a real new business; Yes tests for stages 1 to 6. The production backup still blocks the release.
 
 ## Stage 6, first part: fashion pack (25 Dec 2026, branch `business-builder`)

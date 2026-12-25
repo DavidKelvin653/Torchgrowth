@@ -24,12 +24,12 @@ const at = (p: string) => new RegExp(`^/api/${p}$`);
 /** About the signed-in person, not a brand. */
 export const PERSONAL = [at("auth/logout"), at("prefs"), at("workspaces/select"), at("team/accept")];
 /** Affects the whole installation: only its owner. */
-export const INSTALLATION = [at("system/stop"), at("hosting"), at("workspaces"), at("signup"), at("ai/builtin")];
+export const INSTALLATION = [at("system/stop"), at("hosting"), at("workspaces"), at("signup"), at("plans"), at("ai/builtin")];
 
 export const RULES: Rule[] = [
   { path: at(`team(/${id})?`), need: "owner" }, { path: at("autonomy"), need: "owner" }, { path: at(`workspaces/${id}`), need: "owner" },
   { path: at(`ai/(limits|providers|models)(/${id})?(/check)?`), need: "owner" }, { path: at("ai/(budget|builtin)"), need: "owner" },
-  { path: at("notifications/read"), need: "viewer" },
+  { path: at("plan"), need: "owner" }, { path: at("notifications/read"), need: "viewer" },
   { path: at(`posts(/${id})?`), need: "editor", methods: ["POST", "PATCH"] }, { path: at(`posts/${id}/(cancel|metrics)`), need: "editor" },
   { path: at("content/(carousel|render|render-video|generate|check)"), need: "editor" }, { path: at("intelligence/variations"), need: "editor" },
   { path: at(`assets(/${id})?`), need: "editor", methods: ["POST", "PATCH"] }, { path: at(`commercials(/${id})?(/render)?`), need: "editor", methods: ["POST", "PUT"] },

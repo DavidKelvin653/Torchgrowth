@@ -149,6 +149,11 @@ export const taskList: TaskList = {
     const n = await evaluateTests();
     if (n) log("info", "page tests concluded", { n });
   },
+  plans: async () => {
+    const { plansTick } = await import("@/domain/plans");
+    const n = await plansTick();
+    if (n) log("info", "plan invoices prepared", { n });
+  },
   briefings: async () => {
     const { briefingTick } = await import("@/domain/briefing");
     const { measureImpact } = await import("@/domain/proposals");
@@ -192,6 +197,7 @@ export const crontab = [
   "19 * * * * hosting_usage ?max=1&jobKey=hosting_usage&jobKeyMode=replace",
   "47 * * * * domain_checks ?max=1&jobKey=domain_checks&jobKeyMode=replace",
   "33 * * * * page_tests ?max=1&jobKey=page_tests&jobKeyMode=replace",
+  "9 * * * * plans ?max=1&jobKey=plans&jobKeyMode=replace",
   "3 * * * * briefings ?max=1&jobKey=briefings&jobKeyMode=replace",
   "17 3 * * * memory_maintenance ?max=1&jobKey=memory_maintenance&jobKeyMode=replace",
 ].join("\n");

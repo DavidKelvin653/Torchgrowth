@@ -9,6 +9,7 @@ import { isAppHost, unavailable } from "./domain-routing";
 import { log } from "./log";
 import { safeEqual } from "./crypto";
 import { q1 } from "./db";
+import { assertPlan } from "@/domain/plans";
 import { atLeast, INSTALLATION, needed, PERSONAL, ROLE_INFO, usesOp, type Role } from "./roles";
 
 type Ctx<P> = { req: NextRequest; user: SessionUser; params: P; requestId: string };
@@ -51,9 +52,10 @@ async function checkRole(req: NextRequest, user: SessionUser, params: Record<str
   const workspaceId = /^\/api\/workspaces\//.test(path) ? params.id : req.headers.get("x-workspace-id");
   const m = workspaceId && /^[0-9a-f-]{36}$/i.test(workspaceId) ? await q1<{ role: Role }>(`SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, [workspaceId, user.id]) : null;
   if (!m) throw new AppError("NOT_FOUND", "Workspace not found", 404);
-  const op = usesOp(path) ? ((await req.clone().json().catch(() => null)) as { op?: unknown } | null)?.op : undefined;
+  const readOp = async () => (/json/.test(req.headers.get("content-type") ?? "") ? ((await req.clone().json().catch(() => null)) as { op?: unknown } | null)?.op : undefined), op = usesOp(path) ? await readOp() : undefined;
   const need = needed(path, req.method, op);
   if (!atLeast(m.role, need)) throw new AppError("FORBIDDEN_ROLE", `Your role (${ROLE_INFO[m.role].label}) cannot do this. Ask a ${ROLE_INFO[need].label}.`, 403);
+  await assertPlan(workspaceId!, path, req.method, readOp);
 }
 
 export async function currentUser(): Promise<SessionUser | null> {

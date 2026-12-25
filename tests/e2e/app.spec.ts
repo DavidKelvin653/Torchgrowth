@@ -1117,7 +1117,45 @@ test("T42: a new business signs up on a phone and has an invoice to share, with 
   await ctx.close();
 });
 
-const PAGES = ["/", "/start", "/import", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
+test("T43: the owner sets a price, and a business sees it, pays its month and can stop", async ({ page, browser }) => {
+  await login(page);
+  page.setDefaultTimeout(15000);
+  page.on("dialog", (d) => void d.accept());
+  await page.goto("/plan");
+  await page.getByLabel("Price for one month").fill("5,000");
+  await page.getByLabel("Free days at the start").fill("2");
+  await page.getByRole("button", { name: "Start billing" }).click();
+  await expect(page.getByText(/Free until .*₦5,000 a month/)).toBeVisible();
+  await page.screenshot({ path: "docs/screenshots/plan-owner.png", fullPage: true });
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } }), v = await ctx.newPage();
+  v.setDefaultTimeout(15000);
+  await v.goto("/login");
+  await v.getByLabel("Email").fill("zee@e2e.test");
+  await v.getByLabel("Password").fill("green button parade");
+  await v.getByRole("button", { name: "Sign in" }).click();
+  await v.waitForURL("**/today");
+  await v.getByRole("link", { name: "Your free time ends soon. See your plan" }).click();
+  await expect(v.getByRole("heading", { name: /^Free until/ })).toBeVisible();
+  await v.screenshot({ path: "docs/screenshots/plan-mobile.png", fullPage: true });
+  expect(await v.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await v.getByRole("button", { name: "Continue with Torch, ₦5,000" }).click();
+  await v.waitForURL("**/i/*");
+  await expect(v.getByText("Torch Growth for one month, Zee Couture")).toBeVisible();
+  // The owner records the transfer they received. Only that gives the month.
+  await page.goto("/money");
+  await page.getByRole("link", { name: /Zee Couture/ }).first().click();
+  await page.getByRole("button", { name: "Record cash or transfer" }).click();
+  await page.getByRole("button", { name: "Record under my name" }).click();
+  await expect(page.getByText(/^Recorded by /)).toBeVisible();
+  await v.goto("/plan");
+  await expect(v.getByRole("heading", { name: /^Paid until/ })).toBeVisible();
+  v.on("dialog", (d) => void d.accept());
+  await v.getByRole("button", { name: "Stop my plan" }).click();
+  await expect(v.getByText(/Your plan will not continue after/)).toBeVisible();
+  await ctx.close();
+});
+
+const PAGES = ["/", "/plan", "/start", "/import", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

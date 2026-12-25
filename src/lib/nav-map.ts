@@ -35,6 +35,7 @@ export const AREAS: Area[] = [
     { href: "/commerce", label: "Store", hint: "Store sales, offers and affiliates" },
     { href: "/stock", label: "Stock", hint: "Quantities, low stock, counts and best sellers" },
     { href: "/import", label: "Bring in lists", hint: "Import products and customers from Excel, CSV, phone contacts or a pasted list" },
+    { href: "/plan", label: "Plan", hint: "What Torch costs, until when it is paid, and how to stop" },
     { href: "/start", label: "Get ready", hint: "The three steps before you can be paid" },
     { href: "/library", label: "Library", hint: "Products and media" },
     { href: "/commercial", label: "Commercials", hint: "Video commercials" },
