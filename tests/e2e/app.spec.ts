@@ -490,6 +490,32 @@ test("T28: Agent Builder: describe, review, save, activate, then @mention it in 
   await expect(page.getByRole("listbox", { name: "Mention suggestions" }).getByRole("option").first()).toContainText("Wholesale Desk");
 });
 
+test("T47: the owner adds a tool without code, sees the exact request, and gives it to an agent that asks first", async ({ page }) => {
+  await login(page);
+  page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto("/builder"); await page.getByRole("link", { name: "Your tools" }).click();
+  await page.getByRole("button", { name: "Add a tool" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Book a rider"); await page.getByLabel("When should an agent use it?").fill("Books a rider to bring a parcel to a city");
+  await page.getByLabel(/^Changes or sends something/).check(); await page.getByLabel("Method").selectOption("POST"); await page.getByLabel("Web address").fill("https://api.example.com/bookings");
+  await page.getByRole("button", { name: "Add an input" }).click(); await page.getByLabel("Input 1 name").fill("city"); await page.getByLabel("Input 1 meaning").fill("City");
+  await page.getByRole("combobox", { name: "Key", exact: true }).selectOption("bearer"); await page.getByLabel("Your key").fill("e2e-secret-key-1");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: "docs/screenshots/builder-tool-mobile.png", fullPage: true });
+  await page.getByRole("button", { name: "Save tool" }).click();
+  await expect(page.getByRole("heading", { name: /Book a rider/ })).toBeVisible();
+  await page.getByText("Test", { exact: true }).click(); await page.getByLabel("City").fill("Lagos"); await page.getByRole("button", { name: "Show what it would send" }).click();
+  await expect(page.getByText("Nothing was sent.", { exact: false })).toBeVisible(); await expect(page.getByText('{"city":"Lagos"}')).toBeVisible();
+  expect(await page.content()).not.toContain("e2e-secret-key-1");
+  await page.getByRole("button", { name: "Switch on" }).click(); await expect(page.getByRole("button", { name: "Switch off" })).toBeVisible();
+  const [a] = await sql<{ id: string }>(`SELECT id FROM custom_agents WHERE handle='wholesale-desk'`);
+  await page.goto(`/builder?a=${a!.id}`);
+  await page.getByText(/^Actions \(need your approval\)/).click(); await page.getByLabel(/^Book a rider/).check();
+  await page.getByLabel("What it may do").selectOption("ask"); await page.getByLabel(/^Goals/).fill("Parcels leave the same day");
+  await page.getByRole("button", { name: "Save new version" }).click(); await expect(page.getByText("@wholesale-desk · version 2")).toBeVisible();
+  const [c] = await sql<{ config: { tools: string[]; autonomy: string; objectives: string[] } }>(`SELECT v.config FROM custom_agent_versions v WHERE agent_id='${a!.id}' AND version=2`);
+  expect(c!.config.tools).toContain("api_book_a_rider"); expect(c!.config).toMatchObject({ autonomy: "ask", objectives: ["Parcels leave the same day"] });
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

@@ -4,7 +4,7 @@ import { AppError } from "@/lib/errors";
 import { engineGenerate, engineStream, type EngineResult, type Tier } from "@/ai/engine";
 import { AGENTS, SHARED_RULES, type AgentKey } from "./registry";
 import { executeTool, type ExecOutcome } from "./guardian";
-import { TOOLS, type ToolCtx } from "./tools";
+import { TOOLS, type AgentTool, type ToolCtx } from "./tools";
 
 const MAX_TOOL_RESULT_CHARS = 8000;
 
@@ -28,12 +28,12 @@ export function agentToolSet(ctx: AgentRunCtx, agent: AgentKey, events: ToolEven
 }
 
 /** AI SDK tools for any agent id (native or `custom:<id>`) and tool list; execution still goes through the Guardian. */
-export function toolSetFor(ctx: AgentRunCtx, agent: string, toolIds: string[], events: ToolEvent[]): ToolSet {
+export function toolSetFor(ctx: AgentRunCtx, agent: string, toolIds: string[], events: ToolEvent[], own: AgentTool<unknown>[] = []): ToolSet {
   const run = { calls: 0 };
   const tctx: ToolCtx = { ...ctx, agent, consults: { n: 0 } };
   const set: ToolSet = {};
   for (const id of toolIds) {
-    const def = TOOLS[id];
+    const def = TOOLS[id] ?? own.find((t) => t.id === id);
     if (!def) continue;
     set[id] = tool({
       description: `${def.title}. ${def.description}${def.sensitive ? " Requires the owner's approval: calling it creates an approval request, it does not perform the action." : ""}`,

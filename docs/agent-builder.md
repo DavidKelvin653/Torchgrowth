@@ -21,6 +21,9 @@ Owner-made agents that work alongside the built-in team. Page: `/builder`. Code:
 - **Status.** Drafts run only in the playground. Archived agents never run.
 - **Overlap check.** An agent whose tools all belong to one built-in agent, with mostly the same routing words and short instructions, is a duplicate. It can be saved but not activated: mention the built-in agent instead.
 
+- **What it may do.** Each agent can be limited to reading, drafts or asking first. This only narrows the brand's autonomy level.
+- **Own tools.** The owner can add HTTPS tools: see `docs/workforce-builder.md`.
+
 ## Versions
 - Every saved configuration is a new immutable version.
 - Rollback copies an earlier version into a new one, so history is never rewritten.

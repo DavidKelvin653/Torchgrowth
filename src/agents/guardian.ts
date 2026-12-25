@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors";
 import { AGENTS, type AgentKey } from "./registry";
 import { TOOLS, type ToolCtx, type ToolResult } from "./tools";
 import { gate } from "./autonomy";
+import { findTool } from "./custom-tools";
 import "./tools-ops"; // registers the Phase C operational tools
 
 /**
@@ -41,16 +42,18 @@ async function log(ctx: ToolCtx, tool: string, input: unknown, status: string, r
     [ctx.workspaceId, ctx.agent, tool, JSON.stringify(input ?? null), status, result === undefined ? null : JSON.stringify(result), error, approvalId, ctx.conversationId ?? null, ctx.missionId ?? null, ms]);
 }
 
+/** What the owner allows one custom agent. It only narrows the brand's autonomy level, never widens it. */
+export type AgentAutonomy = "read" | "draft" | "ask" | "brand";
 /** Native agents from the registry; custom agents (`custom:<id>`) from their current version, in this brand only. */
-export async function resolveAgent(workspaceId: string, key: string): Promise<{ name: string; tools: string[] } | null> {
+export async function resolveAgent(workspaceId: string, key: string): Promise<{ name: string; tools: string[]; autonomy?: AgentAutonomy; dailyCalls?: number | null } | null> {
   const native = AGENTS[key as AgentKey];
   if (native) return { name: native.name, tools: native.tools };
   const m = /^custom:([0-9a-f-]{36})$/.exec(key);
   if (!m) return null;
-  const a = await q1<{ name: string; status: string; config: { tools?: string[] } }>(`SELECT a.name, a.status, v.config FROM custom_agents a JOIN custom_agent_versions v ON v.agent_id=a.id AND v.version=a.current_version WHERE a.workspace_id=$1 AND a.id=$2`, [workspaceId, m[1]]);
+  const a = await q1<{ name: string; status: string; config: { tools?: string[]; autonomy?: AgentAutonomy; budget?: { dailyToolCalls?: number | null } } }>(`SELECT a.name, a.status, v.config FROM custom_agents a JOIN custom_agent_versions v ON v.agent_id=a.id AND v.version=a.current_version WHERE a.workspace_id=$1 AND a.id=$2`, [workspaceId, m[1]]);
   if (!a || a.status === "archived") return null;
-  const { allowedCustomTools } = await import("./custom-catalogue");
-  return { name: a.name, tools: (a.config.tools ?? []).filter((t) => allowedCustomTools().includes(t)) };
+  const allowed = await (await import("./custom-catalogue")).allowedFor(workspaceId);
+  return { name: a.name, tools: (a.config.tools ?? []).filter((t) => allowed.includes(t)), autonomy: a.config.autonomy, dailyCalls: a.config.budget?.dailyToolCalls };
 }
 
 async function preconditions(ctx: ToolCtx, toolId: string): Promise<string | null> {
@@ -58,10 +61,15 @@ async function preconditions(ctx: ToolCtx, toolId: string): Promise<string | nul
   if (!agent) return `Unknown agent "${ctx.agent}"`;
   const setting = await q1<{ enabled: boolean }>(`SELECT enabled FROM agent_settings WHERE workspace_id=$1 AND agent=$2`, [ctx.workspaceId, ctx.agent]);
   if (setting && !setting.enabled) return `${agent.name} is switched off for this workspace`;
-  const tool = TOOLS[toolId];
+  const tool = await findTool(ctx.workspaceId, toolId);
   if (!tool) return `Unknown tool "${toolId}"`;
   if (!agent.tools.includes(toolId)) return `${agent.name} is not permitted to use ${tool.title}`;
   if (tool.permission === "spend") return "Agents can never spend money or launch paid campaigns. Create and fund ads yourself in the ad platform.";
+  if ((agent.autonomy === "read" && tool.permission !== "read") || (agent.autonomy === "draft" && !["read", "draft"].includes(tool.permission))) return `${agent.name} may only ${agent.autonomy === "read" ? "read" : "read and prepare drafts"} (change it in Agent Builder)`;
+  if (agent.dailyCalls != null) {
+    const used = (await q1<{ n: number }>(`SELECT count(*)::int n FROM agent_tool_calls WHERE workspace_id=$1 AND agent=$2 AND status NOT IN ('denied','invalid') AND created_at > now() - interval '24 hours'`, [ctx.workspaceId, ctx.agent]))!.n;
+    if (used >= agent.dailyCalls) return `${agent.name} reached its limit of ${agent.dailyCalls} tool uses in 24 hours`;
+  }
   if (tool.permission === "control" || tool.permission === "publish") {
     const stop = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);
     if (stop?.value.stopped) return "Emergency stop is active: agents cannot change automation or publish";
@@ -70,7 +78,7 @@ async function preconditions(ctx: ToolCtx, toolId: string): Promise<string | nul
   }
   if (tool.permission !== "read") {
     const lim = (await q1<{ daily_action_limit: number }>(`SELECT daily_action_limit FROM agent_settings WHERE workspace_id=$1 AND agent=$2`, [ctx.workspaceId, ctx.agent]))?.daily_action_limit ?? 30;
-    const acted = await q1<{ n: number }>(`SELECT count(*)::int n FROM agent_tool_calls t WHERE t.workspace_id=$1 AND t.agent=$2 AND t.status IN ('ok','needs_approval') AND t.tool = ANY($3) AND t.created_at > now() - interval '24 hours'`,
+    const acted = await q1<{ n: number }>(`SELECT count(*)::int n FROM agent_tool_calls t WHERE t.workspace_id=$1 AND t.agent=$2 AND t.status IN ('ok','needs_approval') AND (t.tool = ANY($3) OR t.tool IN (SELECT handle FROM custom_tools WHERE workspace_id=$1 AND config->>'effect'='change')) AND t.created_at > now() - interval '24 hours'`,
       [ctx.workspaceId, ctx.agent, Object.values(TOOLS).filter((t) => t.permission !== "read").map((t) => t.id)]);
     if ((acted?.n ?? 0) >= lim) return `${agent.name} reached its limit of ${lim} actions in 24 hours (change it in AI Engine settings)`;
   }
@@ -92,14 +100,16 @@ export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknow
     await log(ctx, toolId, rawInput, "denied", undefined, denied, Date.now() - started);
     return { status: "denied", error: denied };
   }
-  const tool = TOOLS[toolId]!;
+  const tool = (await findTool(ctx.workspaceId, toolId))!;
+  if (!tool) return { status: "unavailable", error: "This tool was just switched off" };
   const parsed = tool.input.safeParse(rawInput ?? {});
   if (!parsed.success) {
     const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ");
     await log(ctx, toolId, rawInput, "invalid", undefined, msg, Date.now() - started);
     return { status: "invalid", error: msg };
   }
-  const g = await gate(ctx.workspaceId, ctx.tz, tool);
+  let g = await gate(ctx.workspaceId, ctx.tz, tool);
+  if (g.decision !== "deny" && g.decision !== "approve" && !["read", "draft"].includes(tool.permission) && (await resolveAgent(ctx.workspaceId, ctx.agent))?.autonomy === "ask") g = { decision: "approve" };
   if (g.decision === "deny") {
     await log(ctx, toolId, parsed.data, "denied", undefined, g.reason, Date.now() - started);
     return { status: "denied", error: g.reason };
@@ -122,7 +132,8 @@ export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknow
 }
 
 async function runChecked(ctx: ToolCtx, toolId: string, input: unknown, started: number, approvalId: string | null = null): Promise<ExecOutcome> {
-  const tool = TOOLS[toolId]!;
+  const tool = await findTool(ctx.workspaceId, toolId);
+  if (!tool) return { status: "unavailable", error: "This tool was just switched off" };
   try {
     const r = await tool.run(ctx, input);
     if (!r.ok) {

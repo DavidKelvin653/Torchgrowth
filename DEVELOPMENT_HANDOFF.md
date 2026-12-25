@@ -133,3 +133,8 @@ Migration 041. Read `docs/weak-networks.md`. A new daily form should use `useDra
 Migration 042. Read `docs/automation.md`. `src/domain/prepared.ts` prepares; only `act()` executes, after a person's yes (or the owner's follow-up switch for `tell` and `nudge`). A new kind of step needs a check in `run()` that reads the facts again.
 
 Next: the owner's AI Workforce Builder specification, `docs/workforce-builder-spec.md`, with its requirement matrix in `docs/workforce-builder.md`. The help guide and support line wait behind it.
+
+## Workforce Builder, steps 1 and 2 (25 Dec 2026)
+Migration 043. Read `docs/workforce-builder.md` (matrix and decisions). Own tools: `src/agents/custom-tools.ts`, ids start with `api_`; look tools up with `findTool(workspaceId, id)`, never `TOOLS[id]`, on any path that can meet an own tool. New `AgentConfig` fields need a default, because stored versions are parsed again.
+
+Next: section 14 step 3, workflows with waits, approvals, retries and traces, plus triggers. Each step must run through `executeTool`.

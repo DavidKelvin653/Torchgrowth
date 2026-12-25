@@ -4,7 +4,10 @@ import { requireWs } from "@/lib/page";
 import { getCustom, listCustom, listKnowledge, overlapReport, recentRuns, versions } from "@/agents/custom";
 import { PACKS, packConfig } from "@/agents/packs";
 import { Packs } from "./packs";
-import { catalogue as toolCatalogue } from "@/agents/custom-catalogue";
+import { catalogueFor } from "@/agents/custom-catalogue";
+import { listTools } from "@/agents/custom-tools";
+import { atLeast } from "@/lib/roles";
+import { Tools } from "./tools";
 import { catalogue as modelCatalogue } from "@/ai/gateway";
 import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
 import { AgentActions, AgentEditor, Creator, ImportAgent, KnowledgeForm, Playground, RemoveDoc, Rollback } from "./forms";
@@ -12,17 +15,23 @@ import { AgentActions, AgentEditor, Creator, ImportAgent, KnowledgeForm, Playgro
 export const metadata = { title: "Agent Builder" };
 const TONE = { active: "ok", draft: "warn", archived: "muted" } as const;
 
-export default async function Builder({ searchParams }: { searchParams: Promise<{ a?: string }> }) {
+export default async function Builder({ searchParams }: { searchParams: Promise<{ a?: string; v?: string }> }) {
   const { ws } = await requireWs();
   const sp = await searchParams;
+  if (sp.v === "tools") return (
+    <>
+      <PageHeader title="Your tools" subtitle="Connect another service with one web address. Your agents can then look things up there, or ask you before they change something." action={<Link href="/builder" className="text-sm font-medium text-ember">Back to Agent Builder</Link>} />
+      <Tools tools={await listTools(ws.id)} manage={atLeast(ws.role, "manager")} />
+    </>
+  );
   const agents = await listCustom(ws.id);
-  const tools = toolCatalogue();
+  const tools = await catalogueFor(ws.id);
   const models = (await modelCatalogue(ws.id).catch(() => [])).map((m) => ({ ref: m.ref, label: `${m.model} · ${m.provider.label}${m.builtin ? " · built-in" : ""}`, available: m.available }));
   const sel = sp.a && /^[0-9a-f-]{36}$/.test(sp.a) ? await getCustom(ws.id, sp.a).catch(() => null) : null;
   const [vers, docs, runs] = sel ? await Promise.all([versions(ws.id, sel.id), listKnowledge(ws.id, sel.id), recentRuns(ws.id, sel.id)]) : [[], [], []];
   return (
     <>
-      <PageHeader title="Agent Builder" subtitle="Create your own Torch agents in plain language. They run on your AI Engine under the same Guardian rules as the built-in team: no publishing, no spending, sensitive actions wait for your approval." />
+      <PageHeader title="Agent Builder" subtitle="Create your own Torch agents in plain language. They run on your AI Engine under the same Guardian rules as the built-in team: no publishing, no spending, sensitive actions wait for your approval." action={<Link href="/builder?v=tools" className="text-sm font-medium text-ember">Your tools</Link>} />
       <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
           <Card><CardTitle icon={<Wand2 size={20} />} title="Describe a new agent" subtitle="Torch drafts the configuration; nothing is saved until you review it." /><Creator tools={tools} models={models} /></Card>

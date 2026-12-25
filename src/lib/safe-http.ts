@@ -49,7 +49,7 @@ const guardedLookup: typeof dns.lookup = ((host: string, opts: dns.LookupOptions
 
 export type SafeResponse = { status: number; headers: http.IncomingHttpHeaders; body: string; /** When the server certificate ends, for https. */ certExpires?: Date | null };
 
-export function safeRequest(url: string, init: { method?: "GET" | "POST"; headers?: Record<string, string>; body?: string; timeoutMs?: number; maxBytes?: number } = {}): Promise<SafeResponse> {
+export function safeRequest(url: string, init: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; headers?: Record<string, string>; body?: string; timeoutMs?: number; maxBytes?: number } = {}): Promise<SafeResponse> {
   const u = checkEndpoint(url);
   const timeoutMs = init.timeoutMs ?? 20000, maxBytes = init.maxBytes ?? 256 * 1024;
   const mod = u.protocol === "https:" ? https : http;

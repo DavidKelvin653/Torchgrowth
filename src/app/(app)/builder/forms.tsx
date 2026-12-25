@@ -7,8 +7,8 @@ import { Form, ErrorText, useAction, useApi } from "@/components/client";
 type Tool = { id: string; title: string; description: string; permission: string; sensitive: boolean };
 type Model = { ref: string; label: string; available: boolean };
 type Config = {
-  role: string; personality: { tone: string; traits: string[] }; instructions: string; tools: string[]; modelRef: string | null; tier: "light" | "strong"; keywords: string[];
-  budget: { dailyTokens: number | null; monthlyCostUsd: number | null }; collaboration: { mentions: boolean; team: boolean; debate: boolean; consult: boolean; autoRoute: boolean }; knowledge: { enabled: boolean; maxChunks: number };
+  role: string; personality: { tone: string; traits: string[] }; instructions: string; objectives: string[]; measures: string[]; autonomy: "read" | "draft" | "ask" | "brand"; tools: string[]; modelRef: string | null; tier: "light" | "strong"; keywords: string[];
+  budget: { dailyTokens: number | null; monthlyCostUsd: number | null; dailyToolCalls: number | null }; collaboration: { mentions: boolean; team: boolean; debate: boolean; consult: boolean; autoRoute: boolean }; knowledge: { enabled: boolean; maxChunks: number };
 };
 type Draft = { handle: string; name: string; icon: string; color: string; config: Config };
 type Overlap = { agent: string; name: string; toolCover: number; keywordCover: number; verdict: string }[];
@@ -41,7 +41,11 @@ export function Creator({ tools, models }: { tools: Tool[]; models: Model[] }) {
 function AgentForm({ initial, tools, models, submitLabel, busy, error, withHandle, onSubmit, onCancel }: {
   initial: Draft; tools: Tool[]; models: Model[]; submitLabel: string; busy: boolean; error: string | null; withHandle?: boolean; onSubmit: (d: Draft & { note?: string }) => void; onCancel?: () => void;
 }) {
-  const [d, setD] = useState<Draft>(initial);
+  // A tool that is switched off right now cannot be saved with the agent, so it is taken out in plain sight.
+  const gone = initial.config.tools.filter((t) => !tools.some((x) => x.id === t));
+  const [d, setD] = useState<Draft>({ ...initial, config: { ...initial.config, tools: initial.config.tools.filter((t) => !gone.includes(t)) } });
+  const [goals, setGoals] = useState(initial.config.objectives.join("\n")), [measures, setMeasures] = useState(initial.config.measures.join("\n"));
+  const lines = (t: string) => t.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 5);
   const [note, setNote] = useState("");
   const c = d.config;
   const set = (patch: Partial<Config>) => setD({ ...d, config: { ...c, ...patch } });
@@ -49,7 +53,7 @@ function AgentForm({ initial, tools, models, submitLabel, busy, error, withHandl
   const groups = ["read", "draft", "control"].map((p) => ({ p, items: tools.filter((t) => t.permission === p) }));
   const num = (v: string) => (v.trim() === "" ? null : Number(v));
   return (
-    <Form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); onSubmit({ ...d, ...(note ? { note } : {}) }); }}>
+    <Form className="space-y-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); onSubmit({ ...d, config: { ...c, objectives: lines(goals), measures: lines(measures) }, ...(note ? { note } : {}) }); }}>
       <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-2">
         <label className="label">Icon<input className="input text-center" value={d.icon} maxLength={4} onChange={(e) => setD({ ...d, icon: e.target.value })} /></label>
         <label className="label">Name<input className="input" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} required minLength={2} maxLength={60} /></label>
@@ -64,6 +68,10 @@ function AgentForm({ initial, tools, models, submitLabel, busy, error, withHandl
         <label className="label">Traits (comma-separated)<input className="input" value={c.personality.traits.join(", ")} onChange={(e) => set({ personality: { ...c.personality, traits: e.target.value.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 5) } })} /></label>
       </div>
       <label className="label">Instructions<textarea className="input !min-h-[140px]" value={c.instructions} onChange={(e) => set({ instructions: e.target.value })} required minLength={20} maxLength={4000} /></label>
+      <label className="label">Goals (one per line, up to 5)<textarea className="input" rows={2} value={goals} onChange={(e) => setGoals(e.target.value)} /></label>
+      <label className="label">How you will judge its work (one per line, up to 5)<textarea className="input" rows={2} value={measures} onChange={(e) => setMeasures(e.target.value)} /></label>
+      <label className="label">What it may do<select className="input" value={c.autonomy} onChange={(e) => set({ autonomy: e.target.value as Config["autonomy"] })}><option value="read">Only read and advise</option><option value="draft">Read and prepare drafts</option><option value="ask">Ask you before every action</option><option value="brand">Follow the brand&apos;s autonomy level</option></select></label>
+      {gone.length > 0 && <p className="text-sm text-warn">Not available now and left out when you save: {gone.join(", ")}</p>}
       <fieldset className="rounded-[12px] border border-white/10 p-2.5"><legend className="label px-1">Tools and permissions ({c.tools.length}/25)</legend>
         {groups.map((g) => g.items.length ? <details key={g.p} open={g.p === "read"}><summary className="cursor-pointer py-1 font-semibold capitalize">{g.p === "read" ? "Read data" : g.p === "draft" ? "Create drafts" : "Actions (need your approval)"} · {g.items.filter((t) => c.tools.includes(t.id)).length} chosen</summary>
           <div className="grid gap-1 sm:grid-cols-2">{g.items.map((t) => <label key={t.id} className="flex items-start gap-2" title={t.description}><input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[#FF6A27]" checked={c.tools.includes(t.id)} onChange={() => flip(t.id)} /><span className="min-w-0">{t.title}{t.sensitive ? <span className="text-xs text-warn"> · approval</span> : null}</span></label>)}</div></details> : null)}
@@ -77,6 +85,7 @@ function AgentForm({ initial, tools, models, submitLabel, busy, error, withHandl
       <div className="grid grid-cols-2 gap-2">
         <label className="label">Daily token limit<input className="input" inputMode="numeric" value={c.budget.dailyTokens ?? ""} onChange={(e) => set({ budget: { ...c.budget, dailyTokens: num(e.target.value) } })} placeholder="none" /></label>
         <label className="label">Monthly cost limit ($)<input className="input" inputMode="decimal" value={c.budget.monthlyCostUsd ?? ""} onChange={(e) => set({ budget: { ...c.budget, monthlyCostUsd: num(e.target.value) } })} placeholder="none" /></label>
+        <label className="label">Tool uses a day<input className="input" inputMode="numeric" value={c.budget.dailyToolCalls ?? ""} onChange={(e) => set({ budget: { ...c.budget, dailyToolCalls: num(e.target.value) } })} placeholder="none" /></label>
       </div>
       <fieldset className="grid gap-1 sm:grid-cols-2"><legend className="label">Collaboration</legend>
         {([["mentions", "Can be @mentioned in the Arena"], ["team", "Joins Team Arena"], ["debate", "Joins Debate Arena"], ["consult", "Can be consulted / consult others"], ["autoRoute", "Arena may route matching requests to it"]] as const).map(([k, l]) =>

@@ -90,7 +90,7 @@ describe("the three steps", () => {
     expect(made[0]).toMatchObject({ number: "INV-0001", whatsapp: expect.stringMatching(/^https:\/\/wa\.me\/2348030000001\?text=/) }); expect(made[0].text).toContain("₦90,000");
     expect(await publicDoc((await getDoc(w, made[0].id)).invoice.public_token)).toMatchObject({ total: "9000000", status: "sent" });
     expect(steps(await setupOf(w)).every((x) => x.done)).toBe(true); expect(await landing(r.userId)).toBe("/today"); expect(await q(`SELECT 1 FROM outbound_messages`)).toHaveLength(0);
-    const seen = await listNewBusinesses(); expect(seen).toMatchObject([{ name: "Kemi Styles", minutes: 0 }]); expect(JSON.stringify(seen)).not.toMatch(/Ada Obi|GTBank|90/);
+    const seen = await listNewBusinesses(); expect(seen).toMatchObject([{ name: "Kemi Styles", minutes: 0 }]); expect(JSON.stringify(seen.map((s) => ({ ...s, id: "" })))).not.toMatch(/Ada Obi|GTBank|90,?000/); // a random id may hold any digits
     await expect(firstInvoice(home, owner, b)).rejects.toThrow(/not found/i); expect(await q(`SELECT 1 FROM invoices WHERE workspace_id=$1`, [home])).toHaveLength(0);
   });
   it("saves the address and hours as facts the owner confirmed", async () => {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { authed, limit, wsOf } from "@/lib/api";
 import { AppError } from "@/lib/errors";
+import { rollbackTool, saveTool, setToolStatus, testTool } from "@/agents/custom-tools";
 import { AgentConfig, addKnowledge, createCustom, draftFromDescription, duplicate, exportCustom, importCustom, overlapReport, removeKnowledge, rollback, runCustom, setStatus, updateCustom } from "@/agents/custom";
 
 export const maxDuration = 120;
@@ -29,6 +30,10 @@ export const POST = authed(async ({ req, user }) => {
       const r = await runCustom(ctx, id.parse(b.id), { messages: [{ role: "user", content: z.string().trim().min(1).max(4000).parse(b.message) }], trigger: "playground", version: typeof b.version === "number" ? b.version : undefined });
       return { text: r.text, version: r.version, model: r.model, provider: r.providerLabel, usage: r.usage, tools: r.toolEvents.map((e) => ({ tool: e.tool, status: e.outcome.status })), withheldTools: r.withheldTools, knowledge: r.knowledge };
     }
+    case "tool.save": return saveTool(ws.id, user.id, b.tool);
+    case "tool.status": return setToolStatus(ws.id, user.id, id.parse(b.id), z.enum(["active", "off"]).parse(b.status));
+    case "tool.rollback": return rollbackTool(ws.id, user.id, id.parse(b.id), z.number().int().min(1).parse(b.version));
+    case "tool.test": await limit(user, "tool test", 60, 3600); return testTool(ws.id, user.id, id.parse(b.id), b.input);
     default: throw new AppError("UNKNOWN_OP", "Unknown operation", 400);
   }
 });
