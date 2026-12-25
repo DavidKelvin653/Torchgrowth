@@ -8,21 +8,21 @@ import { DeleteWorkspace, NewWorkspace, WorkspaceSettings } from "./settings";
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const { ws } = await pageContext();
+  const { ws, user } = await pageContext(), runs = user.role === "owner";
   const e = env();
   const ai = aiDescription();
-  const auditRows = ws ? await q<{ actor: string; action: string; entity_type: string | null; created_at: Date }>(`SELECT actor, action, entity_type, created_at FROM audit_events WHERE workspace_id=$1 OR workspace_id IS NULL ORDER BY created_at DESC LIMIT 25`, [ws.id]) : [];
+  const auditRows = ws ? await q<{ actor: string; action: string; entity_type: string | null; created_at: Date }>(`SELECT actor, action, entity_type, created_at FROM audit_events WHERE workspace_id=$1 OR ($2 AND workspace_id IS NULL) ORDER BY created_at DESC LIMIT 25`, [ws.id, runs]) : [];
   const usage = ws ? await q<{ provider: string; units: string; unit_name: string }>(`SELECT provider, sum(units)::text AS units, unit_name FROM usage_ledger WHERE workspace_id=$1 AND created_at > now() - interval '30 days' GROUP BY 1,3`, [ws.id]) : [];
   const b = (ws?.brand_settings ?? {}) as Record<string, unknown>;
   return (
     <>
-      <PageHeader title="Settings" subtitle="Workspace, brand kit, publishing safety and cost policy." />
+      <PageHeader title="Settings" subtitle={runs ? "Workspace, brand kit, publishing safety and cost policy." : "Your business and brand kit."} />
       <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
         <div className="space-y-4">
           {ws ? (
             <WorkspaceSettings ws={{ id: ws.id, name: ws.name, timezone: ws.timezone, dailyPostCap: ws.daily_post_cap, brandName: String(b.brandName ?? ""), audience: String(b.audience ?? ""), tone: String(b.tone ?? ""), defaultCta: String(b.defaultCta ?? ""), defaultHashtags: ((b.defaultHashtags as string[]) ?? []).join(" "), forbiddenClaims: ((b.forbiddenClaims as string[]) ?? []).join("\n"), approvedTips: ((b.approvedTips as string[]) ?? []).join("\n"), accentColor: String(b.accentColor ?? "#FF6A27") }} />
-          ) : <Card><p>Create your first workspace to begin.</p></Card>}
-          <NewWorkspace defaultTz={e.APP_DEFAULT_TIMEZONE} />
+          ) : <Card><p>{runs ? "Create your first workspace to begin." : "You have no business here. Ask the person who gave you access for a new link."}</p></Card>}
+          {runs && <NewWorkspace defaultTz={e.APP_DEFAULT_TIMEZONE} />}
           {ws && <DeleteWorkspace id={ws.id} name={ws.name} />}
           <Card>
             <CardTitle title="Audit log" subtitle="Recent security-relevant actions (redacted)." />
@@ -30,7 +30,7 @@ export default async function SettingsPage() {
           </Card>
         </div>
         <div className="space-y-4">
-          <Card>
+          {runs && <Card>
             <CardTitle title="Publishing safety" />
             <ul className="space-y-2 text-sm">
               <li className="flex justify-between gap-2">LinkedIn app configured {linkedinConfigured() ? <Badge tone="ok">yes</Badge> : <Badge tone="warn">no</Badge>}</li>
@@ -39,7 +39,7 @@ export default async function SettingsPage() {
               <li className="flex justify-between gap-2">Mock provider {mockProviderAllowed() ? <Badge tone="warn">enabled (dev only)</Badge> : <Badge>off</Badge>}</li>
               <li className="flex justify-between gap-2">Missed-post grace window <Badge>{e.SCHEDULE_GRACE_MINUTES} min</Badge></li>
             </ul>
-          </Card>
+          </Card>}
           <Card>
             <CardTitle title="AI and cost policy" />
             <p className="text-sm">{ai.label}</p>

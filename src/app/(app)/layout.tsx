@@ -8,6 +8,7 @@ import { AreaTabs, BottomNav, CommandPalette, ProfileMenu, SearchTrigger, SideNa
 import { Badge } from "@/components/ui";
 import { Tour } from "@/components/tour";
 import { ROLE_INFO } from "@/lib/roles";
+import { setupOf, steps } from "@/domain/setup";
 import { LogoutButton } from "./logout-button";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +32,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const worker = await workerStatus();
   const unread = ws ? await q1<{ n: number }>(`SELECT count(*)::int n FROM notifications WHERE workspace_id=$1 AND read_at IS NULL`, [ws.id]) : null;
   const stop = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);
-  const checklist = ws ? await setupChecklist(ws.id) : [];
+  // A business that joined by itself gets its own three steps, not the set-up of this installation.
+  const guest = ws ? await setupOf(ws.id) : null, own = Boolean(guest?.signedUp), checklist = ws ? (own ? steps(guest!) : await setupChecklist(ws.id)) : [];
   const done = checklist.filter((c) => c.done).length;
   const prefs = await q1<{ pins: string[]; tour_done: boolean }>(`SELECT pins, tour_done FROM user_prefs WHERE user_id=$1`, [user.id]);
   const pins = prefs?.pins ?? [];
@@ -62,7 +64,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           )}
           {checklist.length > 0 && done < checklist.length && (
-            <Link href="/launch" className="mt-auto hidden shrink-0 rounded-[12px] border border-line p-3 hover:border-ember/50 lg:block">
+            <Link href={own ? "/start" : "/launch"} className="mt-auto hidden shrink-0 rounded-[12px] border border-line p-3 hover:border-ember/50 lg:block">
               <span className="flex justify-between text-sm font-medium">Finish setup <span className="text-muted">{done}/{checklist.length}</span></span>
               <span className="progress mt-2 block !h-1.5" role="progressbar" aria-valuemin={0} aria-valuemax={checklist.length} aria-valuenow={done} aria-label="Setup progress"><span style={{ width: `${(done / checklist.length) * 100}%` }} /></span>
               <span className="mt-2 block text-xs text-muted">Next: {checklist.find((c) => !c.done)?.label}</span>
@@ -82,7 +84,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <div className="lg:hidden"><SearchTrigger /></div>
               <InstallButton />
               {stop?.value.stopped && <Badge tone="bad">Publishing stopped</Badge>}
-              <Link href="/dashboard" className="hidden sm:block" title={worker.lastSeenAt ? `Last heartbeat ${worker.lastSeenAt.toISOString()}` : "No heartbeat yet"}>{workerBadge}</Link>
+              {(!own || worker.state !== "online") && <Link href="/dashboard" className="hidden sm:block" title={worker.lastSeenAt ? `Last heartbeat ${worker.lastSeenAt.toISOString()}` : "No heartbeat yet"}>{workerBadge}</Link>}
               <Link href="/dashboard#notifications" className="relative grid size-11 place-items-center rounded-full text-muted hover:bg-elevated hover:text-fg" aria-label={`Notifications${unread?.n ? `, ${unread.n} unread` : ""}`}>
                 <Bell size={20} />
                 {!!unread?.n && <span className="absolute right-2 top-2 grid min-w-4 place-items-center rounded-full bg-ember px-1 text-[10px] font-bold text-black">{unread.n > 9 ? "9+" : unread.n}</span>}
@@ -94,7 +96,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </div>
       <CommandPalette />
-      {ws && <Tour done={prefs?.tour_done ?? false} />}
+      {ws && <Tour done={prefs?.tour_done ?? own} />}
       <BottomNav decisions={decisions} />
     </AppProvider>
   );

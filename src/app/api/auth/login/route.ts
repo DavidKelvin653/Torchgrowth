@@ -4,6 +4,7 @@ import { q1 } from "@/lib/db";
 import { cookieOptions, createSession, rateLimit, SESSION_COOKIE, verifyPassword } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { env } from "@/lib/env";
+import { landing } from "@/domain/signup";
 
 const Body = z.object({ email: z.string().email().max(200), password: z.string().min(1).max(500) });
 
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
   }
   const s = await createSession(user.id);
   await audit({ actor: `user:${user.id}`, action: "auth.login", metadata: { ip } });
-  const res = NextResponse.json({ ok: true });
+  const res = NextResponse.json({ ok: true, to: await landing(user.id) });
   res.cookies.set(SESSION_COOKIE, s.token, cookieOptions(s.expires));
   return res;
 }

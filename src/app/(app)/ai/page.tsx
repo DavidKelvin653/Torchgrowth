@@ -18,7 +18,7 @@ export const metadata = { title: "AI Engine" };
 const n = (x: number) => x.toLocaleString("en-GB");
 
 export default async function AiEnginePage() {
-  const { ws } = await requireWs();
+  const { ws, user } = await requireWs();
   const [providers, report, settings, limits, models, cat, builtin] = await Promise.all([listProviders(ws.id), usageReport(ws.id), agentSettings(ws.id), listLimits(ws.id), listModels(ws.id), catalogue(ws.id), builtinStatus()]);
   const allowBuiltin = (await q1<{ allow_builtin: boolean }>(`SELECT allow_builtin FROM ai_budgets WHERE workspace_id=$1`, [ws.id]))?.allow_builtin ?? false;
   const catOptions = cat.map((c) => ({ ref: c.ref, label: `${c.label} (${c.tier}${c.vision ? ", images" : ""}${c.builtin ? ", built-in" : ""})` }));
@@ -79,7 +79,7 @@ export default async function AiEnginePage() {
         <Card>
           <CardTitle title="Built-in models" subtitle="Models funded by whoever runs this installation. Off unless the server enables them and sets an installation-wide monthly spending cap." />
           <p className="text-sm"><Badge tone={builtin.enabled ? "ok" : "muted"}>{builtin.enabled ? "Available" : "Off"}</Badge> <span className="text-muted">{builtin.reason}</span></p>
-          {builtin.enabled && <BuiltinToggle allow={allowBuiltin} />}
+          {builtin.enabled && user.role === "owner" && <BuiltinToggle allow={allowBuiltin} />}
           <p className="mt-2 text-xs text-muted">Credentials for built-in models stay on the server and are never shown. Consumer subscriptions (e.g. a chat app plan) do not include API access; built-in models use API keys the installation owner pays for.</p>
         </Card>
         <Card>

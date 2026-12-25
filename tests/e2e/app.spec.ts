@@ -1052,7 +1052,72 @@ test("T41: fashion pack, from set-up to a gown that is ready, on a phone", async
   await guest.context().close();
 });
 
-const PAGES = ["/", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
+test("T42: a new business signs up on a phone and has an invoice to share, with nothing of the owner in sight", async ({ page, browser }) => {
+  await login(page);
+  page.setDefaultTimeout(15000);
+  await page.goto("/people");
+  await page.getByRole("button", { name: "Make a sign-up link" }).click();
+  const link = await page.getByLabel("Sign-up link", { exact: true }).inputValue();
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, timezoneId: "Africa/Lagos" }), v = await ctx.newPage();
+  v.setDefaultTimeout(15000);
+  const issues: string[] = [];
+  v.on("console", (m) => { if (m.type() === "error") issues.push(m.text().slice(0, 600)); });
+  v.on("pageerror", (e) => issues.push(String(e).slice(0, 600)));
+  await v.goto(link);
+  await expect(v.locator("form:not([inert])")).toBeVisible(); // a picture taken earlier changes the page while it loads
+  await v.screenshot({ path: "docs/screenshots/signup-mobile.png", fullPage: true });
+  await v.getByLabel("Name of your business").fill("Zee Couture");
+  await v.getByLabel("What do you do?").selectOption({ label: "I sew or sell clothes" });
+  await v.getByLabel("Your email").fill("zee@e2e.test");
+  await v.getByLabel("Password", { exact: true }).fill("purple thread market");
+  await v.getByRole("button", { name: "Create my account" }).click();
+  await v.waitForURL("**/start");
+  expect(issues).toEqual([]);
+  await expect(v.getByRole("heading", { name: "Welcome, Zee Couture" })).toBeVisible();
+  await expect(v.getByText("Money Mechanics")).toHaveCount(0);
+  await v.getByLabel("Paste your price list").fill("PRICES:\nBoubou gown 45,000\nKaftan 20k-25k\nHead tie ₦5k");
+  await v.getByRole("button", { name: "Read my list" }).click();
+  await expect(v.getByText("More than one price, so write the right one. You wrote: Kaftan 20k-25k")).toBeVisible();
+  await v.screenshot({ path: "docs/screenshots/start-list-mobile.png", fullPage: true });
+  await v.getByLabel("Price of item 2").fill("22000");
+  await v.getByRole("button", { name: "Save 3 items" }).click();
+  await v.getByLabel("Bank", { exact: true }).fill("GTBank");
+  await v.getByLabel("Account number").fill("0123456789");
+  await v.getByLabel("Name on the account").fill("Zee Couture");
+  await v.getByRole("button", { name: "Save without reminders" }).click();
+  await v.getByLabel("Customer's name").fill("Amaka Eze");
+  await v.getByLabel("Their WhatsApp number").fill("0803 000 0042");
+  await v.getByLabel("What are they buying?").selectOption({ label: "Kaftan, ₦22,000" });
+  await v.screenshot({ path: "docs/screenshots/start-invoice-mobile.png", fullPage: true });
+  await v.getByRole("button", { name: "Make the invoice for ₦22,000" }).click();
+  await expect(v.getByRole("heading", { name: "You are ready" })).toBeVisible();
+  expect(await v.getByRole("link", { name: "Share on WhatsApp" }).getAttribute("href")).toContain("https://wa.me/2348030000042?text=");
+  await v.screenshot({ path: "docs/screenshots/start-ready-mobile.png", fullPage: true });
+  await v.goto("/settings");
+  await expect(v.getByText("Publishing safety")).toHaveCount(0);
+  await expect(v.getByText("auth.login")).toHaveCount(0);
+  const refused = await v.evaluate(async () => (await fetch("/api/signup", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status);
+  expect(refused).toBe(403);
+  await v.goto("/import");
+  await v.getByLabel("Paste names and phone numbers").fill("Kemi 0803 000 0043\nAmaka 08030000042");
+  await v.getByRole("button", { name: "Read my list" }).last().click();
+  await v.getByRole("button", { name: "Save 2 customers" }).click();
+  await expect(v.getByText("1 customer added. 1 were already in Torch.")).toBeVisible();
+  for (const p of ["/start", "/import", "/today", "/orders/fashion", "/orders/new", "/money", "/"]) { await v.goto(p); expect(await v.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), p).toBeLessThanOrEqual(1); }
+  // The owner sees how far they got, and can help with a lost password.
+  await page.goto("/people");
+  await expect(page.getByText(/zee@e2e.test.*First invoice after \d+ minute/)).toBeVisible();
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "New password link for zee@e2e.test" }).click();
+  const reset = await page.getByLabel(/^Password link for zee/).inputValue();
+  await v.goto(reset);
+  await v.getByLabel("Password", { exact: true }).fill("green button parade");
+  await v.getByRole("button", { name: "Save and sign in" }).click();
+  await v.waitForURL("**/today");
+  await ctx.close();
+});
+
+const PAGES = ["/", "/start", "/import", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

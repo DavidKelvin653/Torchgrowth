@@ -34,6 +34,8 @@ export const AREAS: Area[] = [
     { href: "/money", label: "Money", hint: "Invoices, payments, who owes you and expenses" },
     { href: "/commerce", label: "Store", hint: "Store sales, offers and affiliates" },
     { href: "/stock", label: "Stock", hint: "Quantities, low stock, counts and best sellers" },
+    { href: "/import", label: "Bring in lists", hint: "Import products and customers from Excel, CSV, phone contacts or a pasted list" },
+    { href: "/start", label: "Get ready", hint: "The three steps before you can be paid" },
     { href: "/library", label: "Library", hint: "Products and media" },
     { href: "/commercial", label: "Commercials", hint: "Video commercials" },
     { href: "/youtube", label: "YouTube", hint: "YouTube Studio" },

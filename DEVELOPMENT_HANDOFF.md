@@ -104,6 +104,14 @@ Built ahead of the paid pilot (stage 4) because the owner said "Just build other
 - Forms: GitHub's run showed that a choice made before a page's code was running was lost. Every client form now uses `Form` from `src/components/client.tsx`, which cannot be touched until it works (T40). Use it for new forms.
 Checks: unit+integration 522/522 (62 files), E2E 27/27, build, types and lint pass. Yes tests for stages 1 to 5: **not passed** (need live customers, money and speakers).
 
+## Part 6, first part: sign-up, guided set-up and lists (25 Dec 2026, branch `business-builder`)
+Details: `docs/sign-up.md`. Owner's rule for this part: Torch is for automation, so ask little and prepare the rest.
+- Migration 037; `src/domain/signup.ts`, `src/domain/setup.ts`, `src/lib/{intake,tenancy,public-form}.ts`; pages `/join/[token]`, `/reset/[token]`, `/start`, `/import`; "New businesses" on `/people`.
+- Closed on the way: the installation-wide activity log was visible to every brand; any brand owner could switch on the server owner's paid AI; a brand could point its AI address inside the server; captions could use the server owner's AI key for any brand.
+- Tests: `tests/unit/intake.test.ts`, `tests/integration/signup.test.ts`, E2E T42. 572 unit+integration, 29 E2E, all simulated.
+- Next in Part 6: plans and billing (needs the owner's prices and approval), assigned chats, support, data export and account closing. Photo reading and email checks wait for a real AI model and email sending.
+- NOT PASSED: the one-hour test with a real new business; Yes tests for stages 1 to 6. The production backup still blocks the release.
+
 ## Stage 6, first part: fashion pack (25 Dec 2026, branch `business-builder`)
 Built: `/orders/fashion` set-up, stages and promised dates on orders, usual deposit, team notes, rider, "Tell the customer", measurements, quick replies, sizes by colours in stock, `/today`, example orders, Fashion Desk agent starter, Fashion website type, "late orders" in opportunities. Migration 036. Guide and rules: `docs/fashion-pack.md`.
 Checks: 536/536 unit and integration, 28/28 browser, production build. All simulated. No real vendor, WhatsApp, Paystack or AI model was used, so the stage 6 Yes test is not passed.

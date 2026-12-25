@@ -1,3 +1,4 @@
+import { assertAiAddress } from "@/lib/tenancy";
 import { z } from "zod";
 import { q, q1, tx } from "@/lib/db";
 import { encryptSecret } from "@/lib/crypto";
@@ -56,6 +57,7 @@ export async function listProviders(workspaceId: string): Promise<ProviderView[]
 
 export async function createProvider(workspaceId: string, userId: string, raw: unknown) {
   const b = ProviderCreate.parse(raw);
+  await assertAiAddress(userId, b.kind, Boolean(b.baseUrl));
   const baseUrl = checkBaseUrl(b.kind, b.baseUrl);
   if (PROVIDER_META[b.kind].needsKey && !b.apiKey) throw new AppError("AI_KEY_REQUIRED", `${PROVIDER_META[b.kind].label} needs an API key`, 422);
   return tx(async (c) => {
@@ -79,6 +81,7 @@ export async function updateProvider(workspaceId: string, userId: string, id: st
   const b = ProviderPatch.parse(raw);
   const cur = await q1<ProviderRow>(`SELECT * FROM ai_providers WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
   if (!cur) throw notFound("AI provider");
+  if (b.baseUrl !== undefined) await assertAiAddress(userId, cur.kind, Boolean(b.baseUrl));
   const baseUrl = b.baseUrl !== undefined ? checkBaseUrl(cur.kind, b.baseUrl) : cur.base_url;
   await tx(async (c) => {
     await q(`UPDATE ai_providers SET label=COALESCE($3,label), base_url=$4, light_model=COALESCE($5,light_model), strong_model=COALESCE($6,strong_model),

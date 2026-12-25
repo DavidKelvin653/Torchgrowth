@@ -1,5 +1,6 @@
 import { env } from "@/lib/env";
 import { q } from "@/lib/db";
+import { isGuestBrand } from "@/lib/tenancy";
 import { log } from "@/lib/log";
 import { GeneratedContent, type Angle, type BrandKit, type ProductFacts } from "./types";
 import { checkCaption, normalizeCaption, normalizeHashtags } from "./validate";
@@ -28,7 +29,8 @@ const SYSTEM = `You write professional LinkedIn posts for a business. Rules you 
  * Base URL is administrator configuration (env), never taken from user input.
  */
 export async function aiContent(workspaceId: string, product: ProductFacts, brand: BrandKit, angle: Angle): Promise<GeneratedContent | null> {
-  if (!aiConfigured()) return null;
+  // The server's own model is paid by its owner, so businesses that signed up themselves use the free templates or their own key.
+  if (!aiConfigured() || (await isGuestBrand(workspaceId))) return null;
   const e = env();
   const data = {
     brandName: brand.brandName,
