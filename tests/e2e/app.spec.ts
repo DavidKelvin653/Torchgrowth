@@ -336,7 +336,7 @@ async function fakeModelServer(reply: string | ((body: { messages?: { role: stri
       const system = JSON.stringify(j.messages ?? []);
       requests.push({ model: j.model, stream: Boolean(j.stream), tools: (j.tools ?? []).length, system });
       const text = typeof reply === "string" ? reply : reply(j);
-      const usage = { prompt_tokens: 321, completion_tokens: 45, total_tokens: 366 };
+      const sent = Math.min(321, Math.floor(system.length / 4)), usage = { prompt_tokens: sent, completion_tokens: 45, total_tokens: sent + 45 }; // never more than was sent, or the spending guard suspends the provider
       if (!j.stream) return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: "c1", object: "chat.completion", created: 1, model: j.model, choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }], usage }));
       res.writeHead(200, { "content-type": "text/event-stream" });
       const chunk = (delta: object, finish: string | null = null, u?: object) => `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }], ...(u ? { usage: u } : {}) })}\n\n`;
@@ -520,7 +520,7 @@ test("T48: the owner builds a workflow on a phone, tries it out, and it waits fo
   await login(page);
   page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 });
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.goto("/workflows"); await fits(); await page.screenshot({ path: "docs/screenshots/workflows-mobile.png", fullPage: true });
+  await page.goto("/workflows"); await expect(page.locator("main form").first()).not.toHaveAttribute("inert"); await fits(); await page.screenshot({ path: "docs/screenshots/workflows-mobile.png", fullPage: true });
   await page.getByRole("link", { name: "New workflow" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Rider for Lagos");
   const agent = page.getByRole("combobox", { name: "Agent that does the work" }); await agent.selectOption({ value: await agent.locator("option", { hasText: "Wholesale Desk" }).getAttribute("value") as string });
@@ -537,6 +537,28 @@ test("T48: the owner builds a workflow on a phone, tries it out, and it waits fo
   await page.getByRole("button", { name: "Yes", exact: true }).click(); await page.getByText("Waits for your approval in").getByRole("link").click({ timeout: 40000 });
   await expect(page.getByText('in the workflow "Rider for Lagos"', { exact: false })).toBeVisible(); await page.getByRole("button", { name: "Reject" }).first().click();
   await expect(async () => { const [r] = await sql<{ status: string; outcome: string }>(`SELECT r.status, r.outcome FROM workflow_runs r JOIN workflows w ON w.id=r.workflow_id WHERE w.name='Rider for Lagos' AND NOT r.dry`); expect(r).toMatchObject({ status: "failed", outcome: expect.stringContaining("You said no") }); }).toPass({ timeout: 40000 });
+});
+
+test("T49: one sentence becomes an agent with a workflow and tests, and one tap switches it on (SIMULATED model server)", async ({ page }) => {
+  const st = (o: object) => ({ id: "", title: "", kind: "", inside: "", part: "", tool: "", input: [], text: "", list: "", left: "", op: "", right: "", number: 0, event: "", contact: "", answer: "", ...o }), start = { kind: "schedule", time: "08:10", days: [1, 2, 3, 4, 5], hours: 0, event: "" };
+  const work = { name: "Morning look at late orders", goal: "No customer waits without news", start, steps: [st({ id: "find", title: "Look at orders", kind: "tool", tool: "orders_list" }), st({ id: "any", title: "Is something late?", kind: "agent", text: "Is an order late? {{steps.find.data}}", answer: "yesno" }), st({ id: "late", title: "Only when late", kind: "if", left: "{{steps.any.yes}}", op: "is", right: "true" }), st({ id: "ok", title: "You read the message", kind: "ask", inside: "late", part: "then", text: "{{steps.any.text}}", number: 24, answer: "stop" })] };
+  const design = { summary: "I will look at your orders every weekday and prepare a message when one is late.", useAgent: "", agent: { handle: "order-watch", name: "Order Watch", icon: "⏰", role: "Watches orders that are late", tone: "friendly", traits: ["calm"], instructions: "Look at the orders and write kind, short messages for the owner to check.", goals: ["No late order without news"], measures: [], tools: ["orders_list"], keywords: ["late"] }, work: [{ name: work.name, goal: work.goal, start, what: "Look, judge, ask", tools: ["orders_list"] }], tests: [{ name: "Late orders", message: "Which orders are late?", mentions: [], avoids: ["discount"], tool: "", rule: "Speaks about orders." }], missing: [{ what: "Courier tracking", why: "No tool reads your courier's website" }] };
+  const model = await fakeModelServer((b) => { const x = JSON.stringify(b.messages ?? []); return x.includes("You turn a business owner") ? JSON.stringify(design) : x.includes("You write one workflow") ? JSON.stringify(x.includes("Wait only five hours") ? { ...work, steps: work.steps.map((s) => (s.id === "ok" ? { ...s, number: 5 } : s)) } : work) : x.includes("You check one answer") ? JSON.stringify({ met: true, why: "It keeps the rule." }) : "I see no late orders today."; });
+  try {
+    await login(page); page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 });
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await sql(`UPDATE ai_providers SET base_url='${model.url}', enabled=true, suspended_at=NULL`);
+    await page.goto("/builder"); await page.getByLabel("What should happen by itself?").fill("Every morning look at late orders and write me a message for each customer"); await page.getByRole("button", { name: "Write a plan" }).click();
+    await expect(page.getByRole("heading", { name: "Order Watch" })).toBeVisible({ timeout: 40000 }); await expect(page.getByText("Courier tracking")).toBeVisible(); await fits(); await page.screenshot({ path: "docs/screenshots/builder-plan-mobile.png", fullPage: true });
+    expect(await sql(`SELECT 1 FROM custom_agents WHERE handle='order-watch'`)).toHaveLength(0);
+    await page.getByRole("button", { name: "Create and test it" }).click(); await expect(page.getByText("3 of 3 tests are fine", { exact: false })).toBeVisible({ timeout: 40000 }); await expect(page.getByText("Tried out. Nothing was sent or changed.")).toBeVisible({ timeout: 40000 }); await fits();
+    await page.getByRole("button", { name: "Switch it on" }).click(); await expect(page.getByText("Everything is on.", { exact: false })).toBeVisible(); await page.screenshot({ path: "docs/screenshots/builder-plan-on-mobile.png", fullPage: true });
+    await page.getByRole("link", { name: "Morning look at late orders" }).click(); await expect(page.getByText("Otherwise")).toBeVisible(); await fits(); await page.screenshot({ path: "docs/screenshots/workflow-map-mobile.png", fullPage: true });
+    await page.getByText("Tell Torch what to change").click(); await page.getByLabel("What should be different?").fill("Wait only five hours for my answer"); await page.getByRole("button", { name: "Write the change" }).click();
+    await page.getByRole("button", { name: "Use this version and try it" }).click({ timeout: 40000 }); await expect(page.getByText("Tried out. Nothing was sent or changed.")).toBeVisible({ timeout: 40000 });
+    const [w] = await sql<{ status: string; hours: string }>(`SELECT w.status, v.definition#>>'{steps,2,then,0,hours}' hours FROM workflows w JOIN workflow_versions v ON v.workflow_id=w.id AND v.version=w.current_version WHERE w.name='Morning look at late orders'`); expect(w).toEqual({ status: "draft", hours: "5" });
+    await page.goto(`/builder?a=${(await sql<{ id: string }>(`SELECT id FROM custom_agents WHERE handle='order-watch'`))[0]!.id}`); await expect(page.getByRole("button", { name: "Run the tests" })).toBeVisible(); await fits();
+  } finally { await model.close(); }
 });
 
 test("T29: command palette, theme and pins", async ({ page }) => {

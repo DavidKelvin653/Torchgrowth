@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
-import { Form, ErrorText, useAction, useApi } from "@/components/client";
+import { ApiError, Form, ErrorText, useAction, useApi } from "@/components/client";
 
 type Tool = { id: string; title: string; description: string; permission: string; sensitive: boolean };
 type Model = { ref: string; label: string; available: boolean };
@@ -116,7 +116,9 @@ export function AgentActions({ agent }: { agent: { id: string; handle: string; n
   const api = op(useApi());
   const router = useRouter();
   const { run, busy, error } = useAction();
-  const status = (s: string, ask?: string) => { if (!ask || confirm(ask)) void run(() => api({ op: "status", id: agent.id, status: s })); };
+  const status = (s: string, ask?: string) => { if (!ask || confirm(ask)) void run(async () => {
+    try { await api({ op: "status", id: agent.id, status: s }); } catch (e) { if (!(e instanceof ApiError && e.code === "TESTS_FIRST")) throw e; if (!confirm(`${e.message}. Activate it anyway?`)) throw e; await api({ op: "status", id: agent.id, status: s, anyway: true }); }
+  }); };
   const download = () => void run(async () => {
     const doc = await api({ op: "export", id: agent.id });
     const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" }));

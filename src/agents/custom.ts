@@ -46,7 +46,7 @@ export const defaultConfig = (): AgentConfigT => ({
   budget: { dailyTokens: 50_000, monthlyCostUsd: null, dailyToolCalls: null }, collaboration: { mentions: true, team: true, debate: true, consult: true, autoRoute: false }, knowledge: { enabled: true, maxChunks: 4 },
 });
 
-export type CustomRow = { id: string; handle: string; name: string; icon: string; color: string; status: "draft" | "active" | "archived"; current_version: number; created_at: string; updated_at: string };
+export type CustomRow = { id: string; handle: string; name: string; icon: string; color: string; status: "draft" | "active" | "archived"; current_version: number; created_at: string; updated_at: string; pass_mark: number };
 export type CustomAgent = CustomRow & { config: AgentConfigT };
 export const agentKey = (id: string) => `custom:${id}`;
 
@@ -86,7 +86,7 @@ async function syncLimit(ws: string, id: string, b: AgentConfigT["budget"], c?: 
            ON CONFLICT (COALESCE(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), scope, scope_key) DO UPDATE SET daily_tokens=$3, monthly_cost_usd=$4`, [ws, agentKey(id), b.dailyTokens, b.monthlyCostUsd], c);
 }
 
-const SELECT = `SELECT a.id, a.handle, a.name, a.icon, a.color, a.status, a.current_version, a.created_at, a.updated_at, v.config
+const SELECT = `SELECT a.id, a.handle, a.name, a.icon, a.color, a.status, a.current_version, a.created_at, a.updated_at, a.pass_mark, v.config
   FROM custom_agents a JOIN custom_agent_versions v ON v.agent_id=a.id AND v.version=a.current_version`;
 
 export async function listCustom(ws: string) {
@@ -150,16 +150,19 @@ export async function rollback(ws: string, userId: string, id: string, version: 
   return updateCustom(ws, userId, id, { config: cfg, note: `Rolled back to version ${version}` });
 }
 
-export async function setStatus(ws: string, userId: string, id: string, status: "draft" | "active" | "archived") {
+export async function setStatus(ws: string, userId: string, id: string, status: "draft" | "active" | "archived", anyway = false) {
   const a = await getCustom(ws, id);
   if (status === "active") {
     const cfg = AgentConfig.parse(a.config);
     await validate(ws, cfg);
     const red = overlapReport(cfg).find((r) => r.verdict === "redundant");
     if (red) throw new AppError("REDUNDANT", `This agent only repeats ${red.name}'s capabilities. Mention @${red.agent} instead, or give this agent distinct instructions, knowledge or tools.`, 409);
+    // Only agents that have tests are held back by them; a person can still decide to go on.
+    const t = await (await import("./tests")).testState(ws, id);
+    if (t.tests && !t.passed && !anyway) throw new AppError("TESTS_FIRST", t.current ? "This version did not pass its tests" : "Run its tests first", 409);
   }
   await q(`UPDATE custom_agents SET status=$3, updated_at=now() WHERE workspace_id=$1 AND id=$2`, [ws, id, status]);
-  await audit({ workspaceId: ws, actor: `user:${userId}`, action: `custom_agent.${status}`, entityId: id });
+  await audit({ workspaceId: ws, actor: `user:${userId}`, action: `custom_agent.${status}`, entityId: id, metadata: { anyway } });
   return getCustom(ws, id);
 }
 
@@ -168,6 +171,7 @@ export async function duplicate(ws: string, userId: string, id: string, handle: 
   const copy = await createCustom(ws, userId, { handle, name: name ?? `${a.name} (copy)`.slice(0, 60), icon: a.icon, color: a.color, config: a.config, note: `Duplicated from @${a.handle} v${a.current_version}` });
   for (const d of await q<{ title: string; content: string }>(`SELECT d.title, string_agg(c.content, E'\n\n' ORDER BY c.idx) content FROM knowledge_docs d JOIN knowledge_chunks c ON c.doc_id=d.id WHERE d.agent_id=$1 GROUP BY d.id, d.title`, [id]))
     await addKnowledge(ws, userId, copy.id, d);
+  await q(`INSERT INTO agent_tests(workspace_id, agent_id, name, message, checks) SELECT workspace_id, $2, name, message, checks FROM agent_tests WHERE agent_id=$1`, [id, copy.id]);
   return copy;
 }
 

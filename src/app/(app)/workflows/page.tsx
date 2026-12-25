@@ -5,6 +5,7 @@ import { choices, getRun, listRuns, listWorkflows, openQuestions, type RunView }
 import { STARTERS } from "@/workflows/starters";
 import { Badge, Empty, PageHeader, fmtDate } from "@/components/ui";
 import { Editor } from "./editor";
+import { PlanBox } from "../builder/plan-forms";
 import { Hook, Questions, Refresh, RunControls, StartNow, StarterButton, Switches } from "./controls";
 import { Outline, starts } from "./outline";
 
@@ -35,11 +36,13 @@ export default async function Workflows({ searchParams }: { searchParams: Promis
   if (w) { const agents = await choices(ws.id), name = (k: string) => agents.find((a) => a.key === k)?.name ?? "An agent that is not active"; return <><PageHeader title={w.name} subtitle={w.definition.goal || undefined} action={back} />
     <p className="flex flex-wrap items-center gap-2"><S s={w.status} />{starts(w.definition.trigger)}{w.nextAt && <span className="text-muted">Next: {fmtDate(w.nextAt, tz)}</span>}</p>
     {manage && <><Switches w={{ id: w.id, status: w.status, tried: w.tried, versions: w.versions, version: w.version }} />{w.definition.trigger.kind === "webhook" && <Hook id={w.id} has={w.hasHook} />}{w.status === "active" && w.definition.trigger.kind !== "event" && w.definition.trigger.kind !== "webhook" && <StartNow id={w.id} note={w.definition.trigger.kind === "manual"} />}</>}
+    {manage && <details className="mt-4 max-w-xl"><summary className="cursor-pointer py-1 font-medium">Tell Torch what to change</summary><div className="pt-2"><PlanBox workflowId={w.id} label="Write the change" /></div></details>}
     <h2 className="mt-6 text-xl font-semibold">Steps</h2><p className="text-sm text-muted">{name(w.definition.agent)} does the work unless a step names another agent.</p><Outline d={w.definition} names={Object.fromEntries(agents.map((a) => [a.key, a.name]))} />
     <h2 className="mt-6 text-xl font-semibold">Runs</h2><Runs runs={await listRuns(ws.id, w.id)} /></>; }
   const [runs, qs] = await Promise.all([listRuns(ws.id), openQuestions(ws.id)]);
   return <><PageHeader title="Workflows" subtitle="Work that Torch does step by step, by itself. You approve what it sends or changes." action={manage ? <Link href="/workflows?new=1" className="text-sm font-medium text-ember">New workflow</Link> : undefined} />
     {manage && <Questions items={qs.map((x) => ({ id: x.id, runId: x.run_id, name: x.name, title: x.title, unclear: x.status === "unclear", question: x.question }))} />}
+    {manage && <div className="mb-8 max-w-xl"><PlanBox /></div>}
     {all.length ? <ul className="max-w-3xl divide-y divide-line">{all.map((x) => <li key={x.id}><Link href={`/workflows?w=${x.id}`} className="block py-3"><span className="flex flex-wrap items-center gap-2"><b className="font-medium">{x.name}</b><S s={x.status} />{x.open > 0 && <span className="text-sm text-muted">{x.open} running</span>}</span><span className="text-sm text-muted">{starts(x.definition.trigger)}</span></Link></li>)}</ul> : <Empty title="No workflows yet">{manage ? "Take a ready-made one below, or make your own." : "A manager can make one."}</Empty>}
     {manage && STARTERS.some((s) => !all.some((x) => x.name === s.name)) && <section className="mt-8 max-w-3xl"><h2 className="text-xl font-semibold">Ready-made</h2><ul className="divide-y divide-line">{STARTERS.filter((s) => !all.some((x) => x.name === s.name)).map((s) => <li key={s.id} className="flex flex-wrap items-center gap-3 py-3"><span className="min-w-0 flex-1 basis-56"><b className="block font-medium">{s.name}</b><span className="text-sm text-muted">{s.about}</span></span><StarterButton name={s.name} definition={s.definition} /></li>)}</ul></section>}
     {runs.length > 0 && <section className="mt-8"><h2 className="text-xl font-semibold">Latest runs</h2><Runs runs={runs} /></section>}</>;

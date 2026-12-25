@@ -140,4 +140,7 @@ Migration 043. Read `docs/workforce-builder.md` (matrix and decisions). Own tool
 ## Workforce Builder, step 3: workflows (25 Dec 2026)
 Migration 044, code in `src/workflows/`, page `/workflows`, rules in `docs/workflows.md`. Jobs: `workflow_tick` (each minute) and `workflow_run` (one pass). `decideApproval` tells the waiting run; the tick finds it anyway if that is missed. Agent steps get only tools that read (`runAgent({ readOnly: true })`, `runCustom` with trigger `workflow`). New agent tools: `workflows_list`, `workflow_start`.
 
-Next: section 14 step 4, workflows and agents from plain words, a drawn map of the steps, and evaluation tests in a sandbox. Generated drafts must go through `saveWorkflow`, so they are checked, off and untested at first.
+## Workforce Builder, step 4: plain words, map and tests (25 Dec 2026)
+Migration 045, rules in `docs/plain-words.md`. `src/agents/planner.ts` must not be imported at the top of a tool module: tools are loaded by `custom.ts`, which the planner needs (a circle). The fake model server in the E2E tests must not report more tokens than were sent, or the spending guard suspends the provider.
+
+Next: section 14 step 5, departments with a shared goal, budget and report, controlled evolution (a proposed new version compared with the tests of the old one, reviewed by a person) and cost controls.

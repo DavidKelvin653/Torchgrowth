@@ -1,5 +1,7 @@
 # Workflows
 
+Written or changed from plain words: `docs/plain-words.md`.
+
 Work that Torch does step by step, by itself (`/workflows`, under Agents). Spec: section 5 of `docs/workforce-builder-spec.md`.
 
 ## Where things are
@@ -33,6 +35,5 @@ Limits per workflow: runs a day (50), steps in a run (100), AI tokens in a run (
 "If it fails" holds steps that run after a failure, for example a question to the owner. They do not undo anything by themselves: an undo is a normal step with its own approval.
 
 ## Not there yet
-- Writing a workflow from plain words, and a drawn map of the steps (spec section 14, step 4). The editor is a list that works on a phone.
 - Steps from outside agents (Agent Connect) and time limits per step beyond those of the tools.
 - Missions: custom agents as task owners, evidence, blockers, a deadline per task.

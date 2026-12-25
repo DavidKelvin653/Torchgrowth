@@ -81,7 +81,13 @@ export function holds(left: unknown, op: (typeof OPS)[number], right: string): b
 
 /** Every rule that does not need the database: names, order of references, size and depth. */
 export function checkDefinition(raw: unknown): DefinitionT {
-  const d = Definition.parse(raw), bad = (m: string) => new AppError("WORKFLOW_INVALID", m, 422), ids = new Set<string>(); let count = 0;
+  const bad = (m: string) => new AppError("WORKFLOW_INVALID", m, 422), p = Definition.safeParse(raw);
+  if (!p.success) {
+    // Name the step the way the owner does, not by its place in the data.
+    const i = p.error.issues[0]!; let at: unknown = raw, title = ""; for (const k of i.path) { at = at && typeof at === "object" ? (at as Record<PropertyKey, unknown>)[k] : undefined; if (at && typeof at === "object" && typeof (at as { title?: unknown }).title === "string") title = (at as { title: string }).title; }
+    throw bad(`${title ? `"${title}" is not complete: ` : ""}${String(i.path.findLast((k) => typeof k === "string") ?? "workflow")}: ${i.message}`);
+  }
+  const d = p.data, ids = new Set<string>(); let count = 0;
   if (!d.steps.length) throw bad("Add at least one step");
   const walk = (steps: Step[], known: Set<string>, depth: number, loop: boolean, failing: boolean) => {
     if (depth > 4) throw bad("Steps are nested too deeply");

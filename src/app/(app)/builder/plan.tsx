@@ -1,0 +1,31 @@
+import Link from "next/link";
+import { planProgress, type PlanRow } from "@/agents/planner";
+import { Outline } from "../workflows/outline";
+import { Refresh } from "../workflows/controls";
+import { Badge } from "@/components/ui";
+import { CreatePlan, LaunchPlan, PlanBox, ThrowAway } from "./plan-forms";
+import { TestResult } from "./tests";
+
+type Tool = { id: string; title: string; permission: string; sensitive?: boolean };
+/** One page for the whole way: Torch writes, the owner looks, creates, sees the tests and switches it on. */
+export async function PlanPage({ p, tools, ws, manage }: { p: PlanRow; tools: Tool[]; ws: string; manage: boolean }) {
+  const asked = <p className="max-w-3xl whitespace-pre-wrap break-words text-muted">You asked: {p.request}</p>;
+  if (p.status === "writing" || p.status === "creating") return <><Refresh every={3000} />{asked}<p role="status" className="mt-4 text-lg font-medium">{p.status === "writing" ? "Torch is writing your plan." : "Torch is setting it up."}</p><p className="text-muted">You can leave this page. Nothing starts to work before you say so.</p>{manage && p.status === "writing" && <div className="mt-3"><ThrowAway id={p.id} /></div>}</>;
+  if (p.status === "failed" || p.status === "discarded" || !p.plan) return <>{asked}<p role="status" className="mt-4 text-bad">{p.status === "discarded" ? "You threw this plan away." : p.error}</p>{manage && !p.workflow_id && <div className="mt-4 max-w-xl"><PlanBox start={p.request} label="Try again" /></div>}{p.workflow_id && <Link href={`/workflows?w=${p.workflow_id}`} className="text-ember">Back to the workflow</Link>}</>;
+  const x = p.plan, cfg = x.agent?.config, title = (t: string) => tools.find((y) => y.id === t)?.title ?? t, group = (f: (t: Tool) => boolean) => (cfg?.tools ?? []).filter((t) => { const y = tools.find((z) => z.id === t); return y && f(y); }).map(title), names = { "custom:new": x.agent?.name ?? "", ...(x.useAgent ? { [x.useAgent]: x.useName ?? "" } : {}) };
+  const Needs = () => x.needs.length > 0 && <section className="mt-6"><h2 className="text-xl font-semibold">Still missing</h2><ul className="divide-y divide-line">{x.needs.map((n, i) => <li key={i} className="py-2"><b className="font-medium">{n.what}</b><span className="text-muted"> {n.why}. </span>{n.href && <Link href={n.href} className="text-ember">{n.href === "/builder?v=tools" ? "Connect a service for it" : "Set it up"}</Link>}</li>)}</ul></section>;
+  if (p.status === "ready") return <div className="max-w-3xl">{asked}{x.summary && <p className="mt-4 text-lg">{x.summary}</p>}{x.source === "template" && <p className="mt-4 text-warn">No AI model is connected, so this is only a simple agent from a template, without workflows.</p>}
+    {x.notes.map((n) => <p key={n} className="mt-2 text-warn">{n}</p>)}
+    {x.agent && cfg && <section className="mt-6"><h2 className="text-xl font-semibold"><span aria-hidden>{x.agent.icon} </span>{x.agent.name}</h2><p>{cfg.role}</p>{cfg.objectives.length > 0 && <p className="text-muted">Goals: {cfg.objectives.join("; ")}</p>}
+      <dl className="mt-2 grid gap-1 text-sm">{[["Looks up", group((t) => t.permission === "read")], ["Prepares", group((t) => t.permission !== "read" && !t.sensitive)], ["Asks you before", group((t) => Boolean(t.sensitive))]].map(([k, l]) => (l as string[]).length > 0 && <div key={k as string}><dt className="inline font-medium">{k as string}: </dt><dd className="inline text-muted">{(l as string[]).join(", ")}</dd></div>)}</dl>
+      <details className="mt-2"><summary className="cursor-pointer py-1 text-sm font-medium">Its instructions</summary><p className="whitespace-pre-wrap text-sm text-muted">{cfg.instructions}</p></details></section>}
+    {!x.agent && x.useName && !p.workflow_id && <p className="mt-6">{x.useName} already fits this work, so no new agent is needed.</p>}
+    {x.workflows.map((w, i) => <section key={i} className="mt-6"><h2 className="text-xl font-semibold">{w.name}</h2>{w.definition.goal && <p className="text-muted">{w.definition.goal}</p>}<Outline d={w.definition} names={names} /></section>)}
+    {x.tests.length > 0 && <details className="mt-6"><summary className="cursor-pointer py-1 font-medium">{x.tests.length} tests it must handle well</summary><ul className="divide-y divide-line text-sm">{x.tests.map((t) => <li key={t.name} className="py-2"><b className="font-medium">{t.name}</b><p className="text-muted">{t.message}</p></li>)}</ul></details>}
+    <Needs />{p.error && <p className="mt-4 text-bad">{p.error}</p>}
+    {manage ? (x.agent || x.workflows.length ? <CreatePlan id={p.id} names={x.workflows.map((w) => w.name)} change={Boolean(p.workflow_id)} /> : <div className="mt-6 max-w-xl"><PlanBox start={p.request} label="Try again" /></div>) : <p className="mt-6 text-muted">A manager can create it.</p>}</div>;
+  const g = await planProgress(ws, p), testing = g.tests?.last?.status === "queued" || g.tests?.last?.status === "running" || g.trying, all = [...(g.agent ? [g.agent.status] : []), ...g.workflows.map((w) => w.status)], on = all.length > 0 && all.every((s) => s === "active"), S = ({ s }: { s: string }) => <Badge tone={s === "active" ? "ok" : "muted"}>{s === "active" ? "On" : "Off"}</Badge>;
+  return <div className="max-w-3xl">{asked}{testing && !on && <Refresh every={3000} />}<ul className="mt-4 divide-y divide-line">{g.agent && <li className="py-3"><p className="flex flex-wrap items-center gap-2"><Link href={`/builder?a=${g.agent.id}`} className="font-medium text-ember">{g.agent.name}</Link><S s={g.agent.status} /></p><TestResult run={g.tests!.last} worse={g.tests!.worse} /></li>}
+    {g.workflows.map((w) => <li key={w.id} className="py-3"><p className="flex flex-wrap items-center gap-2"><Link href={`/workflows?w=${w.id}`} className="font-medium text-ember">{w.name}</Link><S s={w.status} /></p><p className="text-sm text-muted">{w.tested_version === w.current_version ? "Tried out. Nothing was sent or changed." : g.trying ? "Trying it out." : "The try-out did not work. Open it to see why."}</p></li>)}</ul>
+    {!on && <Needs />}{on ? <p role="status" className="mt-4 text-lg font-medium text-ok">Everything is on. Torch does this work from now on.</p> : manage && <LaunchPlan id={p.id} failed={Boolean(g.tests?.current && !g.tests.passed && g.agent?.status !== "active")} waiting={testing} />}</div>;
+}

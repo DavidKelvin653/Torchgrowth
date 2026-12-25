@@ -17,16 +17,18 @@ import { happened, latest } from "./events";
 import { agentKnown, dueRuns, startJob } from "./run";
 
 /** A workflow cannot start workflows, or ask another agent to act for it. */
-const NEVER = ["workflow_start", "consult_agent"];
+export const NEVER = ["workflow_start", "consult_agent", "plan_work"];
 export type Field = { name: string; type: string; required: boolean; about: string; options?: string[] };
 export function fieldsOf(t: AgentTool<unknown>): Field[] {
   let j: { properties?: Record<string, { type?: string; description?: string; enum?: unknown[]; anyOf?: { type?: string; enum?: unknown[] }[] }>; required?: string[] };
   try { j = z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }) as never; } catch { return []; }
   return Object.entries(j.properties ?? {}).map(([name, p]) => { const o = p.anyOf?.find((x) => x.type !== "null") ?? p, e = p.enum ?? o.enum; return { name, type: p.type ?? o.type ?? "any", required: (j.required ?? []).includes(name), about: p.description ?? "", ...(e ? { options: e.map(String) } : {}) }; });
 }
-async function check(ws: string, raw: unknown): Promise<DefinitionT> {
+/** Stands for an agent that is only planned, so its workflows can be checked before it exists. */
+export const NEW_AGENT = "custom:new";
+export async function check(ws: string, raw: unknown, planned?: { name: string; tools: string[] }): Promise<DefinitionT> {
   const d = checkDefinition(raw), bad = (m: string) => new AppError("WORKFLOW_INVALID", m, 422), seen = new Map<string, Awaited<ReturnType<typeof resolveAgent>>>();
-  const who = async (k: string) => { if (!seen.has(k)) seen.set(k, agentKnown(k) ? await resolveAgent(ws, k) : null); const a = seen.get(k); if (!a) throw bad("Choose an agent that exists"); return a; };
+  const who = async (k: string) => { if (planned && k === NEW_AGENT) return planned; if (!seen.has(k)) seen.set(k, agentKnown(k) ? await resolveAgent(ws, k) : null); const a = seen.get(k); if (!a) throw bad("Choose an agent that exists"); return a; };
   await who(d.agent);
   for (const s of allSteps([...d.steps, ...d.onFail])) {
     if (s.kind === "agent" && s.agent) await who(s.agent);

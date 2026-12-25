@@ -3,6 +3,13 @@ import { BookOpen, FlaskConical, History, ShieldCheck, Sparkles, Wand2 } from "l
 import { requireWs } from "@/lib/page";
 import { getCustom, listCustom, listKnowledge, overlapReport, recentRuns, versions } from "@/agents/custom";
 import { PACKS, packConfig } from "@/agents/packs";
+import { getPlan, openPlans } from "@/agents/planner";
+import { listTests, testState } from "@/agents/tests";
+import { Refresh } from "../workflows/controls";
+import { PlanPage } from "./plan";
+import { PlanBox } from "./plan-forms";
+import { TestResult } from "./tests";
+import { Tests } from "./test-forms";
 import { Packs } from "./packs";
 import { catalogueFor } from "@/agents/custom-catalogue";
 import { listTools } from "@/agents/custom-tools";
@@ -15,7 +22,7 @@ import { AgentActions, AgentEditor, Creator, ImportAgent, KnowledgeForm, Playgro
 export const metadata = { title: "Agent Builder" };
 const TONE = { active: "ok", draft: "warn", archived: "muted" } as const;
 
-export default async function Builder({ searchParams }: { searchParams: Promise<{ a?: string; v?: string }> }) {
+export default async function Builder({ searchParams }: { searchParams: Promise<{ a?: string; v?: string; p?: string }> }) {
   const { ws } = await requireWs();
   const sp = await searchParams;
   if (sp.v === "tools") return (
@@ -24,17 +31,21 @@ export default async function Builder({ searchParams }: { searchParams: Promise<
       <Tools tools={await listTools(ws.id)} manage={atLeast(ws.role, "manager")} />
     </>
   );
-  const agents = await listCustom(ws.id);
-  const tools = await catalogueFor(ws.id);
+  const tools = await catalogueFor(ws.id), manage = atLeast(ws.role, "manager");
+  if (sp.p && /^[0-9a-f-]{36}$/.test(sp.p)) { const p = await getPlan(ws.id, sp.p).catch(() => null); return <><PageHeader title={p?.workflow_id ? "Change to a workflow" : "Your plan"} action={<Link href="/builder" className="text-sm font-medium text-ember">Agent Builder</Link>} />{p ? <PlanPage p={p} tools={tools} ws={ws.id} manage={manage} /> : <Empty title="This plan is not there">Plans are kept for 90 days.</Empty>}</>; }
+  const agents = await listCustom(ws.id), plans = await openPlans(ws.id);
   const models = (await modelCatalogue(ws.id).catch(() => [])).map((m) => ({ ref: m.ref, label: `${m.model} · ${m.provider.label}${m.builtin ? " · built-in" : ""}`, available: m.available }));
   const sel = sp.a && /^[0-9a-f-]{36}$/.test(sp.a) ? await getCustom(ws.id, sp.a).catch(() => null) : null;
+  const [tests, state] = sel ? await Promise.all([listTests(ws.id, sel.id), testState(ws.id, sel.id)]) : [[], null];
   const [vers, docs, runs] = sel ? await Promise.all([versions(ws.id, sel.id), listKnowledge(ws.id, sel.id), recentRuns(ws.id, sel.id)]) : [[], [], []];
   return (
     <>
       <PageHeader title="Agent Builder" subtitle="Create your own Torch agents in plain language. They run on your AI Engine under the same Guardian rules as the built-in team: no publishing, no spending, sensitive actions wait for your approval." action={<Link href="/builder?v=tools" className="text-sm font-medium text-ember">Your tools</Link>} />
       <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">
-          <Card><CardTitle icon={<Wand2 size={20} />} title="Describe a new agent" subtitle="Torch drafts the configuration; nothing is saved until you review it." /><Creator tools={tools} models={models} /></Card>
+          {manage && <Card><CardTitle icon={<Wand2 size={20} />} title="Say what you want" subtitle="Torch plans the agent, its workflows and its tests. You look at it before anything is made." /><PlanBox />
+            {plans.length > 0 && <ul className="mt-3 divide-y divide-line text-sm">{plans.map((x) => <li key={x.id}><Link href={`/builder?p=${x.id}`} className="flex items-center gap-2 py-2"><span className="min-w-0 flex-1 truncate">{x.request}</span><Badge tone={x.status === "ready" ? "ok" : x.status === "failed" ? "bad" : "muted"}>{x.status === "ready" ? "Look at it" : x.status === "failed" ? "Failed" : "Writing"}</Badge></Link></li>)}</ul>}</Card>}
+          <Card><CardTitle icon={<Wand2 size={20} />} title="Describe only an agent" subtitle="Torch fills in the form; nothing is saved until you review it." /><Creator tools={tools} models={models} /></Card>
           <Card>
             <CardTitle icon={<Sparkles size={20} />} title="Your agents" />
             {agents.length ? <ul className="space-y-1.5 text-sm">{agents.map((a) => (
@@ -74,6 +85,10 @@ export default async function Builder({ searchParams }: { searchParams: Promise<
                 </Card>
                 <Card><CardTitle title="Configuration" subtitle="Saving creates a new version; earlier versions stay available for rollback." />
                   <AgentEditor key={`${sel.id}:${sel.current_version}`} agent={{ id: sel.id, handle: sel.handle, name: sel.name, icon: sel.icon, color: sel.color, config: sel.config }} tools={tools} models={models} /></Card>
+                <Card><CardTitle icon={<FlaskConical size={20} />} title="Tests" subtitle="Messages it must handle well. An agent with tests is activated after this version passed them. Tests only look things up." />
+                  {(state?.last?.status === "queued" || state?.last?.status === "running") && <Refresh every={3000} />}{tests.length > 0 && <div className="mb-3"><TestResult run={state!.last} worse={state!.worse} /></div>}
+                  {sel.status === "active" && tests.length > 0 && !state!.passed && <p className="mb-2 text-sm text-warn">The version in use has not passed its tests.</p>}
+                  {manage && <Tests agentId={sel.id} tests={tests} mark={sel.pass_mark} busyNow={state?.last?.status === "queued" || state?.last?.status === "running"} />}</Card>
                 <Card><CardTitle icon={<FlaskConical size={20} />} title="Testing playground" subtitle="Runs on your AI Engine (counts against budgets). Only read tools run here; draft and approval tools are listed but not executed." />
                   <Playground id={sel.id} versions={vers.map((v) => v.version)} current={sel.current_version} /></Card>
                 <Card><CardTitle icon={<BookOpen size={20} />} title="Knowledge base" subtitle="Text the agent may cite. Searched with Postgres full-text search; nothing leaves your database except the excerpts sent to your model." />
