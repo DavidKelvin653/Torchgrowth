@@ -22,7 +22,7 @@ Status words: **planned**, **partly** (some of it works, the rest is named), **i
 | 2 | Objectives and success measures | implemented | Written by the owner and given to the agent; not measured automatically yet |
 | 2 | Autonomy per agent | implemented | Read, drafts, ask first, or the brand's level. It only narrows the brand's level |
 | 2 | Limits per agent | sandbox-tested | Tokens a day, cost a month, tool uses a day; missing: forecast |
-| 2 | Triggers: by hand, schedule, event, webhook | planned | Recurring missions exist for built-in agents only |
+| 2 | Triggers: by hand, schedule, event, webhook | sandbox-tested | Through a workflow, for built-in and own agents (`docs/workflows.md`) |
 | 2 | Evaluation: tests, thresholds, regression check | planned | |
 | 2 | Templates | sandbox-tested | Ten industry starters (`src/agents/packs.ts`); departments come with section 7 |
 | 3 | Create from plain words, reviewed before activation | sandbox-tested | One agent; missing: departments, missing-integration list, evaluation suite |
@@ -30,9 +30,9 @@ Status words: **planned**, **partly** (some of it works, the rest is named), **i
 | 4 | Custom tools: REST, webhook | sandbox-tested | `src/agents/custom-tools.ts`, `/builder?v=tools`. Only a fake local service has been called |
 | 4 | Outside agents over REST and MCP | sandbox-tested | `docs/agent-connect.md` |
 | 4 | Sandboxed scripts | planned | See decision 4 |
-| 5 | Workflows: steps, conditions, bounded loops, parallel, waits, approval, retry, handoff | planned | |
-| 5 | Visual editor, dry run, traces, versions | planned | |
-| 6 | Missions that survive a restart, with plan, limits, pause and cancel | sandbox-tested | Missing: custom agents as task owners, evidence, blockers, deadlines per task |
+| 5 | Workflows: steps, conditions, bounded loops, parallel, waits, approval, retry, error steps, handoff | sandbox-tested | `docs/workflows.md`. Undo is a step the owner adds, not automatic |
+| 5 | Visual editor, dry run, traces, versions | partly | List editor for the phone, try-out, record of every step, versions and going back. Missing: drawn map, draft from plain words |
+| 6 | Missions that survive a restart, with plan, limits, pause and cancel; follow-ups by event | sandbox-tested | Events continue workflows, not missions. Missing in missions: custom agents as task owners, evidence, blockers, deadlines per task |
 | 7 | Team, debate, consultation with depth and token limits | sandbox-tested | |
 | 7 | Departments with shared goal, budget, queue and report | planned | |
 | 8 | Proposed improvements compared with a baseline, reviewed, reversible | planned | Versions and rollback exist |
@@ -53,4 +53,4 @@ One HTTPS call to a fixed address, with typed inputs and an optional typed answe
 - Only the owner's own agents can use them for now, not the built-in ones.
 
 ## Order of work
-Spec section 14, in its order. Steps 1 and 2 are done except memory per agent, reasoning effort and outside tools for built-in agents. Each step is tested, committed and pushed before the next.
+Spec section 14, in its order. Steps 1 and 2 are done except memory per agent, reasoning effort and outside tools for built-in agents. Step 3 is done except the mission gaps named in the matrix. Each step is tested, committed and pushed before the next.

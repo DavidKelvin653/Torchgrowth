@@ -516,6 +516,29 @@ test("T47: the owner adds a tool without code, sees the exact request, and gives
   expect(c!.config.tools).toContain("api_book_a_rider"); expect(c!.config).toMatchObject({ autonomy: "ask", objectives: ["Parcels leave the same day"] });
 });
 
+test("T48: the owner builds a workflow on a phone, tries it out, and it waits for a yes and for approval", async ({ page }) => {
+  await login(page);
+  page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 });
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.goto("/workflows"); await fits(); await page.screenshot({ path: "docs/screenshots/workflows-mobile.png", fullPage: true });
+  await page.getByRole("link", { name: "New workflow" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Rider for Lagos");
+  const agent = page.getByRole("combobox", { name: "Agent that does the work" }); await agent.selectOption({ value: await agent.locator("option", { hasText: "Wholesale Desk" }).getAttribute("value") as string });
+  const add = page.getByRole("combobox", { name: "Add a step", exact: true });
+  await add.selectOption("ask"); await page.getByLabel("Question for you", { exact: true }).fill("Send a rider today?");
+  await add.selectOption("if"); await page.getByRole("combobox", { name: "Insert into Look at" }).selectOption({ label: "Ask me: yes or no" }); await expect(page.getByLabel("Look at", { exact: true })).toHaveValue("{{steps.step1.answer}}"); await page.getByLabel(/^Value/).fill("yes");
+  await page.getByRole("combobox", { name: "Add a step: Then" }).selectOption("tool"); await page.getByRole("combobox", { name: "Tool", exact: true }).selectOption("api_book_a_rider"); await page.getByLabel("city", { exact: true }).fill("Lagos");
+  await fits(); await page.screenshot({ path: "docs/screenshots/workflow-editor-mobile.png", fullPage: true });
+  await page.getByRole("button", { name: "Save workflow" }).click(); await expect(page.getByRole("heading", { name: "Rider for Lagos" })).toBeVisible(); await expect(page.getByRole("button", { name: "Switch on" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Try it out" }).click(); await expect(page.getByText("Would ask for your approval", { exact: true })).toBeVisible({ timeout: 40000 }); await expect(page.getByText("Done", { exact: true }).first()).toBeVisible();
+  expect(await sql(`SELECT 1 FROM agent_approvals WHERE tool='api_book_a_rider'`)).toHaveLength(0);
+  await page.getByRole("link", { name: "To the workflow" }).click(); await page.getByRole("button", { name: "Switch on" }).click(); await page.getByRole("button", { name: "Start now" }).click();
+  await expect(page.getByRole("button", { name: "Yes", exact: true })).toBeVisible({ timeout: 40000 }); await fits(); await page.screenshot({ path: "docs/screenshots/workflow-run-mobile.png", fullPage: true });
+  await page.getByRole("button", { name: "Yes", exact: true }).click(); await page.getByText("Waits for your approval in").getByRole("link").click({ timeout: 40000 });
+  await expect(page.getByText('in the workflow "Rider for Lagos"', { exact: false })).toBeVisible(); await page.getByRole("button", { name: "Reject" }).first().click();
+  await expect(async () => { const [r] = await sql<{ status: string; outcome: string }>(`SELECT r.status, r.outcome FROM workflow_runs r JOIN workflows w ON w.id=r.workflow_id WHERE w.name='Rider for Lagos' AND NOT r.dry`); expect(r).toMatchObject({ status: "failed", outcome: expect.stringContaining("You said no") }); }).toPass({ timeout: 40000 });
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

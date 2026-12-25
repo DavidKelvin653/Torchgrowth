@@ -257,7 +257,7 @@ export function customSystemPrompt(a: Pick<CustomAgent, "name" | "handle">, cfg:
 
 const lastText = (messages: ModelMessage[]) => { const c = messages[messages.length - 1]?.content; return typeof c === "string" ? c : Array.isArray(c) ? c.filter((p) => (p as { type: string }).type === "text").map((p) => (p as { text: string }).text).join("\n") : ""; };
 
-export type CustomRunInput = { messages: ModelMessage[]; trigger: "playground" | "arena" | "team" | "consult"; context?: string; maxSteps?: number; version?: number; modelRef?: string | null; purpose?: string };
+export type CustomRunInput = { messages: ModelMessage[]; trigger: "playground" | "arena" | "team" | "consult" | "workflow"; context?: string; maxSteps?: number; version?: number; modelRef?: string | null; purpose?: string };
 export type CustomRunResult = EngineResult & { toolEvents: ToolEvent[]; withheldTools: string[]; knowledge: string[]; version: number };
 
 /**
@@ -280,8 +280,8 @@ export async function runCustom(ctx: AgentRunCtx, idOrHandle: string, i: CustomR
   const perm = new Map((await catalogueFor(ctx.workspaceId)).map((t) => [t.id, t.permission]));
   let tools = cfg.tools.filter((t) => allowed.includes(t));
   if (!cfg.collaboration.consult || (ctx.consultDepth ?? 0) >= 1) tools = tools.filter((t) => t !== "consult_agent");
-  const withheld = i.trigger === "playground" ? tools.filter((t) => perm.get(t) !== "read") : [];
-  if (i.trigger === "playground") tools = tools.filter((t) => perm.get(t) === "read");
+  const only = i.trigger === "playground" || i.trigger === "workflow", withheld = only ? tools.filter((t) => perm.get(t) !== "read") : [];
+  if (only) tools = tools.filter((t) => perm.get(t) === "read" && (i.trigger === "playground" || t !== "consult_agent"));
   const knowledge = cfg.knowledge.enabled ? await retrieve(a.id, lastText(i.messages), cfg.knowledge.maxChunks) : [];
   const events: ToolEvent[] = [];
   const key = agentKey(a.id);

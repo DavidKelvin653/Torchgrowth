@@ -13,6 +13,9 @@ import { toolTitles } from "@/agents/custom-tools";
 import { q } from "@/lib/db";
 import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
 import { Decide } from "./decide";
+import { openQuestions } from "@/workflows/service";
+import { atLeast } from "@/lib/roles";
+import { Questions } from "../workflows/controls";
 
 export const metadata = { title: "Decisions" };
 
@@ -30,6 +33,7 @@ export default async function ApprovalsPage() {
   return (
     <>
       <PageHeader title="Decisions" subtitle="Approving runs exactly what is shown, once." action={<Link href="/team" className="text-sm font-medium text-ember">Autonomy: {LEVEL_INFO[policy.level].label}</Link>} />
+      {atLeast(ws.role, "manager") && <Questions items={(await openQuestions(ws.id)).map((x) => ({ id: x.id, runId: x.run_id, name: x.name, title: x.title, unclear: x.status === "unclear", question: x.question }))} />}
       <section aria-label="Ready for your review" className="mb-8"><h2 className="text-xl font-semibold">Ready for your review{open.length > 0 && <span className="text-muted"> {open.length}</span>}</h2>
         {open.length ? open.map((p) => <ProposalCard key={p.id} p={proposalView(p)} />) : <Empty title="No proposals waiting">Your agents add prepared work here. <Link href="/opportunities" className="text-ember">Scan for opportunities</Link></Empty>}
       </section>
@@ -43,6 +47,7 @@ export default async function ApprovalsPage() {
             <p className="flex flex-wrap items-center gap-2 text-sm"><b>{TOOLS[a.tool]?.title ?? own[a.tool] ?? a.tool}</b><span className="text-muted">requested by {agentName(a.agent)} · {fmtDate(a.requested_at, ws.timezone)}</span></p>
             <code className="mt-1 block break-all text-xs text-muted">{JSON.stringify(a.input)}</code>
             {a.conversation_id && <Link href={`/?c=${a.conversation_id}`} className="mt-1 inline-block text-xs text-ember underline">See the conversation</Link>}
+            {/\(in the workflow "/.test(a.reason ?? "") && <p className="mt-1 text-sm">{a.reason}</p>}
             <Decide id={a.id} />
           </li>
         ))}</ul> : <Empty title="Nothing waiting">Agents' sensitive actions (schedule changes, scheduling posts) appear here.</Empty>}

@@ -137,4 +137,7 @@ Next: the owner's AI Workforce Builder specification, `docs/workforce-builder-sp
 ## Workforce Builder, steps 1 and 2 (25 Dec 2026)
 Migration 043. Read `docs/workforce-builder.md` (matrix and decisions). Own tools: `src/agents/custom-tools.ts`, ids start with `api_`; look tools up with `findTool(workspaceId, id)`, never `TOOLS[id]`, on any path that can meet an own tool. New `AgentConfig` fields need a default, because stored versions are parsed again.
 
-Next: section 14 step 3, workflows with waits, approvals, retries and traces, plus triggers. Each step must run through `executeTool`.
+## Workforce Builder, step 3: workflows (25 Dec 2026)
+Migration 044, code in `src/workflows/`, page `/workflows`, rules in `docs/workflows.md`. Jobs: `workflow_tick` (each minute) and `workflow_run` (one pass). `decideApproval` tells the waiting run; the tick finds it anyway if that is missed. Agent steps get only tools that read (`runAgent({ readOnly: true })`, `runCustom` with trigger `workflow`). New agent tools: `workflows_list`, `workflow_start`.
+
+Next: section 14 step 4, workflows and agents from plain words, a drawn map of the steps, and evaluation tests in a sandbox. Generated drafts must go through `saveWorkflow`, so they are checked, off and untested at first.

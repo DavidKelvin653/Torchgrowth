@@ -47,6 +47,7 @@ export const taskList: TaskList = {
     const checks = await checkConnections();
     const warnings = await tokenExpiryWarnings();
     const cleaned = await cleanup();
+    await (await import("@/workflows/service")).forgetRuns();
     log("info", "daily ops", { connectionsChecked: checks.length, failedChecks: checks.filter((c) => c.ok === false).length, warnings, cleaned });
   },
   bot_dispatch: async () => {
@@ -114,6 +115,8 @@ export const taskList: TaskList = {
     const { scanAll } = await import("@/domain/radar");
     log("info", "opportunity radar", await scanAll());
   },
+  workflow_run: async (payload) => { const { advance } = await import("@/workflows/run"), id = z.object({ runId: z.string().uuid() }).parse(payload).runId; log("info", "workflow run", { runId: id, result: await advance(id) }); },
+  workflow_tick: async () => { const { workflowTick } = await import("@/workflows/service"); const r = await workflowTick(); if (r.started || r.woken) log("info", "workflows", r); },
   prepare_chats: async () => { const { prepareChats } = await import("@/domain/prepared"); const n = await prepareChats(); if (n) log("info", "chats prepared", { n }); },
   follow_sales: async () => { const { followSales } = await import("@/domain/prepared"); const r = await followSales(); if (r.prepared || r.sent) log("info", "sales followed", r); },
   inbox_care: async () => {
@@ -193,6 +196,7 @@ export const crontab = [
   "43 6 * * * messaging_daily ?max=1&jobKey=messaging_daily&jobKeyMode=replace",
   "11 */6 * * * opportunity_radar ?max=1&jobKey=opportunity_radar&jobKeyMode=replace",
   "* * * * * inbox_care ?max=1&jobKey=inbox_care&jobKeyMode=replace",
+  "* * * * * workflow_tick ?max=1&jobKey=workflow_tick&jobKeyMode=replace",
   "* * * * * prepare_chats ?max=1&jobKey=prepare_chats&jobKeyMode=replace",
   "*/5 * * * * follow_sales ?max=1&jobKey=follow_sales&jobKeyMode=replace",
   "27 * * * * template_sync ?max=1&jobKey=template_sync&jobKeyMode=replace",

@@ -160,7 +160,7 @@ const MONEY_ROLE: Partial<Record<AgentKey, string[]>> = {
 };
 /** Orders and stock. Commerce owns drafting an order; everyone else only reads. */
 const ORDER_ROLE: Partial<Record<AgentKey, string[]>> = {
-  commander: ["prepared_work", "stock_to_reorder", "orders_list", "sales_by_item"], tracker: ["sales_by_item", "stock_to_reorder"], scout: ["stock_to_reorder", "sales_by_item"], creative: ["stock_levels"],
+  commander: ["workflows_list", "workflow_start", "prepared_work", "stock_to_reorder", "orders_list", "sales_by_item"], tracker: ["workflows_list", "sales_by_item", "stock_to_reorder"], scout: ["stock_to_reorder", "sales_by_item"], creative: ["stock_levels"],
   commerce: ["stock_levels", "stock_to_reorder", "sales_by_item", "orders_list", "order_draft", "prepared_work"], sales: ["stock_levels", "orders_list", "prepared_work"], support: ["stock_levels", "orders_list", "prepared_work"], whatsapp: ["stock_levels"],
 };
 for (const k of AGENT_KEYS) AGENTS[k].tools = [...new Set([...AGENTS[k].tools, ...DREAM_ALL, ...(DREAM_ROLE[k] ?? []), ...(MONEY_ROLE[k] ?? []), ...(ORDER_ROLE[k] ?? [])])];

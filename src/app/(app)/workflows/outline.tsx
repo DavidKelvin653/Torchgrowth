@@ -1,0 +1,14 @@
+import { allSteps, EVENTS, type DefinitionT, type Step, type TriggerT } from "@/workflows/definition";
+
+export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const OP: Record<string, string> = { is: "is", is_not: "is not", contains: "contains", more_than: "is more than", less_than: "is less than", empty: "is empty", not_empty: "is not empty" };
+export const starts = (t: TriggerT) => (t.kind === "manual" ? "You start it" : t.kind === "schedule" ? `${t.days.length === 7 ? "Every day" : t.days.map((d) => DAYS[d - 1]).join(", ")} at ${t.time}` : t.kind === "every" ? `Every ${t.hours} hour${t.hours === 1 ? "" : "s"}` : t.kind === "event" ? EVENTS[t.event] : "Another service starts it");
+/** {{steps.plan.text}} reads as [Write the plan: text]. */
+export const friendly = (t: string, d: DefinitionT) => { const m = new Map(allSteps([...d.steps, ...d.onFail]).map((s) => [s.id, s.title])); return t.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_x, p: string) => { const [r, id, ...rest] = p.split("."); return r === "steps" ? `[${m.get(id!) ?? id}${rest.length ? `: ${rest.join(" ")}` : ""}]` : r === "trigger" ? `[start: ${[id, ...rest].join(" ")}]` : `[${p}]`; }); };
+
+export function Outline({ d, names }: { d: DefinitionT; names: Record<string, string> }) {
+  const f = (t: string) => friendly(t, d), about = (s: Step) => s.kind === "tool" ? Object.entries(s.input).filter(([, v]) => v !== "").map(([k, v]) => `${k}: ${f(typeof v === "string" ? v : JSON.stringify(v))}`).join(", ") : s.kind === "agent" ? f(s.task) : s.kind === "if" ? `If ${f(s.left)} ${OP[s.op]} ${f(s.right)}` : s.kind === "each" ? `For each of ${f(s.list)}, at most ${s.max}` : s.kind === "wait" ? `Wait ${s.minutes} minutes` : s.kind === "listen" ? `Wait until: ${EVENTS[s.event]}, at most ${s.hours} hours` : s.kind === "ask" ? `Asks you: ${f(s.question)}` : s.kind === "stop" ? `End: ${f(s.reason)}` : "At the same time";
+  const List = ({ steps, label }: { steps: Step[]; label?: string }) => <div>{label && <p className="text-sm font-medium">{label}</p>}{steps.length ? <ol className="space-y-3">{steps.map((s) => <li key={s.id}><b className="font-medium">{s.title}</b>{"agent" in s && s.agent && <span className="text-sm text-muted"> ({names[s.agent] ?? "an agent that is not active"})</span>}<p className="whitespace-pre-wrap break-words text-sm text-muted">{about(s)}</p>
+    {(s.kind === "if" || s.kind === "each" || s.kind === "parallel") && <div className="mt-2 grid gap-3 border-l border-line pl-4">{s.kind === "if" ? <><List steps={s.then} label="Then" /><List steps={s.else} label="Otherwise" /></> : s.kind === "each" ? <List steps={s.steps} /> : s.branches.map((b, i) => <List key={i} steps={b} label={`Branch ${i + 1}`} />)}</div>}</li>)}</ol> : <p className="text-sm text-muted">Nothing</p>}</div>;
+  return <div className="mt-3 grid max-w-3xl gap-4"><List steps={d.steps} />{d.onFail.length > 0 && <List steps={d.onFail} label="If it fails" />}</div>;
+}

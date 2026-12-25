@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { q, q1, tx } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { AppError } from "@/lib/errors";
+import { log as logLine } from "@/lib/log";
 import { AGENTS, type AgentKey } from "./registry";
 import { TOOLS, type ToolCtx, type ToolResult } from "./tools";
 import { gate } from "./autonomy";
@@ -124,7 +125,7 @@ export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknow
     const id = existing?.id ?? (await q1<{ id: string }>(
       `INSERT INTO agent_approvals(workspace_id, agent, tool, input, input_hash, reason, conversation_id, mission_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
        ON CONFLICT (workspace_id, input_hash) WHERE status IN ('pending','approved') DO UPDATE SET reason=EXCLUDED.reason RETURNING id`,
-      [ctx.workspaceId, ctx.agent, toolId, JSON.stringify(parsed.data), hash, `${(await resolveAgent(ctx.workspaceId, ctx.agent))?.name ?? ctx.agent} wants to: ${tool.title}`, ctx.conversationId ?? null, ctx.missionId ?? null]))!.id;
+      [ctx.workspaceId, ctx.agent, toolId, JSON.stringify(parsed.data), hash, `${(await resolveAgent(ctx.workspaceId, ctx.agent))?.name ?? ctx.agent} wants to: ${tool.title}${ctx.purpose ? ` (${ctx.purpose})` : ""}`, ctx.conversationId ?? null, ctx.missionId ?? null]))!.id;
     await log(ctx, toolId, parsed.data, "needs_approval", undefined, null, Date.now() - started, id);
     return { status: "needs_approval", approvalId: id, message: `Approval requested from the owner (${tool.title}). It has not been done.` };
   }
@@ -158,6 +159,7 @@ export async function decideApproval(workspaceId: string, userId: string, approv
   if (decision === "reject") {
     const r = await q1(`UPDATE agent_approvals SET status='rejected', decided_at=now(), decided_by=$3 WHERE workspace_id=$1 AND id=$2 AND status='pending' RETURNING id`, [workspaceId, approvalId, userId]);
     if (!r) throw new AppError("APPROVAL_NOT_PENDING", "This request is no longer pending", 409);
+    await tellWorkflow(approvalId, null);
     await audit({ workspaceId, actor: `user:${userId}`, action: "agent_approval.rejected", entityType: "agent_approval", entityId: approvalId });
     return { status: "rejected" as const };
   }
@@ -174,7 +176,12 @@ export async function decideApproval(workspaceId: string, userId: string, approv
   const out: ExecOutcome = denied ? { status: "denied", error: denied } : await runChecked(ctx, a.tool, a.input, Date.now(), approvalId);
   await q(`UPDATE agent_approvals SET status=$3, result=$4 WHERE id=$1 AND workspace_id=$2`,
     [approvalId, workspaceId, out.status === "ok" ? "executed" : "failed", JSON.stringify(out.status === "ok" ? { summary: out.result.summary } : { error: "error" in out ? out.error : out.status })]);
+  await tellWorkflow(approvalId, out);
   return out;
+}
+/** A workflow that waits for this approval goes on. It would notice by itself within a minute, so a problem here never undoes the decision. */
+async function tellWorkflow(approvalId: string, out: ExecOutcome | null) {
+  try { if (await q1(`SELECT 1 FROM workflow_steps WHERE approval_id=$1 LIMIT 1`, [approvalId])) await (await import("@/workflows/run")).onApproval(approvalId, out); } catch (e) { logLine("warn", "workflow not told about an approval", { approvalId, err: (e as Error).message }); }
 }
 
 export async function listApprovals(workspaceId: string, status: "pending" | "all" = "pending") {

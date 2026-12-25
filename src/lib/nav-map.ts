@@ -59,6 +59,7 @@ export const AREAS: Area[] = [
     { href: "/team", label: "Team", hint: "Autonomy, performance and Agent Academy" },
     { href: "/dna", label: "Business DNA", hint: "What your agents know about the business" },
     { href: "/builder", label: "Builder", hint: "Create your own agents" },
+    { href: "/workflows", label: "Workflows", hint: "Work that runs step by step, by itself" },
     { href: "/agents", label: "Connect", hint: "Bring external agents" },
     { href: "/ai", label: "AI Engine", hint: "Models, budgets and usage" },
     { href: "/memory", label: "Memory", hint: "What agents remember" },
