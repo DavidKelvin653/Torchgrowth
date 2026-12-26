@@ -2,6 +2,7 @@ import { z } from "zod";
 import { authed, limit, wsOf } from "@/lib/api";
 import { createPlanned, discardPlan, launchPlan, newPlan } from "@/agents/planner";
 import { removeTest, saveTest, setPassMark, startTests } from "@/agents/tests";
+import { applyImprovement, discardImprovement, giveFeedback, startImprovement } from "@/agents/evolve";
 import { AppError } from "@/lib/errors";
 import { rollbackTool, saveTool, setToolStatus, testTool } from "@/agents/custom-tools";
 import { AgentConfig, addKnowledge, createCustom, draftFromDescription, duplicate, exportCustom, importCustom, overlapReport, removeKnowledge, rollback, runCustom, setStatus, updateCustom } from "@/agents/custom";
@@ -40,6 +41,10 @@ export const POST = authed(async ({ req, user }) => {
     case "tests.remove": return removeTest(ws.id, user.id, id.parse(b.id), id.parse(b.testId));
     case "tests.mark": return setPassMark(ws.id, user.id, id.parse(b.id), z.number().int().min(1).max(100).parse(b.mark));
     case "tests.run": await limit(user, "builder test", 60, 3600); return startTests(ws.id, user.id, id.parse(b.id));
+    case "improve.new": await limit(user, "builder draft", 30, 3600); return startImprovement(ws.id, user.id, id.parse(b.id), z.string().max(1000).default("").parse(b.wish), `user:${user.id}`);
+    case "improve.apply": { const r = await applyImprovement(ws.id, user.id, id.parse(b.improvementId), z.array(z.string().max(80)).max(6).default([]).parse(b.grant)); if (r.retest) await startTests(ws.id, user.id, id.parse(b.id)); return r; }
+    case "improve.discard": return discardImprovement(ws.id, user.id, id.parse(b.improvementId));
+    case "feedback": return giveFeedback(ws.id, user.id, id.parse(b.runId), b.good === true, z.string().max(500).default("").parse(b.note));
     case "tool.save": return saveTool(ws.id, user.id, b.tool);
     case "tool.status": return setToolStatus(ws.id, user.id, id.parse(b.id), z.enum(["active", "off"]).parse(b.status));
     case "tool.rollback": return rollbackTool(ws.id, user.id, id.parse(b.id), z.number().int().min(1).parse(b.version));

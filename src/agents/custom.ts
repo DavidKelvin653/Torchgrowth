@@ -261,7 +261,7 @@ export function customSystemPrompt(a: Pick<CustomAgent, "name" | "handle">, cfg:
 
 const lastText = (messages: ModelMessage[]) => { const c = messages[messages.length - 1]?.content; return typeof c === "string" ? c : Array.isArray(c) ? c.filter((p) => (p as { type: string }).type === "text").map((p) => (p as { text: string }).text).join("\n") : ""; };
 
-export type CustomRunInput = { messages: ModelMessage[]; trigger: "playground" | "arena" | "team" | "consult" | "workflow"; context?: string; maxSteps?: number; version?: number; modelRef?: string | null; purpose?: string };
+export type CustomRunInput = { messages: ModelMessage[]; trigger: "playground" | "arena" | "team" | "consult" | "workflow" | "mission"; /** Tries a configuration that is not saved. Playground only. */ config?: AgentConfigT; context?: string; maxSteps?: number; version?: number; modelRef?: string | null; purpose?: string };
 export type CustomRunResult = EngineResult & { toolEvents: ToolEvent[]; withheldTools: string[]; knowledge: string[]; version: number };
 
 /**
@@ -280,6 +280,7 @@ export async function runCustom(ctx: AgentRunCtx, idOrHandle: string, i: CustomR
     if (!v) throw notFound("Version");
     cfg = AgentConfig.parse(v.config); version = i.version;
   }
+  if (i.config && i.trigger === "playground") cfg = AgentConfig.parse(i.config);
   const allowed = await allowedFor(ctx.workspaceId);
   const perm = new Map((await catalogueFor(ctx.workspaceId)).map((t) => [t.id, t.permission]));
   let tools = cfg.tools.filter((t) => allowed.includes(t));
@@ -288,7 +289,7 @@ export async function runCustom(ctx: AgentRunCtx, idOrHandle: string, i: CustomR
   if (only) tools = tools.filter((t) => perm.get(t) === "read" && (i.trigger === "playground" || t !== "consult_agent"));
   const knowledge = cfg.knowledge.enabled ? await retrieve(a.id, lastText(i.messages), cfg.knowledge.maxChunks) : [];
   const events: ToolEvent[] = [];
-  const key = agentKey(a.id);
+  const key = agentKey(a.id), began = Date.now();
   // Playground runs evaluate a version, not the live agent: tool calls run as the agent (Guardian applies) but read-only.
   try {
     const r = await engineGenerate({
@@ -296,19 +297,19 @@ export async function runCustom(ctx: AgentRunCtx, idOrHandle: string, i: CustomR
       tier: cfg.tier, modelRef: i.modelRef ?? cfg.modelRef, system: customSystemPrompt(a, cfg, knowledge, i.context), messages: i.messages,
       tools: tools.length ? toolSetFor(ctx, key, tools, events, await activeTools(ctx.workspaceId)) : undefined, maxSteps: i.maxSteps ?? 4,
     });
-    await q(`INSERT INTO custom_agent_runs(workspace_id, agent_id, version, trigger, input, output, tools_used, tokens, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'ok')`,
-      [ctx.workspaceId, a.id, version, i.trigger, lastText(i.messages).slice(0, 4000), r.text.slice(0, 8000), events.map((e) => e.tool), r.usage.inputTokens + r.usage.outputTokens]);
+    await q(`INSERT INTO custom_agent_runs(workspace_id, agent_id, version, trigger, input, output, tools_used, tokens, status, latency_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'ok',$9)`,
+      [ctx.workspaceId, a.id, version, i.trigger, lastText(i.messages).slice(0, 4000), r.text.slice(0, 8000), events.map((e) => e.tool), r.usage.inputTokens + r.usage.outputTokens, Date.now() - began]);
     return { ...r, toolEvents: events, withheldTools: withheld, knowledge: knowledge.map((k) => k.title), version };
   } catch (e) {
-    await q(`INSERT INTO custom_agent_runs(workspace_id, agent_id, version, trigger, input, status, error) VALUES ($1,$2,$3,$4,$5,'error',$6)`,
-      [ctx.workspaceId, a.id, version, i.trigger, lastText(i.messages).slice(0, 4000), (e as Error).message.slice(0, 500)]);
+    await q(`INSERT INTO custom_agent_runs(workspace_id, agent_id, version, trigger, input, status, error, error_code, latency_ms) VALUES ($1,$2,$3,$4,$5,'error',$6,$7,$8)`,
+      [ctx.workspaceId, a.id, version, i.trigger, lastText(i.messages).slice(0, 4000), (e as Error).message.slice(0, 500), e instanceof AppError ? e.code : "UNEXPECTED", Date.now() - began]);
     throw e;
   }
 }
 
 export async function recentRuns(ws: string, id: string) {
-  return q<{ id: string; version: number; trigger: string; input: string; output: string | null; tools_used: string[]; tokens: number | null; status: string; error: string | null; created_at: string }>(
-    `SELECT id, version, trigger, input, output, tools_used, tokens, status, error, created_at FROM custom_agent_runs WHERE workspace_id=$1 AND agent_id=$2 ORDER BY created_at DESC LIMIT 20`, [ws, id]);
+  return q<{ id: string; version: number; trigger: string; input: string; output: string | null; tools_used: string[]; tokens: number | null; status: string; error: string | null; created_at: string; latency_ms: number | null; feedback: number | null; feedback_note: string | null }>(
+    `SELECT id, version, trigger, input, output, tools_used, tokens, status, error, created_at, latency_ms, feedback, feedback_note FROM custom_agent_runs WHERE workspace_id=$1 AND agent_id=$2 ORDER BY created_at DESC LIMIT 20`, [ws, id]);
 }
 
 // ---- Collaboration hooks (Arena, Team, Debate, @mentions, consult) ------------------------------------------------

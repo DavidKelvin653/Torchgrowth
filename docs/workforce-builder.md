@@ -34,14 +34,14 @@ Status words: **planned**, **partly** (some of it works, the rest is named), **i
 | 5 | Visual editor, dry run, traces, versions | sandbox-tested | Drawn map that is also the editor, try-out, record of every step, versions, drafts and changes from plain words. Steps move with buttons, not by dragging |
 | 6 | Missions that survive a restart, with plan, limits, pause and cancel; follow-ups by event | sandbox-tested | Events continue workflows, not missions. Missing in missions: custom agents as task owners, evidence, blockers, deadlines per task |
 | 7 | Team, debate, consultation with depth and token limits | sandbox-tested | |
-| 7 | Departments with shared goal, budget, queue and report | planned | |
-| 8 | Proposed improvements compared with a baseline, reviewed, reversible | planned | Versions and rollback exist |
+| 7 | Departments with shared goal, budget, queue and report | sandbox-tested | `docs/departments.md` |
+| 8 | Proposed improvements compared with a baseline, reviewed, reversible | sandbox-tested | Agents only (`docs/departments.md`). Missing: workflows from measured results |
 | 9 | Partnership Agent, profile, pipeline | planned | Affiliate agent and CRM exist |
 | 9 | Infarate contract | planned | No Infarate API or credentials seen |
 | 10 | Builder sections, department and partnership pages, phone and desktop | partly | `/builder` exists |
 | 11 | Templates to share, without private data | partly | Export exists but includes knowledge text |
 | 12 | Tenant isolation, roles, encrypted secrets, audit, approval bound to the exact action | implemented | Guardian hashes the exact input |
-| 13 | Cost per brand, agent and mission, hard caps | implemented | Own tools: cost, daily and monthly limits, three calls at once |
+| 13 | Cost per brand, agent, department and mission, hard caps, warnings, calls at once | sandbox-tested | Missing: cached answers, batched requests. Own tools: cost, daily and monthly limits, three calls at once |
 | 15 | Backup and restore proven | partly | Production backup not verified |
 
 ## Own tools
@@ -53,4 +53,4 @@ One HTTPS call to a fixed address, with typed inputs and an optional typed answe
 - Only the owner's own agents can use them for now, not the built-in ones.
 
 ## Order of work
-Spec section 14, in its order. Steps 1 and 2 are done except memory per agent, reasoning effort and outside tools for built-in agents. Step 3 is done except the mission gaps named in the matrix. Step 4 is done. Each step is tested, committed and pushed before the next.
+Spec section 14, in its order. Steps 1 and 2 are done except memory per agent, reasoning effort and outside tools for built-in agents. Step 3 is done except the mission gaps named in the matrix. Steps 4 and 5 are done; what they leave open is in `docs/plain-words.md` and `docs/departments.md`. Each step is tested, committed and pushed before the next.

@@ -30,5 +30,5 @@ Limits: three plans being written at once and 40 a day for a brand. Plans are de
 - Only agents that have tests are held back by them, and a person can still decide "anyway" (kept in the audit log). A changed test or a new version needs a new run. "Worse than the version before" names tests that passed earlier.
 
 ## Not there yet
-- Plans for a whole department (step 5). Changing an agent's instructions from plain words with a comparison (step 5, controlled evolution).
+- Plans for a whole department: `docs/departments.md` has its own form.
 - Nothing here has been used with a real AI model. How good the plans are is not known yet.

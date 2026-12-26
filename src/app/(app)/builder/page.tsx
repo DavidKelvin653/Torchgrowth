@@ -9,6 +9,9 @@ import { Refresh } from "../workflows/controls";
 import { PlanPage } from "./plan";
 import { PlanBox } from "./plan-forms";
 import { TestResult } from "./tests";
+import { improvementOf } from "@/agents/evolve";
+import { Improve } from "./improve";
+import { Feedback } from "./improve-forms";
 import { Tests } from "./test-forms";
 import { Packs } from "./packs";
 import { catalogueFor } from "@/agents/custom-catalogue";
@@ -36,7 +39,7 @@ export default async function Builder({ searchParams }: { searchParams: Promise<
   const agents = await listCustom(ws.id), plans = await openPlans(ws.id);
   const models = (await modelCatalogue(ws.id).catch(() => [])).map((m) => ({ ref: m.ref, label: `${m.model} · ${m.provider.label}${m.builtin ? " · built-in" : ""}`, available: m.available }));
   const sel = sp.a && /^[0-9a-f-]{36}$/.test(sp.a) ? await getCustom(ws.id, sp.a).catch(() => null) : null;
-  const [tests, state] = sel ? await Promise.all([listTests(ws.id, sel.id), testState(ws.id, sel.id)]) : [[], null];
+  const [tests, state, better] = sel ? await Promise.all([listTests(ws.id, sel.id), testState(ws.id, sel.id), improvementOf(ws.id, sel.id)]) : [[], null, null];
   const [vers, docs, runs] = sel ? await Promise.all([versions(ws.id, sel.id), listKnowledge(ws.id, sel.id), recentRuns(ws.id, sel.id)]) : [[], [], []];
   return (
     <>
@@ -89,6 +92,8 @@ export default async function Builder({ searchParams }: { searchParams: Promise<
                   {(state?.last?.status === "queued" || state?.last?.status === "running") && <Refresh every={3000} />}{tests.length > 0 && <div className="mb-3"><TestResult run={state!.last} worse={state!.worse} /></div>}
                   {sel.status === "active" && tests.length > 0 && !state!.passed && <p className="mb-2 text-sm text-warn">The version in use has not passed its tests.</p>}
                   {manage && <Tests agentId={sel.id} tests={tests} mark={sel.pass_mark} busyNow={state?.last?.status === "queued" || state?.last?.status === "running"} />}</Card>
+                <Card><CardTitle icon={<Wand2 size={20} />} title="Better version" subtitle="Torch learns from bad answers and failed tests. It also looks by itself after three bad answers. Nothing changes until you decide." />
+                  {better?.status === "writing" && <Refresh every={3000} />}<Improve agentId={sel.id} x={better} manage={manage} /></Card>
                 <Card><CardTitle icon={<FlaskConical size={20} />} title="Testing playground" subtitle="Runs on your AI Engine (counts against budgets). Only read tools run here; draft and approval tools are listed but not executed." />
                   <Playground id={sel.id} versions={vers.map((v) => v.version)} current={sel.current_version} /></Card>
                 <Card><CardTitle icon={<BookOpen size={20} />} title="Knowledge base" subtitle="Text the agent may cite. Searched with Postgres full-text search; nothing leaves your database except the excerpts sent to your model." />
@@ -99,7 +104,7 @@ export default async function Builder({ searchParams }: { searchParams: Promise<
                     {v.version === sel.current_version ? <Badge tone="ok">current</Badge> : <Rollback id={sel.id} version={v.version} />}</li>)}</ul></Card>
                 <Card><CardTitle title="Recent runs" subtitle="Playground, Arena, Team/Debate and consultations." />
                   {runs.length ? <ul className="space-y-2 text-sm">{runs.map((r) => <li key={r.id} className="border-b border-white/5 pb-2 last:border-0"><div className="flex flex-wrap items-center gap-2"><Badge tone={r.status === "ok" ? "ok" : "bad"}>{r.trigger}</Badge><span className="text-xs text-muted">v{r.version} · {fmtDate(r.created_at, ws.timezone)}{r.tokens ? ` · ${r.tokens} tokens` : ""}{r.tools_used.length ? ` · tools: ${r.tools_used.join(", ")}` : ""}</span></div>
-                    <p className="mt-1 truncate">{r.input}</p>{r.error && <p className="text-xs text-bad">{r.error}</p>}</li>)}</ul> : <p className="text-sm text-muted">No runs yet.</p>}</Card>
+                    <p className="mt-1 truncate">{r.input}</p>{r.error && <p className="text-xs text-bad">{r.error}</p>}{r.output && <details><summary className="cursor-pointer py-1">Its answer{r.latency_ms ? ` (${Math.max(1, Math.round(r.latency_ms / 1000))} s)` : ""}</summary><p className="whitespace-pre-wrap">{r.output}</p></details>}{manage && r.status === "ok" && <Feedback runId={r.id} value={r.feedback} />}</li>)}</ul> : <p className="text-sm text-muted">No runs yet.</p>}</Card>
               </>
             );
           })() : <Card><Empty title="Choose or create an agent">Custom agents join the Arena (@mention them by name), Team and Debate, and can be consulted by the built-in agents. Each is tested in the playground before you activate it.</Empty></Card>}

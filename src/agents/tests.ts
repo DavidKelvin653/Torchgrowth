@@ -4,7 +4,7 @@ import { audit } from "@/lib/audit";
 import { AppError, notFound } from "@/lib/errors";
 import { engineObject } from "@/ai/engine";
 import { enqueue } from "@/domain/queue";
-import { getCustom, runCustom } from "./custom";
+import { getCustom, runCustom, type AgentConfigT } from "./custom";
 import { catalogueFor } from "./custom-catalogue";
 
 /**
@@ -52,14 +52,16 @@ export async function startTests(ws: string, userId: string, agentId: string) {
 const BLOCKED = ["AI_NOT_CONFIGURED", "AI_BUDGET_EXCEEDED", "AGENT_DISABLED"];
 const Verdict = z.object({ met: z.boolean(), why: z.string() });
 
+/** Tests a saved version, or (improvement_id) a configuration that nobody has taken over yet. */
 export async function runTests(runId: string): Promise<string> {
-  const r = await q1<{ workspace_id: string; agent_id: string; version: number; user_id: string | null; tz: string }>(`UPDATE agent_test_runs r SET status='running', updated_at=now() FROM workspaces w WHERE r.id=$1 AND r.status='queued' AND w.id=r.workspace_id RETURNING r.*, w.timezone tz`, [runId]); if (!r) return "not now";
+  const r = await q1<{ workspace_id: string; agent_id: string; version: number; user_id: string | null; improvement_id: string | null; tz: string }>(`UPDATE agent_test_runs r SET status='running', updated_at=now() FROM workspaces w WHERE r.id=$1 AND r.status='queued' AND w.id=r.workspace_id RETURNING r.*, w.timezone tz`, [runId]); if (!r) return "not now";
   const ctx = { workspaceId: r.workspace_id, tz: r.tz, userId: r.user_id }, results: CaseResult[] = []; let tokens = 0;
+  const config = r.improvement_id ? (await q1<{ config: AgentConfigT }>(`SELECT config FROM agent_improvements WHERE id=$1`, [r.improvement_id]))?.config : undefined;
   try {
     for (const t of await listTests(r.workspace_id, r.agent_id)) {
       const c = Checks.parse(t.checks), res: CaseResult = { testId: t.id, name: t.name, pass: false, must: c.must, why: "", answer: "", tools: [] };
       try {
-        const x = await runCustom(ctx, r.agent_id, { messages: [{ role: "user", content: t.message }], trigger: "playground", version: r.version, purpose: "builder_test" }); tokens += x.usage.inputTokens + x.usage.outputTokens;
+        const x = await runCustom(ctx, r.agent_id, { messages: [{ role: "user", content: t.message }], trigger: "playground", version: r.version, config, purpose: "builder_test" }); tokens += x.usage.inputTokens + x.usage.outputTokens;
         res.answer = x.text.slice(0, 1500); res.tools = x.toolEvents.filter((e) => e.outcome.status === "ok").map((e) => e.tool); const low = x.text.toLowerCase();
         const lack = c.mentions.find((m) => !low.includes(m.toLowerCase())), has = c.avoids.find((m) => low.includes(m.toLowerCase()));
         if (!x.text.trim()) res.why = "It gave no answer"; else if (lack) res.why = `The answer does not mention "${lack}"`; else if (has) res.why = `The answer mentions "${has}"`; else if (c.tool && !res.tools.includes(c.tool)) res.why = "It did not look it up";
@@ -78,7 +80,7 @@ export async function runTests(runId: string): Promise<string> {
 }
 /** The result that counts: finished, for the current version, and not older than the tests themselves. */
 export async function testState(ws: string, agentId: string) {
-  const runs = await q<RunRow>(`SELECT * FROM agent_test_runs WHERE workspace_id=$1 AND agent_id=$2 ORDER BY created_at DESC LIMIT 20`, [ws, agentId]), a = await getCustom(ws, agentId);
+  const runs = await q<RunRow>(`SELECT * FROM agent_test_runs WHERE workspace_id=$1 AND agent_id=$2 AND improvement_id IS NULL ORDER BY created_at DESC LIMIT 20`, [ws, agentId]), a = await getCustom(ws, agentId);
   const t = (await q1<{ n: number; at: Date | null }>(`SELECT count(*)::int n, max(updated_at) at FROM agent_tests WHERE workspace_id=$1 AND agent_id=$2`, [ws, agentId]))!;
   const last = runs.find((r) => r.version === a.current_version) ?? null, current = runs.find((r) => r.status === "done" && r.version === a.current_version && (!t.at || r.created_at >= t.at)) ?? null, before = runs.find((r) => r.status === "done" && r.version < a.current_version) ?? null;
   const worse = current && before ? current.results.filter((x) => !x.pass && before.results.some((y) => y.testId === x.testId && y.pass)).map((x) => x.name) : [];

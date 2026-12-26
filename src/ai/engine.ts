@@ -86,7 +86,7 @@ export function reservationFor(system: string, messages: ModelMessage[], tools: 
   return { input, output: maxOut * steps };
 }
 
-type Scope = { label: string; where: string; params: unknown[]; dailyTokens: number | null; monthlyTokens: number | null; dailyCost: number | null; monthlyCost: number | null };
+type Scope = { name: string; label: string; where: string; params: unknown[]; dailyTokens: number | null; monthlyTokens: number | null; dailyCost: number | null; monthlyCost: number | null };
 
 async function scopeUsage(where: string, params: unknown[], c: Parameters<typeof q>[2]) {
   const r = await q1<{ dt: string; mt: string; dc: string; mc: string }>(
@@ -99,23 +99,40 @@ async function scopeUsage(where: string, params: unknown[], c: Parameters<typeof
 }
 
 async function applicableScopes(call: EngineCall, p: ProviderRow, budget: Budget, c: Parameters<typeof q>[2]): Promise<Scope[]> {
-  const scopes: Scope[] = [{ label: "This workspace's", where: "workspace_id=$1", params: [call.workspaceId], dailyTokens: budget.daily_token_limit, monthlyTokens: Number(budget.monthly_token_limit),
+  const scopes: Scope[] = [{ name: "workspace", label: "This workspace's", where: "workspace_id=$1", params: [call.workspaceId], dailyTokens: budget.daily_token_limit, monthlyTokens: Number(budget.monthly_token_limit),
     dailyCost: budget.daily_cost_limit_usd === null ? null : Number(budget.daily_cost_limit_usd), monthlyCost: budget.monthly_cost_limit_usd === null ? null : Number(budget.monthly_cost_limit_usd) }];
   const limits = await q<{ scope: string; scope_key: string; daily_tokens: string | null; monthly_tokens: string | null; daily_cost_usd: string | null; monthly_cost_usd: string | null }>(
     `SELECT scope, scope_key, daily_tokens, monthly_tokens, daily_cost_usd, monthly_cost_usd FROM ai_limits
-      WHERE scope='global' OR (workspace_id=$1 AND ((scope='user' AND scope_key=$2) OR (scope='agent' AND scope_key=$3) OR (scope='mission' AND scope_key=$4) OR (scope='campaign' AND scope_key=$5) OR (scope='provider' AND scope_key=$6)))`,
-    [call.workspaceId, call.userId ?? "", call.agent ?? "", call.missionId ?? "", call.campaignId ?? "", p.id], c);
+      WHERE scope='global' OR (workspace_id=$1 AND ((scope='user' AND scope_key=$2) OR (scope='agent' AND scope_key=$3) OR (scope='mission' AND scope_key=$4) OR (scope='campaign' AND scope_key=$5) OR (scope='provider' AND scope_key=$6)
+        OR (scope='department' AND scope_key=(SELECT department_id::text FROM missions WHERE id=$7))))`,
+    [call.workspaceId, call.userId ?? "", call.agent ?? "", call.missionId ?? "", call.campaignId ?? "", p.id, call.missionId ?? null], c);
   const n = (v: string | null) => (v === null ? null : Number(v));
   for (const l of limits) {
     const map: Record<string, [string, string, unknown[]]> = {
       global: ["The installation-wide", "true", []], user: ["Your user", "workspace_id=$1 AND user_id=$2", [call.workspaceId, call.userId]],
       agent: [`${call.agent ?? "Agent"}'s`, "workspace_id=$1 AND agent=$2", [call.workspaceId, call.agent]], mission: ["This mission's", "mission_id=$1", [call.missionId]],
       campaign: ["This campaign's", "campaign_id=$1", [call.campaignId]], provider: [`${p.label}'s`, "provider_id=$1", [p.id]],
+      department: ["This department's", "mission_id IN (SELECT id FROM missions WHERE department_id=$1)", [l.scope_key]],
     };
     const [label, where, params] = map[l.scope]!;
-    scopes.push({ label, where, params, dailyTokens: n(l.daily_tokens), monthlyTokens: n(l.monthly_tokens), dailyCost: n(l.daily_cost_usd), monthlyCost: n(l.monthly_cost_usd) });
+    scopes.push({ name: `${l.scope}:${l.scope_key}`, label, where, params, dailyTokens: n(l.daily_tokens), monthlyTokens: n(l.monthly_tokens), dailyCost: n(l.daily_cost_usd), monthlyCost: n(l.monthly_cost_usd) });
   }
   return scopes;
+}
+
+/** Calls of one brand that may run at the same time. Others wait their turn, so background work cannot crowd out the rest. */
+export const PARALLEL_CALLS = 8;
+const WAIT_MS = 60_000, nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
+type Near = { name: string; label: string; period: string; level: 80 | 100; what: string };
+/** Tells the owner once for each limit, period and level. The limit of the whole installation is not theirs to see. */
+async function warn(ws: string, near: Near[]) {
+  for (const x of near) {
+    if (x.name.startsWith("global")) continue;
+    const day = x.period === "daily", key = new Date().toISOString().slice(0, day ? 10 : 7);
+    if (!(await q1(`INSERT INTO ai_limit_alerts(workspace_id, limit_name, period, level) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`, [ws, `${x.name}:${x.what}`, key, x.level]))) continue;
+    await q(`INSERT INTO notifications(workspace_id, severity, kind, message) VALUES ($1,$2,'ai_limit',$3)`, [ws, x.level === 100 ? "danger" : "warning",
+      x.level === 100 ? `${x.label} ${x.period} AI limit (${x.what}) has no room left for this work, so it waits. You can raise the limit, or start it again ${day ? "tomorrow" : "next month"}.` : `${x.label} ${x.period} AI limit (${x.what}) is used for more than 80%.`]);
+  }
 }
 
 type Reservation = { id: number; input: number; output: number };
@@ -138,10 +155,15 @@ async function reserve(call: EngineCall, p: ProviderRow, model: string, est: { i
     await record("blocked", msg);
     throw new AppError("AI_COST_UNKNOWN", msg, 409);
   }
-  const blocked = await tx(async (c) => {
+  const near: Near[] = [], until = Date.now() + WAIT_MS;
+  const attempt = () => tx(async (c) => {
+    near.length = 0;
     await q(`SELECT pg_advisory_xact_lock(hashtext('ai_budget_global'))`, [], c);
+    if ((await q1<{ n: number }>(`SELECT count(*)::int n FROM ai_usage WHERE workspace_id=$1 AND status='pending' AND created_at > now() - interval '10 minutes'`, [call.workspaceId], c))!.n >= PARALLEL_CALLS) return null;
     for (const sc of await applicableScopes(call, p, budget, c)) {
       const u = await scopeUsage(sc.where, sc.params, c);
+      for (const [period, what, used, more, max] of [["daily", "tokens", u.dayTokens, tokens, sc.dailyTokens], ["monthly", "tokens", u.monthTokens, tokens, sc.monthlyTokens], ["daily", "money", u.dayCost, cost, sc.dailyCost], ["monthly", "money", u.monthCost, cost, sc.monthlyCost]] as const)
+        if (max !== null && max > 0 && (used + more > max || used >= max * 0.8)) near.push({ name: sc.name, label: sc.label, period, what, level: used + more > max ? 100 : 80 });
       if (sc.dailyTokens !== null && u.dayTokens + tokens > sc.dailyTokens) return `${sc.label} daily AI token limit would be exceeded (${u.dayTokens.toLocaleString("en-GB")} used or reserved, this request may need up to ${tokens.toLocaleString("en-GB")}, limit ${sc.dailyTokens.toLocaleString("en-GB")}).`;
       if (sc.monthlyTokens !== null && u.monthTokens + tokens > sc.monthlyTokens) return `${sc.label} monthly AI token limit would be exceeded (${u.monthTokens.toLocaleString("en-GB")} of ${sc.monthlyTokens.toLocaleString("en-GB")}).`;
       if (sc.dailyCost !== null && u.dayCost + cost > sc.dailyCost) return `${sc.label} daily AI spending limit would be exceeded (estimated $${u.dayCost.toFixed(4)} + up to $${cost.toFixed(4)} > $${sc.dailyCost.toFixed(2)}).`;
@@ -153,6 +175,10 @@ async function reserve(call: EngineCall, p: ProviderRow, model: string, est: { i
       [call.workspaceId, p.id, p.kind, model, call.agent ?? null, call.purpose, tokens, est.input, est.output, cost, call.missionId ?? null, call.userId ?? null, call.campaignId ?? null], c);
     return Number(row!.id);
   });
+  let blocked = await attempt();
+  while (blocked === null && Date.now() < until && !call.abortSignal?.aborted) { await nap(1000); blocked = await attempt(); }
+  if (blocked === null) throw new AppError("AI_BUSY", "Too much AI work is running for this brand at the moment. Try again in a minute.", 429);
+  await warn(call.workspaceId, near);
   if (typeof blocked === "string") {
     await record("blocked", blocked);
     throw new AppError("AI_BUDGET_EXCEEDED", blocked, 429);
@@ -350,5 +376,11 @@ export async function usageReport(workspaceId: string) {
             count(*) FILTER (WHERE status='error')::int errors, count(*) FILTER (WHERE status='blocked')::int blocked
        FROM ai_usage WHERE workspace_id=$1 AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
       GROUP BY agent, model ORDER BY tokens DESC LIMIT 50`, [workspaceId]);
-  return { totals, budget: await getBudget(workspaceId), byAgent };
+  const month = `date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`;
+  const [byDepartment, byMission, byTool] = await Promise.all([
+    q<{ name: string; tokens: string; cost: string | null }>(`SELECT d.name, sum(u.input_tokens + u.output_tokens) tokens, sum(u.cost_usd) cost FROM ai_usage u JOIN missions m ON m.id=u.mission_id JOIN departments d ON d.id=m.department_id WHERE u.workspace_id=$1 AND u.created_at >= ${month} GROUP BY d.id, d.name ORDER BY 2 DESC LIMIT 10`, [workspaceId]),
+    q<{ name: string; tokens: string; cost: string | null }>(`SELECT m.title AS name, sum(u.input_tokens + u.output_tokens) tokens, sum(u.cost_usd) cost FROM ai_usage u JOIN missions m ON m.id=u.mission_id WHERE u.workspace_id=$1 AND u.created_at >= ${month} GROUP BY m.id, m.title ORDER BY 2 DESC LIMIT 10`, [workspaceId]),
+    q<{ tool: string; calls: number; failed: number }>(`SELECT tool, count(*)::int calls, count(*) FILTER (WHERE status IN ('error','invalid'))::int failed FROM agent_tool_calls WHERE workspace_id=$1 AND created_at >= ${month} GROUP BY tool ORDER BY 2 DESC LIMIT 10`, [workspaceId]),
+  ]);
+  return { totals, budget: await getBudget(workspaceId), byAgent, byDepartment, byMission, byTool };
 }

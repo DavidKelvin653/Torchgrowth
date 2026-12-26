@@ -87,11 +87,14 @@ export default async function AiEnginePage() {
           {cat.length >= 2 ? <CompareModels options={catOptions} /> : <p className="text-sm text-muted">Needs at least two models in the catalogue.</p>}
         </Card>
       </div>
+      <Card className="mt-4"><CardTitle title="Where it went this month" subtitle="AI use of departments and missions, and the tools your agents used most." />
+        <div className="grid gap-6 md:grid-cols-3">{([["Departments", report.byDepartment], ["Missions", report.byMission]] as const).map(([t, l]) => <div key={t} className="min-w-0 text-sm"><p className="mb-1 font-semibold">{t}</p>{l.length ? <ul className="divide-y divide-line">{l.map((r, i) => <li key={i} className="flex justify-between gap-3 py-1.5"><span className="min-w-0 truncate">{r.name}</span><span className="shrink-0 tabular-nums">{n(Number(r.tokens))} tokens{Number(r.cost) > 0 ? `, $${Number(r.cost).toFixed(2)}` : ""}</span></li>)}</ul> : <p className="text-muted">Nothing yet.</p>}</div>)}
+          <div className="min-w-0 text-sm"><p className="mb-1 font-semibold">Tools</p>{report.byTool.length ? <ul className="divide-y divide-line">{report.byTool.map((r) => <li key={r.tool} className="flex justify-between gap-3 py-1.5"><span className="min-w-0 truncate">{TOOLS[r.tool]?.title ?? r.tool}</span><span className="shrink-0 tabular-nums">{n(r.calls)}{r.failed ? ` (${n(r.failed)} failed)` : ""}</span></li>)}</ul> : <p className="text-muted">Nothing yet.</p>}</div></div></Card>
       <Card className="mt-4">
         <CardTitle title="Extra limits" subtitle="Optional caps on top of the workspace budget, per agent or provider. Checked atomically before every model step, including calls already in flight." />
         {limits.length ? <ul className="mb-3 space-y-1.5 text-sm">{limits.map((l) => (
           <li key={l.id} className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line p-2.5"><Badge>{l.scope}</Badge>
-            <span className="min-w-0 flex-1 truncate">{l.scope === "agent" ? AGENTS[l.scope_key as keyof typeof AGENTS]?.name ?? l.scope_key : l.scope === "provider" ? providers.find((p) => p.id === l.scope_key)?.label ?? l.scope_key : l.scope_key}</span>
+            <span className="min-w-0 flex-1 truncate">{l.scope === "agent" ? AGENTS[l.scope_key as keyof typeof AGENTS]?.name ?? l.name ?? l.scope_key : l.scope === "provider" ? providers.find((p) => p.id === l.scope_key)?.label ?? l.scope_key : l.name ?? l.scope_key}</span>
             <span className="text-xs text-muted">{[l.daily_tokens && `${n(Number(l.daily_tokens))} tokens/day`, l.monthly_tokens && `${n(Number(l.monthly_tokens))} tokens/month`, l.daily_cost_usd && `$${Number(l.daily_cost_usd).toFixed(2)}/day`, l.monthly_cost_usd && `$${Number(l.monthly_cost_usd).toFixed(2)}/month`].filter(Boolean).join(" · ")}</span>
             <DeleteLimit id={l.id} /></li>
         ))}</ul> : <p className="mb-3 text-sm text-muted">No extra limits.</p>}

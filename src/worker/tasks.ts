@@ -116,9 +116,10 @@ export const taskList: TaskList = {
     log("info", "opportunity radar", await scanAll());
   },
   builder_plan: async (payload) => { const { writePlan } = await import("@/agents/planner"), id = z.object({ planId: z.string().uuid() }).parse(payload).planId; log("info", "builder plan", { planId: id, result: await writePlan(id) }); },
+  agent_improve: async (payload) => { const { writeImprovement } = await import("@/agents/evolve"), id = z.object({ improvementId: z.string().uuid() }).parse(payload).improvementId; log("info", "agent improvement", { improvementId: id, result: await writeImprovement(id) }); },
   agent_tests: async (payload) => { const { runTests } = await import("@/agents/tests"), id = z.object({ runId: z.string().uuid() }).parse(payload).runId; log("info", "agent tests", { runId: id, result: await runTests(id) }); },
   workflow_run: async (payload) => { const { advance } = await import("@/workflows/run"), id = z.object({ runId: z.string().uuid() }).parse(payload).runId; log("info", "workflow run", { runId: id, result: await advance(id) }); },
-  workflow_tick: async () => { const { workflowTick } = await import("@/workflows/service"); const r = await workflowTick(); if (r.started || r.woken) log("info", "workflows", r); await (await import("@/agents/planner")).sweepPlans(); await (await import("@/agents/tests")).sweepTests(); },
+  workflow_tick: async () => { const { workflowTick } = await import("@/workflows/service"); const r = await workflowTick(); if (r.started || r.woken) log("info", "workflows", r); await (await import("@/agents/evolve")).sweepImprovements(); await (await import("@/agents/planner")).sweepPlans(); await (await import("@/agents/tests")).sweepTests(); },
   prepare_chats: async () => { const { prepareChats } = await import("@/domain/prepared"); const n = await prepareChats(); if (n) log("info", "chats prepared", { n }); },
   follow_sales: async () => { const { followSales } = await import("@/domain/prepared"); const r = await followSales(); if (r.prepared || r.sent) log("info", "sales followed", r); },
   inbox_care: async () => {

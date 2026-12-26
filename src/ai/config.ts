@@ -142,8 +142,8 @@ export const LimitInput = z.object({
 }).strict().refine((x) => x.dailyTokens !== null || x.monthlyTokens !== null || x.dailyCostUsd !== null || x.monthlyCostUsd !== null, "Set at least one limit");
 
 export async function listLimits(workspaceId: string) {
-  return q<{ id: string; scope: string; scope_key: string; daily_tokens: string | null; monthly_tokens: string | null; daily_cost_usd: string | null; monthly_cost_usd: string | null }>(
-    `SELECT id, scope, scope_key, daily_tokens, monthly_tokens, daily_cost_usd, monthly_cost_usd FROM ai_limits WHERE workspace_id=$1 ORDER BY scope, scope_key`, [workspaceId]);
+  return q<{ id: string; scope: string; scope_key: string; daily_tokens: string | null; monthly_tokens: string | null; daily_cost_usd: string | null; monthly_cost_usd: string | null; name: string | null }>(
+    `SELECT id, scope, scope_key, daily_tokens, monthly_tokens, daily_cost_usd, monthly_cost_usd, COALESCE((SELECT name FROM departments d WHERE d.workspace_id=l.workspace_id AND l.scope='department' AND d.id::text=l.scope_key), (SELECT name FROM custom_agents a WHERE a.workspace_id=l.workspace_id AND 'custom:' || a.id::text=l.scope_key)) AS name FROM ai_limits l WHERE workspace_id=$1 ORDER BY scope, scope_key`, [workspaceId]);
 }
 
 export async function setLimit(workspaceId: string, userId: string, raw: unknown) {

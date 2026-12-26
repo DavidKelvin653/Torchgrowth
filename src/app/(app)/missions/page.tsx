@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, BarChart3, BookOpen, CalendarDays, Coins, Cpu, FileText, Film, Flag, FlaskConical, Link2, Lock, Megaphone, PenSquare, Play, Repeat, Rocket, Share2, Sparkles, Target, Trophy, Users, Award, Check } from "lucide-react";
 import { requireWs } from "@/lib/page";
-import { getMission, listMissions } from "@/agents/missions";
-import { AGENTS, type AgentKey } from "@/agents/registry";
+import { getMission, listMissions, nameOf } from "@/agents/missions";
 import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
 import { Markdown } from "../_arena/markdown";
 import { MissionControls, NewMission } from "./forms";
@@ -90,7 +89,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Pro
                   <ol className="space-y-2">{selected.tasks.filter((t) => t.run_no === run).map((t) => (
                     <li key={t.id} className="rounded-[12px] border border-line p-3">
                       <div className="flex flex-wrap items-center gap-2 text-sm"><span className="text-muted">#{t.seq}</span><b>{t.title}</b><Badge tone={TASK_TONE[t.status]}>{t.status}</Badge>
-                        <span className="text-xs text-muted">{AGENTS[t.agent as AgentKey]?.name}{t.depends_on.length ? ` · after #${t.depends_on.join(", #")}` : ""}{t.attempts > 1 ? ` · attempt ${t.attempts}` : ""}{t.tokens ? ` · ${t.tokens.toLocaleString("en-GB")} tokens` : ""}</span></div>
+                        <span className="text-xs text-muted">{nameOf(t)}{t.depends_on.length ? ` · after #${t.depends_on.join(", #")}` : ""}{t.attempts > 1 ? ` · attempt ${t.attempts}` : ""}{t.tokens ? ` · ${t.tokens.toLocaleString("en-GB")} tokens` : ""}</span></div>
                       {t.error && t.status !== "done" && <p className="mt-1 text-xs text-warn">{t.error}</p>}
                       {t.result && <details className="mt-1.5"><summary className="cursor-pointer text-xs text-ember">Result</summary><div className="mt-1.5 text-sm"><Markdown text={t.result} /></div></details>}
                     </li>

@@ -17,7 +17,7 @@ import { happened, latest } from "./events";
 import { agentKnown, dueRuns, startJob } from "./run";
 
 /** A workflow cannot start workflows, or ask another agent to act for it. */
-export const NEVER = ["workflow_start", "consult_agent", "plan_work"];
+export const NEVER = ["workflow_start", "consult_agent", "plan_work", "agent_improve"];
 export type Field = { name: string; type: string; required: boolean; about: string; options?: string[] };
 export function fieldsOf(t: AgentTool<unknown>): Field[] {
   let j: { properties?: Record<string, { type?: string; description?: string; enum?: unknown[]; anyOf?: { type?: string; enum?: unknown[] }[] }>; required?: string[] };

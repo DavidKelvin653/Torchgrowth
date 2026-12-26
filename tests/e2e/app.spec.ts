@@ -561,6 +561,25 @@ test("T49: one sentence becomes an agent with a workflow and tests, and one tap 
   } finally { await model.close(); }
 });
 
+test("T50: a department works by itself on a phone, and an agent gets a better version only when the owner takes it (SIMULATED model server)", async ({ page }) => {
+  const better = { summary: "It now names the customer first.", instructions: "Look at the orders and write kind, short messages for the owner to check. Name the customer first.", role: "Watches orders that are late", objectives: ["No late order without news"], keywords: ["late"], removeTools: [], lighterModel: false, wantTools: [{ id: "invoice_list", why: "To see who has not paid" }], wantStrongerModel: "" };
+  const model = await fakeModelServer((b) => { const x = JSON.stringify(b.messages ?? []); return x.includes("You are planning run") ? JSON.stringify({ tasks: [{ key: "t1", agent: "scout", title: "Find shops in Lagos", instructions: "Look for shops", dependsOn: [] }, { key: "t2", agent: "sales", title: "Prepare the first message", instructions: "Write it", dependsOn: ["t1"] }] }) : x.includes("Review a mission run") ? JSON.stringify({ summary: "Two shops could fit. The first message is written.", metrics: [], nextFocus: "Send it after you read it" }) : x.includes("You improve the instructions") ? JSON.stringify(better) : x.includes("You check one answer") ? JSON.stringify({ met: true, why: "It keeps the rule." }) : x.includes("Prepare the first message") ? "The message is written.\nBLOCKED: Connect your email to send it" : "I see two shops."; });
+  try {
+    await login(page); page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 });
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await sql(`UPDATE ai_providers SET base_url='${model.url}', enabled=true, suspended_at=NULL`);
+    await page.goto("/departments"); await expect(page.locator("main form").first()).not.toHaveAttribute("inert"); await fits(); await page.screenshot({ path: "docs/screenshots/departments-start-mobile.png", fullPage: true });
+    await page.getByRole("button", { name: "Start Partners" }).click(); await expect(page.getByText("It needs you")).toBeVisible({ timeout: 60000 }); await expect(page.getByText("Connect your email to send it").first()).toBeVisible(); await expect(page.getByText("Two shops could fit.", { exact: false }).first()).toBeVisible(); await expect(page.getByText(/Next work on/)).toBeVisible(); await fits();
+    await page.screenshot({ path: "docs/screenshots/department-mobile.png", fullPage: true });
+    await page.getByRole("button", { name: "Pause" }).click(); await expect(page.getByText("Paused by you.")).toBeVisible(); expect(await sql(`SELECT status FROM missions WHERE department_id IS NOT NULL`)).toEqual([{ status: "paused" }]);
+    const [a] = await sql<{ id: string }>(`SELECT id FROM custom_agents WHERE handle='order-watch'`); await page.goto(`/builder?a=${a!.id}`); await page.getByLabel("What should it do better? (optional)").fill("Name the customer first"); await page.getByRole("button", { name: "Write a better version" }).click();
+    await expect(page.getByRole("button", { name: "Use the new version" })).toBeVisible({ timeout: 60000 }); await expect(page.getByText("Name the customer first.", { exact: true })).toBeVisible(); expect((await sql<{ v: number }>(`SELECT current_version v FROM custom_agents WHERE handle='order-watch'`))[0]!.v).toBe(1); await fits();
+    await page.locator(".card", { hasText: "Better version" }).last().screenshot({ path: "docs/screenshots/agent-better-version-mobile.png" });
+    await page.getByRole("button", { name: "Use the new version" }).click(); await expect(page.getByText("The last improvement is in use.", { exact: false })).toBeVisible(); const [c] = await sql<{ v: number; tools: string[] }>(`SELECT a.current_version v, v.config->'tools' tools FROM custom_agents a JOIN custom_agent_versions v ON v.agent_id=a.id AND v.version=a.current_version WHERE a.handle='order-watch'`); expect(c).toEqual({ v: 2, tools: ["orders_list"] });
+    await page.goto("/ai"); await expect(page.getByText("Where it went this month")).toBeVisible(); await fits();
+  } finally { await model.close(); }
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

@@ -143,4 +143,7 @@ Migration 044, code in `src/workflows/`, page `/workflows`, rules in `docs/workf
 ## Workforce Builder, step 4: plain words, map and tests (25 Dec 2026)
 Migration 045, rules in `docs/plain-words.md`. `src/agents/planner.ts` must not be imported at the top of a tool module: tools are loaded by `custom.ts`, which the planner needs (a circle). The fake model server in the E2E tests must not report more tokens than were sent, or the spending guard suspends the provider.
 
-Next: section 14 step 5, departments with a shared goal, budget and report, controlled evolution (a proposed new version compared with the tests of the old one, reviewed by a person) and cost controls.
+## Workforce Builder, step 5: departments, better versions, cost controls (26 Dec 2026)
+Migration 046, rules in `docs/departments.md`. Fixed on the way: `mission_tasks_agent_check` allowed only the first seven agents, so every mission that gave a task to CRM, Sales, Mail, WhatsApp, Support, SEO, Commerce or Affiliate failed while planning. `main` (production) still has this fault until the release.
+
+Next: section 14 step 6, the Partnership Agent and the Infarate contract.
