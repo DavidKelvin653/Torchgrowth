@@ -325,6 +325,7 @@ const STILL: { path: RegExp; ops?: string[] }[] = [
   { path: at("plan") }, { path: at("mine") }, { path: at("work") }, { path: at(`workspaces/${id}`) }, { path: at("notifications/read") }, { path: at("payments/account") }, { path: at("messaging/auto-replies") }, { path: at(`crm/contacts/${id}`) },
   { path: at(`.+/(cancel|pause|stop|disconnect|revoke|reconcile)`) },
   { path: at("payments"), ops: ["doc.cancel", "doc.dispute", "remind", "payment.record", "payment.refund", "payment.void", "payment.check", "payment.review", "promise.decide", "expense.add", "expense.remove", "settings"] },
+  { path: at("sales"), ops: ["want.close", "booking.status"] },
   { path: at("orders"), ops: ["confirm", "progress", "step", "plan", "out", "tell", "cancel"] },
   { path: at("messaging"), ops: ["channel.action", "campaign.pause", "campaign.cancel", "sequence.status", "inbox.reply", "inbox.handover", "inbox.status", "ticket.create", "ticket.update"] },
 ];

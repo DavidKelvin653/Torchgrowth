@@ -113,6 +113,13 @@ describe("actions and approvals", () => {
 });
 
 describe("restarts, stops and limits", () => {
+  it("saves how a run ended before it lets go of the run, even when saving is slow", async () => {
+    // The lease is released quickly here and every other write is slow, which is the order that once lost the result.
+    await q(`CREATE FUNCTION slow_end() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.3); RETURN NULL; END $$`); await q(`CREATE TRIGGER slow_end BEFORE UPDATE OF outcome ON workflow_runs FOR EACH STATEMENT EXECUTE FUNCTION slow_end()`);
+    act = { status: 500 };
+    try { for (const [steps, status] of [[[{ id: "e", title: "End", kind: "stop", reason: "Handled" }], "stopped"], [[look()], "failed"]] as const) expect((await run(await go(await make([...steps] as Step[])))).status).toBe(status); }
+    finally { await q(`DROP TRIGGER slow_end ON workflow_runs`); await q(`DROP FUNCTION slow_end()`); }
+  });
   it("goes on after a crash: reads again, but asks a person about a change that was cut off", async () => {
     const r = await go(await make([look(), ask(), book()])); seen = [];
     await q(`UPDATE workflow_steps SET status='running' WHERE run_id=$1 AND path='find'`, [r]); await q(`UPDATE workflow_runs SET status='running', lease=gen_random_uuid(), lease_until=now()+interval '5 minutes' WHERE id=$1`, [r]);

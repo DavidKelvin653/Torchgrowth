@@ -25,6 +25,7 @@ export const AREAS: Area[] = [
   ] },
   { id: "workspace", label: "Workspace", home: "/studio", visible: 8, pages: [
     { href: "/today", label: "Today", hint: "Late orders, orders due soon, deposits, chats and what is ready" },
+    { href: "/sales", label: "Sales", hint: "What customers are looking for, booked times, items and how you sell" },
     { href: "/studio", label: "Content", hint: "Write and schedule posts" },
     { href: "/calendar", label: "Calendar", hint: "Scheduled content" },
     { href: "/pages", label: "Websites", hint: "Websites, landing pages, forms, events and surveys" },

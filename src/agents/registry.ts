@@ -160,8 +160,8 @@ const MONEY_ROLE: Partial<Record<AgentKey, string[]>> = {
 };
 /** Orders and stock. Commerce owns drafting an order; everyone else only reads. */
 const ORDER_ROLE: Partial<Record<AgentKey, string[]>> = {
-  commander: ["partner_list", "partner_due", "workflows_list", "workflow_start", "plan_work", "departments_overview", "agent_improve", "prepared_work", "stock_to_reorder", "orders_list", "sales_by_item"], tracker: ["workflows_list", "sales_by_item", "stock_to_reorder"], scout: ["stock_to_reorder", "sales_by_item", "partner_list", "partner_add", "partner_read_page"], creative: ["stock_levels"],
-  commerce: ["stock_levels", "stock_to_reorder", "sales_by_item", "orders_list", "order_draft", "prepared_work"], sales: ["stock_levels", "orders_list", "prepared_work", "partner_list", "partner_details", "partner_due"], support: ["stock_levels", "orders_list", "prepared_work"], whatsapp: ["stock_levels"],
+  commander: ["sales_overview", "catalogue_match", "partner_list", "partner_due", "workflows_list", "workflow_start", "plan_work", "departments_overview", "agent_improve", "prepared_work", "stock_to_reorder", "orders_list", "sales_by_item"], tracker: ["workflows_list", "sales_by_item", "stock_to_reorder"], scout: ["sales_overview", "stock_to_reorder", "sales_by_item", "partner_list", "partner_add", "partner_read_page"], creative: ["stock_levels"],
+  commerce: ["stock_levels", "stock_to_reorder", "sales_by_item", "orders_list", "order_draft", "prepared_work"], sales: ["sales_overview", "catalogue_match", "booking_times", "booking_prepare", "stock_levels", "orders_list", "prepared_work", "partner_list", "partner_details", "partner_due"], support: ["catalogue_match", "booking_times", "stock_levels", "orders_list", "prepared_work"], whatsapp: ["stock_levels", "catalogue_match", "booking_times"], crm: ["sales_overview", "catalogue_match", "customer_want_save"],
 };
 for (const k of AGENT_KEYS) AGENTS[k].tools = [...new Set([...AGENTS[k].tools, ...DREAM_ALL, ...(DREAM_ROLE[k] ?? []), ...(MONEY_ROLE[k] ?? []), ...(ORDER_ROLE[k] ?? [])])];
 

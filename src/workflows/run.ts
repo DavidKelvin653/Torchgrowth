@@ -206,11 +206,12 @@ export async function advance(runId: string, agent: AgentRunner = runWithAgent):
     const scope: Scope = { ...p.scope(), failure: { message: r.failing! } }; for (const x of p.rows.values()) if (["done", "skipped"].includes(x.status) && !x.path.startsWith("fail/")) scope.steps[x.step_id] = x.output ?? { failed: true };
     return (await p.walk(r.definition.onFail, "fail/", scope)) === "go" ? await end("failed", r.failing) : await hold(r.id, lease);
   } catch (e) {
-    if (e instanceof Stop) return end("stopped", e.message);
-    if (e instanceof Fail) return end("failed", `${r.failing ? `${r.failing}. Then: ` : ""}${e.message}`);
-    if (e instanceof Pause) { if (!e.message) return hold(r.id, lease, true); await q(`UPDATE workflow_runs SET status='paused', outcome=$3, updated_at=now() WHERE id=$1 AND lease=$2 AND status='running'`, [r.id, lease, e.message]); await notify({ workspaceId: r.workspace_id, severity: "warning", kind: "workflow", message: `The workflow ${r.name} is paused: ${e.message}`, entityType: "workflow_run", entityId: r.id }); return "paused"; }
+    // Awaited here: otherwise "finally" can release the lease first, and the result is lost.
+    if (e instanceof Stop) return await end("stopped", e.message);
+    if (e instanceof Fail) return await end("failed", `${r.failing ? `${r.failing}. Then: ` : ""}${e.message}`);
+    if (e instanceof Pause) { if (!e.message) return await hold(r.id, lease, true); await q(`UPDATE workflow_runs SET status='paused', outcome=$3, updated_at=now() WHERE id=$1 AND lease=$2 AND status='running'`, [r.id, lease, e.message]); await notify({ workspaceId: r.workspace_id, severity: "warning", kind: "workflow", message: `The workflow ${r.name} is paused: ${e.message}`, entityType: "workflow_run", entityId: r.id }); return "paused"; }
     if (e instanceof Lost) return "lost";
-    log("error", "workflow pass failed", { runId, err: (e as Error).message }); return end("failed", e instanceof AppError ? e.message : "Something went wrong inside Torch");
+    log("error", "workflow pass failed", { runId, err: (e as Error).message }); return await end("failed", e instanceof AppError ? e.message : "Something went wrong inside Torch");
   } finally {
     const u = await q1<{ nudge: boolean; status: string }>(`UPDATE workflow_runs SET lease=NULL, lease_until=NULL WHERE id=$1 AND lease=$2 RETURNING nudge, status`, [runId, lease]); if (u?.nudge && ["running", "waiting"].includes(u.status)) await job(runId);
     // A step that asked for approval while the run was being cancelled must not leave that question behind.

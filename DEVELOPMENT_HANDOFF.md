@@ -161,3 +161,10 @@ Found and fixed in the security pass: (1) an agent that may only look things up,
 Found on the way and fixed: the page of an agent that was saved before goals and limits existed (as in the live app) would have crashed after the upgrade.
 
 Next: reasoning effort, own tools for built-in agents, a deadline for each task, departments from one sentence and as templates, cached and batched AI requests. Then the help guide and support line, and the rest of Part 6 of `docs/full-fit-spec.md`. Release still waits for the verified production backup.
+
+## Sales engine for any kind of business (26 Dec 2026)
+`docs/sales-engine.md`, migration 050, `src/sales/`, `/sales`. Set-up from one sentence, items with their own details, wishes and matching, booked times, reminders, new items for people who asked, five agent tools and an Operations department. Every message waits for one yes. Simulated WhatsApp only.
+
+Found on the way and fixed: a workflow that stopped or failed could let go of its run before the result was saved, so it showed "running" until the next sweep (`advance` in `src/workflows/run.ts`; the test forces that order).
+
+Next: details from an imported list, item photos in replies, an owner's switch for booking reminders (needs the owner's decision), commission and instalments, a People department once there are real tools for it, a weekly owner report.

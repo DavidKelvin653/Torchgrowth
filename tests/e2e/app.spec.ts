@@ -643,6 +643,29 @@ test("T53: an agent remembers on a phone: the owner tells it something, keeps a 
   } finally { await sql(`DELETE FROM custom_agents WHERE id=$1`, [a!.id]); }
 });
 
+test("T54: a business is set up from one sentence on a phone, and a chat becomes a booked viewing", async ({ page }) => {
+  await login(page); page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 }); page.on("dialog", (d) => void d.accept()); const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true), shot = (n: string) => page.screenshot({ path: `docs/screenshots/${n}.png`, fullPage: true });
+  const ready = async () => { const f = page.locator("main form").first(); if (await f.count()) await expect(f).not.toHaveAttribute("inert"); };
+  const [o] = await sql<{ id: string; ws: string }>(`SELECT u.id, m.workspace_id ws FROM users u JOIN workspace_members m ON m.user_id=u.id JOIN workspaces w ON w.id=m.workspace_id WHERE u.role='owner' ORDER BY w.created_at LIMIT 1`);
+  const [b] = await sql<{ id: string }>(`INSERT INTO workspaces(owner_id, name, timezone) VALUES ($1,'Good Homes','Africa/Lagos') RETURNING id`, [o!.id]); await sql(`INSERT INTO workspace_members(workspace_id, user_id, role) VALUES ($1,$2,'owner')`, [b!.id, o!.id]);
+  const { origin } = new URL(page.url()), use = (id: string) => page.context().addCookies([{ name: "tg_ws", value: id, url: origin }]);
+  try {
+    await use(b!.id); await page.goto("/sales"); await ready(); await fits(); await page.getByLabel("What does your business do?").fill("I sell and rent houses in Lagos"); await page.getByRole("button", { name: "Prepare my sales" }).click();
+    await expect(page.getByLabel("Your kind of business")).toHaveValue("real_estate"); await fits(); await shot("sales-setup-mobile"); await page.getByText("Change these details or times").click(); await page.getByLabel("Sun").check(); await page.getByLabel("Until").fill("18:00"); await fits(); await page.getByRole("button", { name: "Use this" }).click();
+    await page.getByRole("link", { name: "Add properties" }).click(); await ready(); await page.getByLabel("Name").fill("Admiralty flat"); await page.getByLabel("Price").fill("4,500,000"); await page.getByLabel("Bedrooms").fill("3"); await page.getByLabel("Area").fill("Lekki Phase 1"); await page.getByLabel("Type", { exact: true }).selectOption("Flat"); await page.getByRole("button", { name: "Add property" }).click();
+    await expect(page.getByText("₦4,500,000, Type: Flat, Bedrooms: 3, Area: Lekki Phase 1")).toBeVisible(); await fits(); await shot("sales-items-mobile");
+    await sql(`INSERT INTO messaging_channels(workspace_id, channel, provider, status, display_name) VALUES ($1,'whatsapp','simulated','ready','WhatsApp')`, [b!.id]);
+    // The worker is not part of this test, so what it prepares from the chat is put there directly; the reading has its own tests.
+    const [c] = await sql<{ id: string }>(`INSERT INTO contacts(workspace_id, phone, name, source) VALUES ($1,'+2348030000099','Ada Obi','whatsapp') RETURNING id`, [b!.id]), [t] = await sql<{ id: string }>(`INSERT INTO inbox_threads(workspace_id, contact_id, channel, last_inbound_at, waiting_since) VALUES ($1,$2,'whatsapp',now(),now()) RETURNING id`, [b!.id, c!.id]), [m] = await sql<{ id: string }>(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated, at) VALUES ($1,'in','The second one works for me','customer',true,now()) RETURNING id`, [t!.id]);
+    const at = new Date(Date.now() + 5 * 86400_000); at.setUTCHours(10, 0, 0, 0); await sql(`INSERT INTO sales_wants(workspace_id, contact_id, thread_id, wish, practice, created_by) VALUES ($1,$2,$3,'{"max":500000000,"currency":null,"want":{"bedrooms":[3],"area":["lekki"]}}',true,'t')`, [b!.id, c!.id, t!.id]);
+    await sql(`INSERT INTO prepared_work(workspace_id, kind, key, contact_id, thread_id, message_id, data, practice) VALUES ($1,'book',$2,$3,$4,$5,$6,true)`, [b!.id, `chat:${m!.id}`, c!.id, t!.id, m!.id, JSON.stringify({ said: "The second one works for me", startsAt: at.toISOString(), when: "Thursday at 11:00", item: "Admiralty flat", text: "Hello Ada, your viewing of Admiralty flat is booked." })]);
+    await page.goto("/sales"); await expect(page.getByText("Ada Obi wants Thursday at 11:00")).toBeVisible(); await expect(page.getByText("1 fit now")).toBeVisible(); await fits(); await shot("sales-now-mobile"); await page.getByRole("button", { name: "Book and tell the customer" }).click(); await expect(page.getByText("Done.")).toBeVisible();
+    await page.reload(); await page.getByText("Move or cancel").click(); await fits(); await page.setViewportSize({ width: 1280, height: 900 }); await shot("sales-now-desktop"); await page.getByRole("button", { name: "Cancel booking" }).click(); await expect(page.getByText("No booked times yet.")).toBeVisible();
+    expect(await sql(`SELECT status, practice, tell FROM bookings WHERE workspace_id=$1`, [b!.id])).toEqual([{ status: "cancelled", practice: true, tell: "cancelled" }]);
+    await page.setViewportSize({ width: 360, height: 780 }); await page.goto("/sales?v=setup"); await ready(); await fits(); await expect(page.getByLabel("Until")).toHaveValue("18:00"); await page.getByRole("button", { name: "Save", exact: true }).click(); await expect(page.getByText("Saved.")).toBeVisible();
+  } finally { await use(o!.ws); await sql(`DELETE FROM workspaces WHERE id=$1`, [b!.id]).catch(() => sql(`UPDATE workspaces SET status='ARCHIVED' WHERE id=$1`, [b!.id])); }
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

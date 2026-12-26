@@ -6,8 +6,8 @@ import { Badge, Button } from "@/components/ui";
 import { ErrorText } from "@/components/client";
 import { useOrders } from "../orders/ui";
 
-const say = (w: Work) => { const who = w.customer ?? "The customer"; return ({ order: `${who} wants to order`, reply: `Answer ${who}`, confirm: `${who} said yes to ${w.number}`, nudge: `${who} has not answered ${w.number}`, tell: `Tell ${who} about ${w.number}`, remind: `${who} owes ${w.total} for ${w.number}`, restock: "Buy these again" })[w.kind]; };
-const YES: Record<Work["kind"], string> = { order: "Create order and send summary", reply: "Send", confirm: "Confirm and send invoice", nudge: "Send", tell: "Send", remind: "Send reminder", restock: "Done" };
+const say = (w: Work) => { const who = w.customer ?? "The customer"; return ({ order: `${who} wants to order`, reply: `Answer ${who}`, confirm: `${who} said yes to ${w.number}`, nudge: `${who} has not answered ${w.number}`, tell: `Tell ${who} about ${w.number}`, remind: `${who} owes ${w.total} for ${w.number}`, restock: "Buy these again", book: `${who} wants ${w.when}`, visit: `Write to ${who} about a booking`, match: `Something new fits ${who}` })[w.kind]; };
+const YES: Record<Work["kind"], string> = { order: "Create order and send summary", reply: "Send", confirm: "Confirm and send invoice", nudge: "Send", tell: "Send", remind: "Send reminder", restock: "Done", book: "Book and tell the customer", visit: "Send", match: "Send" };
 type Done = { sent: boolean; reason: string | null; href: string | null; share: string | null };
 
 function Step({ w, manage }: { w: Work; manage: boolean }) {
@@ -20,6 +20,8 @@ function Step({ w, manage }: { w: Work; manage: boolean }) {
     <h3 className="font-medium">{say(w)}{w.practice && <Badge className="ml-2">Practice</Badge>}</h3>
     {w.said && <p className="line-clamp-4 whitespace-pre-line break-words text-sm text-muted">“{w.said}”</p>}
     {w.items && <p className="whitespace-pre-line break-words">{w.items}</p>}
+    {w.item && <p className="break-words text-sm">For: {w.item}</p>}
+    {w.unread.length > 0 && <p className="text-sm text-warn">Torch did not understand “{w.unread.slice(0, 5).join(", ")}”. Read the message before you send.</p>}
     {w.address && <p className="break-words text-sm">Deliver to: {w.address}</p>}
     {w.total && ["order", "confirm"].includes(w.kind) && <p className="font-semibold tabular-nums">Total {w.total}</p>}
     {w.text && w.kind !== "remind" && (text === null ? <p className="whitespace-pre-line break-words border-l-2 border-line pl-3">{w.text}</p> : <textarea aria-label="Your reply" rows={4} maxLength={4000} className="input" value={text} onChange={(e) => setText(e.target.value)} />)}
@@ -27,7 +29,7 @@ function Step({ w, manage }: { w: Work; manage: boolean }) {
     {w.byAi && <p className="text-sm text-muted">Read by AI. Check it before you send.</p>}
     {w.note && <p className="text-sm text-warn">{w.note}</p>}
     {manage ? <div className="flex flex-wrap gap-2"><Button variant="primary" disabled={busy || text?.trim() === ""} onClick={() => void ok()}>{YES[w.kind]}</Button>
-      {w.kind === "reply" && text === null && <Button disabled={busy} onClick={() => setText(w.text ?? "")}>Edit</Button>}
+      {["reply", "book", "visit", "match"].includes(w.kind) && text === null && <Button disabled={busy} onClick={() => setText(w.text ?? "")}>{w.kind === "book" ? "Edit message" : "Edit"}</Button>}
       {w.kind === "order" && <Button asChild><Link href={`/messaging?tab=inbox&t=${w.threadId}`}>Open chat</Link></Button>}
       {w.kind === "restock" && <Button asChild><a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(w.text ?? "")}`}>Share on WhatsApp</a></Button>}
       <Button disabled={busy} onClick={() => void op("dismiss", { id: w.id }, false).then((r) => { if (r) setGone(true); })}>Not now</Button></div> : <p className="text-sm text-muted">A manager approves this.</p>}

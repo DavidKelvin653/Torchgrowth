@@ -15,6 +15,9 @@ import { label, reorderList } from "@/orders/stock";
 import { getDoc, nextAmount, publicUrl, type Invoice } from "@/payments/invoices";
 import { orderText, remind, sendDoc, shareText, tellAboutOrder } from "@/payments/reminders";
 import { assertPlan } from "./plans";
+import { doSales, hello, salesFollowUps, salesStep, shown, stillTrue } from "@/sales/chat";
+import { detailText, listItems } from "@/sales/match";
+import { getSetup } from "@/sales/setup";
 
 /**
  * Torch prepares the next step of every sale: from the first message to the order, the invoice, the reminder and the news that it is
@@ -22,9 +25,10 @@ import { assertPlan } from "./plans";
  * approval never covers something that changed. Prices come only from saved records; nothing here can enter, change or lower one,
  * confirm a payment or give a refund.
  */
-export type Kind = "order" | "reply" | "confirm" | "nudge" | "tell" | "remind" | "restock";
+export type Kind = "order" | "reply" | "confirm" | "nudge" | "tell" | "remind" | "restock" | "book" | "visit" | "match";
 type Line = { variantId: string | null; name: string; quantity: number; unitPrice: number };
-type Data = { said?: string; items?: Line[]; currency?: string; total?: number; address?: string | null; text?: string; news?: string; amount?: number };
+/** `slots`, `picks` and `facts` are what a message about items or times was built from (src/sales/chat.ts), checked again at the yes. */
+export type Data = { slots?: string[]; picks?: string[]; facts?: string; unread?: string[]; wantId?: string; productId?: string | null; move?: string | null; startsAt?: string; when?: string; item?: string | null; bookingId?: string; what?: string; said?: string; items?: Line[]; currency?: string; total?: number; address?: string | null; text?: string; news?: string; amount?: number };
 type Row = { id: string; workspace_id: string; kind: Kind; key: string; contact_id: string | null; thread_id: string | null; message_id: string | null; order_id: string | null; invoice_id: string | null; data: Data; read_by: "records" | "ai"; practice: boolean; status: string; auto_tried: boolean; note: string | null; created_at: Date };
 
 export const workSettings = async (workspaceId: string) => (await q1<{ read_ai: boolean; follow_up: boolean }>(`SELECT read_ai, follow_up FROM work_settings WHERE workspace_id=$1`, [workspaceId])) ?? { read_ai: false, follow_up: false };
@@ -60,9 +64,9 @@ export function safeReply(text: string | null, source: string) {
   return t.length >= 2 && t.length <= 700 && !PROMISES.test(t) && !/https?:|www\./i.test(t) && figures(t).every((f) => known.has(f)) && money(t).every((f) => amounts.has(f)) ? t : null;
 }
 
-type Chat = { thread_id: string; contact_id: string; message_id: string; workspace_id: string; name: string | null; channel: string; simulated: boolean; waiting_since: Date; read_ai: boolean; asked?: boolean };
+type Chat = { tz: string; thread_id: string; contact_id: string; message_id: string; workspace_id: string; name: string | null; channel: string; simulated: boolean; waiting_since: Date; read_ai: boolean; asked?: boolean };
 type Prepared = { kind: Kind; data: Data; orderId?: string } | null;
-const nameOf = (i: Sellable) => label(i.product, i.option), hello = (n: string | null) => `Hello${n?.trim() ? ` ${n.trim().split(/\s+/)[0]}` : ""}`;
+const nameOf = (i: Sellable) => label(i.product, i.option);
 
 function orderOf(said: string, wanted: Wanted[], name: string | null, address: string | null): Prepared {
   const short = wanted.filter((w) => w.item.free !== null && w.item.free < w.quantity);
@@ -83,18 +87,21 @@ async function understand(c: Chat, reader: Reader): Promise<Prepared | "later"> 
   if (heard.length === 1 && isYes(last)) {
     const o = await q<{ id: string; number: string; total: string; currency: string }>(`SELECT o.id, o.number, i.total::text total, i.currency FROM open_orders o JOIN invoices i ON i.id=o.quote_id WHERE o.workspace_id=$1 AND o.contact_id=$2 AND o.status='new' AND i.status='sent' AND i.sent_version=i.current_version AND i.sent_at < $3 AND i.sent_at > now() - interval '7 days'`, [c.workspace_id, c.contact_id, heard[0]!.at]);
     // Two open summaries: only the customer knows which one "yes" means.
-    return o.length === 1 ? { kind: "confirm", orderId: o[0]!.id, data: { said, total: Number(o[0]!.total), currency: o[0]!.currency } } : null;
+    if (o.length) return o.length === 1 ? { kind: "confirm", orderId: o[0]!.id, data: { said, total: Number(o[0]!.total), currency: o[0]!.currency } } : null;
+    return salesStep(c, said, c.tz);
   }
-  const items = await sellables(c.workspace_id), wanted = readOrder(said, items);
+  const setup = await getSetup(c.workspace_id), items = await sellables(c.workspace_id), wanted = setup && !setup.orders ? null : readOrder(said, items);
   if (wanted) return orderOf(said, wanted, c.name, null);
+  const sale = setup ? await salesStep(c, said, c.tz) : null; if (sale) return sale;
   const plain = heard.length === 1 ? await answerFor(c.workspace_id, last, true) : null;
   if (plain?.send) return { kind: "reply", data: { said, text: plain.text } };
   if (!c.read_ai) return null;
   const used = (await q1<{ n: number }>(`SELECT count(*)::int n FROM prepared_work WHERE workspace_id=$1 AND read_by='ai' AND created_at > now() - interval '1 day'`, [c.workspace_id]))!.n;
   if (used >= AI_PER_DAY) return null;
+  const details = new Map(setup ? (await listItems(c.workspace_id)).map((i) => [i.id, detailText(setup.fields, i.details)]) : []);
   const list = items.slice(0, 150), facts = await q<{ statement: string }>(`SELECT statement FROM business_dna WHERE workspace_id=$1 AND certainty='verified' AND rejected_at IS NULL AND category IN ('location','hours','payment','offer','constraint') ORDER BY updated_at DESC LIMIT 20`, [c.workspace_id]);
   const history = await q<{ direction: string; body: string }>(`SELECT direction, COALESCE(transcript, body) body FROM (SELECT * FROM inbox_messages WHERE thread_id=$1 ORDER BY at DESC LIMIT 12) x ORDER BY at`, [c.thread_id]);
-  const known = `ITEMS\n${list.map((i, n) => `${n + 1}. ${nameOf(i)}: ${i.price && i.currency ? show(i.price, i.currency) : "no saved price"}${i.free === null ? "" : i.free > 0 ? `, ${i.free} left` : ", sold out"}`).join("\n") || "none"}\n\nFACTS\n${facts.map((f) => `- ${f.statement}`).join("\n") || "none"}`;
+  const known = `ITEMS\n${list.map((i, n) => `${n + 1}. ${nameOf(i)}: ${i.price && i.currency ? show(i.price, i.currency) : "no saved price"}${i.free === null ? "" : i.free > 0 ? `, ${i.free} left` : ", sold out"}${details.get(i.productId) ? `, ${details.get(i.productId)}` : ""}`).join("\n") || "none"}\n\nFACTS\n${facts.map((f) => `- ${f.statement}`).join("\n") || "none"}`;
   const chat = history.map((m) => `${m.direction === "in" ? "Customer" : "Shop"}: ${m.body.slice(0, 600)}`).join("\n");
   c.asked = true; // counted for the day, whatever comes back
   const r = Understood.parse(await reader({ workspaceId: c.workspace_id, system: SYSTEM, prompt: `${known}\n\nCHAT, oldest first\n${chat}` }));
@@ -112,7 +119,7 @@ const AI_PER_DAY = 200;
 /** Every minute: one next step for each chat whose newest message is at least 20 seconds old, so a burst is read as one. */
 export async function prepareChats(o: { reader?: Reader; workspaceId?: string; now?: Date } = {}) {
   if (await stopped()) return 0;
-  const chats = await q<Chat>(`SELECT t.id thread_id, t.contact_id, m.id message_id, t.workspace_id, c.name, t.channel, m.simulated, t.waiting_since, COALESCE(s.read_ai,false) read_ai
+  const chats = await q<Chat>(`SELECT t.id thread_id, t.contact_id, m.id message_id, t.workspace_id, c.name, t.channel, m.simulated, t.waiting_since, w.timezone tz, COALESCE(s.read_ai,false) read_ai
       FROM inbox_threads t JOIN contacts c ON c.id=t.contact_id JOIN workspaces w ON w.id=t.workspace_id AND w.status='ACTIVE' LEFT JOIN work_settings s ON s.workspace_id=t.workspace_id
       JOIN LATERAL (SELECT id, at, simulated FROM inbox_messages WHERE thread_id=t.id AND direction='in' ORDER BY at DESC, id DESC LIMIT 1) m ON true
      WHERE t.waiting_since IS NOT NULL AND t.status<>'closed' AND ($1::uuid IS NULL OR t.workspace_id=$1) AND m.at < $2::timestamptz - interval '20 seconds' AND m.at > $2::timestamptz - interval '7 days'
@@ -130,9 +137,9 @@ export async function prepareChats(o: { reader?: Reader; workspaceId?: string; n
 }
 
 // ---- following a sale -------------------------------------------------------------------------------
-type Next = { kind: Kind; key: string; contactId: string | null; orderId?: string; invoiceId?: string; data: Data; practice: boolean };
+type Next = { kind: Kind; key: string; contactId: string | null; threadId?: string | null; orderId?: string; invoiceId?: string; data: Data; practice: boolean };
 async function followUps(w: { id: string; name: string; tz: string }, now: Date): Promise<Next[]> {
-  const out: Next[] = [], today = DateTime.fromJSDate(now, { zone: w.tz });
+  const out: Next[] = [...(await salesFollowUps(w, now))], today = DateTime.fromJSDate(now, { zone: w.tz });
   const told = (inv: string, k: string) => `NOT EXISTS (SELECT 1 FROM outbound_messages m WHERE m.invoice_id=${inv} AND m.invoice_kind=${k} AND m.status NOT IN ('blocked','failed','skipped'))`;
   for (const o of await q<{ id: string; number: string; contact_id: string; status: OrderStatus; step: string | null; sent_out_at: Date | null; test: boolean; name: string | null; public_token: string; invoice_id: string }>(`SELECT o.id, o.number, o.contact_id, o.status, o.step, o.sent_out_at, o.test, c.name, i.public_token, i.id invoice_id FROM open_orders o JOIN contacts c ON c.id=o.contact_id JOIN invoices i ON i.id=o.invoice_id WHERE o.workspace_id=$1 AND o.status IN ('confirmed','paid','ready') AND NOT o.walk_in AND o.sample_name IS NULL ORDER BY o.created_at LIMIT 200`, [w.id])) {
     const news = newsOf(o); if (!news) continue;
@@ -161,8 +168,9 @@ export async function followSales(o: { workspaceId?: string; now?: Date } = {}) 
   for (const r of await q<{ workspace_id: string }>(`UPDATE prepared_work SET status='unclear' WHERE status='doing' AND decided_at < now() - interval '10 minutes' RETURNING workspace_id`)) await notify({ workspaceId: r.workspace_id, severity: "warning", kind: "orders", message: "Torch stopped in the middle of a step you approved. Check the customer's chat and orders before you do it again." });
   for (const w of await q<{ id: string; name: string; tz: string; follow_up: boolean; since: Date }>(`SELECT w.id, w.name, w.timezone tz, COALESCE(s.follow_up,false) follow_up, s.updated_at since FROM workspaces w LEFT JOIN work_settings s ON s.workspace_id=w.id WHERE w.status='ACTIVE' AND ($1::uuid IS NULL OR w.id=$1)`, [o.workspaceId ?? null])) try {
     const next = await followUps(w, now);
-    for (const n of next) if (await q1(`INSERT INTO prepared_work(workspace_id, kind, key, contact_id, order_id, invoice_id, data, practice) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (workspace_id, key) DO UPDATE SET data=EXCLUDED.data, status=CASE WHEN prepared_work.status='stale' THEN 'open' ELSE prepared_work.status END WHERE prepared_work.status IN ('open','stale') RETURNING (xmax=0) fresh`, [w.id, n.kind, n.key, n.contactId, n.orderId ?? null, n.invoiceId ?? null, JSON.stringify(n.data), n.practice]).then((x) => (x as { fresh?: boolean } | null)?.fresh)) out.prepared++;
-    await q(`UPDATE prepared_work SET status='stale' WHERE workspace_id=$1 AND status='open' AND kind IN ('nudge','tell','remind','restock') AND NOT (key = ANY($2::text[]))`, [w.id, next.map((n) => n.key)]);
+    for (const n of next) if (await q1(`INSERT INTO prepared_work(workspace_id, kind, key, contact_id, order_id, invoice_id, data, practice, thread_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (workspace_id, key) DO UPDATE SET data=EXCLUDED.data, status=CASE WHEN prepared_work.status='stale' THEN 'open' ELSE prepared_work.status END WHERE prepared_work.status IN ('open','stale') RETURNING (xmax=0) fresh`, [w.id, n.kind, n.key, n.contactId, n.orderId ?? null, n.invoiceId ?? null, JSON.stringify(n.data), n.practice, n.threadId ?? null]).then((x) => (x as { fresh?: boolean } | null)?.fresh)) out.prepared++;
+    await q(`UPDATE prepared_work SET status='stale' WHERE workspace_id=$1 AND status='open' AND kind IN ('nudge','tell','remind','restock','visit','match') AND NOT (key = ANY($2::text[]))`, [w.id, next.map((n) => n.key)]);
+    await q(`UPDATE prepared_work SET status='stale' WHERE workspace_id=$1 AND status='open' AND kind='book' AND (data->>'startsAt')::timestamptz < $2`, [w.id, now]);
     if (w.follow_up) out.sent += await sendBySwitch(w, now);
   } catch (e) { log("error", "sales not followed", { workspaceId: w.id, err: (e as Error).message }); }
   return out;
@@ -197,6 +205,8 @@ async function act(workspaceId: string, actor: string, userId: string | null, id
     return r;
   } catch (e) {
     const known = e instanceof AppError || e instanceof z.ZodError;
+    // What it was built from changed: forgotten, so that the same chat is read again with what is true now.
+    if (e instanceof AppError && e.code === "AGAIN") { await q(`DELETE FROM prepared_work WHERE id=$1`, [p.id]); throw e; }
     await end(known ? (e instanceof AppError && ["CHANGED", "NOT_NEW", "NOT_FOUND"].includes(e.code) ? "stale" : "open") : "unclear", known ? (e as Error).message.slice(0, 300) : null);
     if (!known) await notify({ workspaceId, severity: "warning", kind: "orders", message: "Torch stopped in the middle of a step you approved. Check the customer's chat and orders before you do it again." });
     throw e;
@@ -211,7 +221,13 @@ async function run(p: Row, actor: string, userId: string | null, edited?: string
   // The record exists from here on, so a message that fails must not open the step again and make a second one.
   const after = async (send: () => Promise<{ sent: boolean; reason: string | null }>) => send().catch((e: Error) => { log("warn", "prepared message not sent", { id: p.id, err: e.message }); return { sent: false, reason: e instanceof AppError ? e.message : "The message could not be prepared" }; });
   switch (p.kind) {
-    case "reply": { await reply(ws, actor, p.thread_id!, edited ?? d.text!); return { sent: true, reason: null, href: null, share: null }; }
+    case "book": case "visit": case "match": return doSales(p, actor, brand.tz, edited);
+    case "reply": {
+      const own = edited !== undefined && edited.trim() !== d.text!.trim(); if (!own) await stillTrue(ws, brand.tz, d, p.practice);
+      await reply(ws, actor, p.thread_id!, edited ?? d.text!);
+      // The person's own words may list something else, so "the second one" is not read from this list any more.
+      if (own) await q(`UPDATE prepared_work SET data=data - 'slots' - 'picks' - 'facts' WHERE id=$1`, [p.id]); else await shown(d);
+      return { sent: true, reason: null, href: null, share: null }; }
     case "order": {
       await assertPlan(ws, "/api/orders", "POST", async () => "create");
       const now = new Map((await sellables(ws)).map((s) => [`${s.free === null ? "" : s.id}|${nameOf(s)}`, s]));
@@ -242,11 +258,11 @@ export async function dismissWork(workspaceId: string, userId: string, id: strin
   if (!r) throw notFound("Prepared step"); return { ok: true };
 }
 
-export type Work = { id: string; kind: Kind; customer: string | null; phone: string | null; said: string | null; text: string | null; items: string | null; total: string | null; address: string | null; number: string | null; threadId: string | null; byAi: boolean; practice: boolean; note: string | null };
+export type Work = { id: string; kind: Kind; customer: string | null; phone: string | null; said: string | null; text: string | null; items: string | null; total: string | null; address: string | null; number: string | null; threadId: string | null; when: string | null; item: string | null; unread: string[]; byAi: boolean; practice: boolean; note: string | null };
 /** What waits for one tap. A step for a chat that moved on is left out at once. */
 export async function preparedWork(workspaceId: string, threadId?: string): Promise<Work[]> {
   const rows = await q<Row & { customer: string | null; phone: string | null; number: string | null }>(`SELECT p.*, c.name customer, c.phone, COALESCE(o.number, i.number) number FROM prepared_work p LEFT JOIN contacts c ON c.id=p.contact_id LEFT JOIN open_orders o ON o.id=p.order_id LEFT JOIN invoices i ON i.id=p.invoice_id
       WHERE p.workspace_id=$1 AND p.status='open' AND ($2::uuid IS NULL OR p.thread_id=$2) AND (p.message_id IS NULL OR EXISTS (SELECT 1 FROM inbox_threads t WHERE t.id=p.thread_id AND t.waiting_since IS NOT NULL AND t.status<>'closed' AND p.message_id=(SELECT id FROM inbox_messages WHERE thread_id=t.id AND direction='in' ORDER BY at DESC, id DESC LIMIT 1)))
-      ORDER BY array_position(ARRAY['confirm','order','reply','tell','nudge','remind','restock'], p.kind), p.created_at LIMIT 50`, [workspaceId, threadId ?? null]);
-  return rows.map((p) => ({ id: p.id, kind: p.kind, customer: p.customer, phone: p.phone, said: p.data.said ?? null, text: p.data.text ?? null, items: p.data.items?.map((i) => `${i.quantity} × ${i.name}, ${show(i.unitPrice, p.data.currency!)}`).join("\n") ?? null, total: p.data.total !== undefined ? show(p.data.total, p.data.currency!) : p.data.amount !== undefined ? show(p.data.amount, p.data.currency!) : null, address: p.data.address ?? null, number: p.number, threadId: p.thread_id, byAi: p.read_by === "ai", practice: p.practice, note: p.note }));
+      ORDER BY array_position(ARRAY['confirm','book','order','reply','visit','match','tell','nudge','remind','restock'], p.kind), p.created_at LIMIT 50`, [workspaceId, threadId ?? null]);
+  return rows.map((p) => ({ id: p.id, kind: p.kind, customer: p.customer, phone: p.phone, said: p.data.said ?? null, text: p.data.text ?? null, items: p.data.items?.map((i) => `${i.quantity} × ${i.name}, ${show(i.unitPrice, p.data.currency!)}`).join("\n") ?? null, total: p.data.total !== undefined ? show(p.data.total, p.data.currency!) : p.data.amount !== undefined ? show(p.data.amount, p.data.currency!) : null, address: p.data.address ?? null, number: p.number, threadId: p.thread_id, when: p.data.when ?? null, item: p.data.item ?? null, unread: p.data.unread ?? [], byAi: p.read_by === "ai", practice: p.practice, note: p.note }));
 }

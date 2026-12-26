@@ -17,6 +17,7 @@ export const TEMPLATES: { id: string; name: string; icon: string; goal: string; 
   { id: "sales", name: "Sales", icon: "🤝", goal: "Follow up every serious customer and open quote, so that no sale is lost because nobody answered.", measures: ["Open quotes that were followed up", "Deals won"], members: ["sales", "crm", "whatsapp", "mail"] },
   { id: "service", name: "Customer service", icon: "💬", goal: "Give every customer a clear answer quickly, and find out what customers complain about most.", measures: ["Customers still waiting for an answer"], members: ["support", "whatsapp", "crm"] },
   { id: "finance", name: "Finance", icon: "💰", goal: "Show where the business earns and loses money, and name the one thing to fix first.", measures: ["Money customers still owe", "Income compared with last month"], members: ["tracker", "commerce", "sales", "guardian"] },
+  { id: "operations", name: "Operations", icon: "📦", goal: "Keep every order, booking and delivery on time, and see early what is running out.", measures: ["Late orders", "Items to buy again"], members: ["commerce", "support", "sales", "tracker"] },
   { id: "partners", name: "Partners", icon: "🌍", goal: "Find shops, creators and partners that fit our products, and prepare the first message to them.", measures: ["Fitting partners found, with the source"], members: ["scout", "affiliate", "sales", "mail"] },
 ];
 const Budget = { monthlyTokens: z.number().int().min(10_000).max(100_000_000).default(1_500_000), monthlyCostUsd: z.number().min(0).max(10_000).nullable().default(null) };

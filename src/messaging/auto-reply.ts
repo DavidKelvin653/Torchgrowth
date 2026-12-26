@@ -42,7 +42,7 @@ export async function saveAutoRules(workspaceId: string, userId: string, raw: un
 }
 
 /** Live records only: the price a person saved, and what can still be sold. */
-export const sellables = (workspaceId: string) => q<Sellable>(`SELECT COALESCE(v.id, p.id) id, p.id "productId", p.name product, COALESCE(v.name,'') "option", COALESCE(v.price, round(p.price*100)::bigint)::float8 price, p.currency, CASE WHEN v.id IS NULL THEN NULL ELSE v.on_hand-v.reserved END free
+export const sellables = (workspaceId: string) => q<Sellable>(`SELECT COALESCE(v.id, p.id) id, p.id "productId", p.name product, COALESCE(v.name,'') "option", COALESCE(v.price, round(p.price*100)::bigint)::float8 price, p.currency, CASE WHEN p.availability<>'available' THEN 0 WHEN v.id IS NULL THEN NULL ELSE v.on_hand-v.reserved END free
     FROM products p LEFT JOIN product_variants v ON v.product_id=p.id AND v.archived_at IS NULL WHERE p.workspace_id=$1 AND p.status='ACTIVE' ORDER BY p.name, v.name LIMIT 2000`, [workspaceId]);
 
 export type Verdict = { send: true; kinds: Kind[]; text: string } | { send: false; to: "person" | "left" | "greeting"; kinds: Kind[]; reason: string };
