@@ -13,11 +13,12 @@ import { reply } from "@/messaging/inbox";
 import { confirmOrder, createOrder, getOrder, newsOf, sendOrder, tellCustomer, type OrderStatus } from "@/orders/orders";
 import { label, reorderList } from "@/orders/stock";
 import { getDoc, nextAmount, publicUrl, type Invoice } from "@/payments/invoices";
-import { orderText, remind, sendDoc, shareText, tellAboutOrder } from "@/payments/reminders";
+import { addInvoiceTemplates, orderText, remind, sendDoc, shareText, tellAboutOrder } from "@/payments/reminders";
 import { assertPlan } from "./plans";
-import { doSales, hello, salesFollowUps, salesStep, shown, stillTrue } from "@/sales/chat";
+import { doSales, hello, photosNow, salesFollowUps, salesStep, shown, stillTrue } from "@/sales/chat";
 import { detailText, listItems } from "@/sales/match";
 import { getSetup } from "@/sales/setup";
+import { BOOKING_TEMPLATES } from "@/sales/reminders";
 
 /**
  * Torch prepares the next step of every sale: from the first message to the order, the invoice, the reminder and the news that it is
@@ -28,14 +29,16 @@ import { getSetup } from "@/sales/setup";
 export type Kind = "order" | "reply" | "confirm" | "nudge" | "tell" | "remind" | "restock" | "book" | "visit" | "match";
 type Line = { variantId: string | null; name: string; quantity: number; unitPrice: number };
 /** `slots`, `picks` and `facts` are what a message about items or times was built from (src/sales/chat.ts), checked again at the yes. */
-export type Data = { slots?: string[]; picks?: string[]; facts?: string; unread?: string[]; wantId?: string; productId?: string | null; move?: string | null; startsAt?: string; when?: string; item?: string | null; bookingId?: string; what?: string; said?: string; items?: Line[]; currency?: string; total?: number; address?: string | null; text?: string; news?: string; amount?: number };
+export type Data = { photos?: { assetId: string; caption: string }[]; slots?: string[]; picks?: string[]; facts?: string; unread?: string[]; wantId?: string; productId?: string | null; move?: string | null; startsAt?: string; when?: string; item?: string | null; bookingId?: string; what?: string; said?: string; items?: Line[]; currency?: string; total?: number; address?: string | null; text?: string; news?: string; amount?: number };
 type Row = { id: string; workspace_id: string; kind: Kind; key: string; contact_id: string | null; thread_id: string | null; message_id: string | null; order_id: string | null; invoice_id: string | null; data: Data; read_by: "records" | "ai"; practice: boolean; status: string; auto_tried: boolean; note: string | null; created_at: Date };
 
-export const workSettings = async (workspaceId: string) => (await q1<{ read_ai: boolean; follow_up: boolean }>(`SELECT read_ai, follow_up FROM work_settings WHERE workspace_id=$1`, [workspaceId])) ?? { read_ai: false, follow_up: false };
+export const workSettings = async (workspaceId: string) => (await q1<{ read_ai: boolean; follow_up: boolean; book_remind: boolean }>(`SELECT read_ai, follow_up, book_remind FROM work_settings WHERE workspace_id=$1`, [workspaceId])) ?? { read_ai: false, follow_up: false, book_remind: false };
 export async function saveWorkSettings(workspaceId: string, userId: string, raw: unknown) {
-  const b = z.object({ readAi: z.boolean(), followUp: z.boolean() }).strict().parse(raw);
-  await q(`INSERT INTO work_settings(workspace_id, read_ai, follow_up, updated_by) VALUES ($1,$2,$3,$4) ON CONFLICT (workspace_id) DO UPDATE SET read_ai=$2, follow_up=$3, updated_by=$4, updated_at=now()`, [workspaceId, b.readAi, b.followUp, userId]);
-  await audit({ workspaceId, actor: `user:${userId}`, action: "work.settings", entityType: "workspace", entityId: workspaceId, metadata: b });
+  const b = z.object({ readAi: z.boolean(), followUp: z.boolean(), bookRemind: z.boolean().optional() }).strict().parse(raw), was = await workSettings(workspaceId), remindOn = b.bookRemind ?? was.book_remind;
+  await q(`INSERT INTO work_settings(workspace_id, read_ai, follow_up, updated_by, book_remind, remind_since) VALUES ($1,$2,$3,$4,$5,CASE WHEN $5 THEN now() END) ON CONFLICT (workspace_id) DO UPDATE SET read_ai=$2, follow_up=$3, updated_by=$4, updated_at=now(), book_remind=$5, remind_since=CASE WHEN $5 AND work_settings.book_remind THEN work_settings.remind_since WHEN $5 THEN now() END`, [workspaceId, b.readAi, b.followUp, userId, remindOn]);
+  // The wording WhatsApp has to approve is put ready as a draft; the owner submits it.
+  if (remindOn && !was.book_remind) await addInvoiceTemplates(workspaceId, `user:${userId}`, BOOKING_TEMPLATES);
+  await audit({ workspaceId, actor: `user:${userId}`, action: "work.settings", entityType: "workspace", entityId: workspaceId, metadata: { ...b, bookRemind: remindOn } });
   return { ok: true };
 }
 
@@ -166,22 +169,23 @@ export async function followSales(o: { workspaceId?: string; now?: Date } = {}) 
   const now = o.now ?? new Date(), out = { prepared: 0, sent: 0 };
   if (await stopped()) return out;
   for (const r of await q<{ workspace_id: string }>(`UPDATE prepared_work SET status='unclear' WHERE status='doing' AND decided_at < now() - interval '10 minutes' RETURNING workspace_id`)) await notify({ workspaceId: r.workspace_id, severity: "warning", kind: "orders", message: "Torch stopped in the middle of a step you approved. Check the customer's chat and orders before you do it again." });
-  for (const w of await q<{ id: string; name: string; tz: string; follow_up: boolean; since: Date }>(`SELECT w.id, w.name, w.timezone tz, COALESCE(s.follow_up,false) follow_up, s.updated_at since FROM workspaces w LEFT JOIN work_settings s ON s.workspace_id=w.id WHERE w.status='ACTIVE' AND ($1::uuid IS NULL OR w.id=$1)`, [o.workspaceId ?? null])) try {
+  for (const w of await q<{ id: string; name: string; tz: string; follow_up: boolean; since: Date; book_remind: boolean; remind_since: Date | null }>(`SELECT w.id, w.name, w.timezone tz, COALESCE(s.follow_up,false) follow_up, s.updated_at since, COALESCE(s.book_remind,false) book_remind, s.remind_since FROM workspaces w LEFT JOIN work_settings s ON s.workspace_id=w.id WHERE w.status='ACTIVE' AND ($1::uuid IS NULL OR w.id=$1)`, [o.workspaceId ?? null])) try {
     const next = await followUps(w, now);
     for (const n of next) if (await q1(`INSERT INTO prepared_work(workspace_id, kind, key, contact_id, order_id, invoice_id, data, practice, thread_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (workspace_id, key) DO UPDATE SET data=EXCLUDED.data, status=CASE WHEN prepared_work.status='stale' THEN 'open' ELSE prepared_work.status END WHERE prepared_work.status IN ('open','stale') RETURNING (xmax=0) fresh`, [w.id, n.kind, n.key, n.contactId, n.orderId ?? null, n.invoiceId ?? null, JSON.stringify(n.data), n.practice, n.threadId ?? null]).then((x) => (x as { fresh?: boolean } | null)?.fresh)) out.prepared++;
     await q(`UPDATE prepared_work SET status='stale' WHERE workspace_id=$1 AND status='open' AND kind IN ('nudge','tell','remind','restock','visit','match') AND NOT (key = ANY($2::text[]))`, [w.id, next.map((n) => n.key)]);
     await q(`UPDATE prepared_work SET status='stale' WHERE workspace_id=$1 AND status='open' AND kind='book' AND (data->>'startsAt')::timestamptz < $2`, [w.id, now]);
-    if (w.follow_up) out.sent += await sendBySwitch(w, now);
+    if (w.follow_up || w.book_remind) out.sent += await sendBySwitch(w, now);
   } catch (e) { log("error", "sales not followed", { workspaceId: w.id, err: (e as Error).message }); }
   return out;
 }
-/** The owner's switch covers two things in fixed words: news about an order, and one question about a summary nobody answered. */
-async function sendBySwitch(w: { id: string; tz: string; since: Date }, now: Date) {
+/** The owner's switches, each for fixed words only: news about an order and one question about a summary nobody answered; and reminders of a booked time. */
+async function sendBySwitch(w: { id: string; tz: string; since: Date; follow_up: boolean; book_remind: boolean; remind_since: Date | null }, now: Date) {
   const hour = DateTime.fromJSDate(now, { zone: w.tz }).hour; let n = 0;
   if (hour < 9 || hour >= 19) return 0;
   const today = (await q1<{ n: number }>(`SELECT count(*)::int n FROM prepared_work WHERE workspace_id=$1 AND decided_by='system:follow_up' AND decided_at > now() - interval '1 day'`, [w.id]))!.n;
   // Ten minutes: time to undo a button pressed by mistake. What was already waiting when the switch went on stays with a person.
-  for (const p of await q<{ id: string }>(`SELECT id FROM prepared_work WHERE workspace_id=$1 AND status='open' AND kind IN ('tell','nudge') AND NOT auto_tried AND created_at < $2::timestamptz - interval '10 minutes' AND created_at > $4 ORDER BY created_at LIMIT $3`, [w.id, now, Math.max(0, 50 - today), w.since])) {
+  for (const p of await q<{ id: string }>(`SELECT id FROM prepared_work WHERE workspace_id=$1 AND status='open' AND NOT auto_tried AND created_at < $2::timestamptz - interval '10 minutes'
+      AND (($5 AND kind IN ('tell','nudge') AND created_at > $4) OR ($6 AND kind='visit' AND data->>'what'='before' AND created_at > $7)) ORDER BY created_at LIMIT $3`, [w.id, now, Math.max(0, 50 - today), w.since, w.follow_up, w.book_remind, w.remind_since])) {
     await q(`UPDATE prepared_work SET auto_tried=true WHERE id=$1`, [p.id]);
     try { if ((await act(w.id, "system:follow_up", null, p.id)).sent) n++; } catch (e) { log("warn", "follow-up not sent", { id: p.id, err: (e as Error).message }); }
   }
@@ -191,14 +195,14 @@ async function sendBySwitch(w: { id: string; tz: string; since: Date }, now: Dat
 // ---- approving --------------------------------------------------------------------------------------
 type Done = { sent: boolean; reason: string | null; href: string | null; share: string | null };
 const gone = (m: string) => new AppError("CHANGED", m, 409);
-export const approveWork = (workspaceId: string, userId: string, id: string, text?: string) => act(workspaceId, `user:${userId}`, userId, id, text);
-async function act(workspaceId: string, actor: string, userId: string | null, id: string, edited?: string): Promise<Done> {
+export const approveWork = (workspaceId: string, userId: string, id: string, text?: string, photos = true) => act(workspaceId, `user:${userId}`, userId, id, text, photos);
+async function act(workspaceId: string, actor: string, userId: string | null, id: string, edited?: string, photos = true): Promise<Done> {
   if (await stopped()) throw new AppError("EMERGENCY_STOP", "Emergency stop is on. Resume in Settings first.", 409);
   const p = await q1<Row>(`UPDATE prepared_work SET status='doing', decided_by=$3, decided_at=now() WHERE workspace_id=$1 AND id=$2 AND status='open' RETURNING *`, [workspaceId, id, actor]);
   if (!p) throw new AppError("ALREADY_DECIDED", "This was already handled", 409);
   const end = (status: string, note: string | null = null) => q(`UPDATE prepared_work SET status=$2, note=$3 WHERE id=$1`, [p.id, status, note]);
   try {
-    const r = await run(p, actor, userId, edited);
+    const r = await run(p, actor, userId, edited, photos);
     // News that could not go out by itself waits for the person, with the reason.
     await end(!r.sent && !userId ? "open" : "done", r.reason);
     await audit({ workspaceId, actor, action: "work.done", entityType: "prepared_work", entityId: p.id, metadata: { kind: p.kind, sent: r.sent } });
@@ -212,19 +216,19 @@ async function act(workspaceId: string, actor: string, userId: string | null, id
     throw e;
   }
 }
-async function run(p: Row, actor: string, userId: string | null, edited?: string): Promise<Done> {
+async function run(p: Row, actor: string, userId: string | null, edited: string | undefined, photos: boolean): Promise<Done> {
   const ws = p.workspace_id, d = p.data, brand = (await q1<{ name: string; tz: string }>(`SELECT name, timezone tz FROM workspaces WHERE id=$1`, [ws]))!;
-  if (p.kind !== "tell" && p.kind !== "nudge" && !userId) throw new AppError("NEEDS_PERSON", "A person must approve this", 403);
+  if (!userId && !["tell", "nudge"].includes(p.kind) && !(p.kind === "visit" && d.what === "before")) throw new AppError("NEEDS_PERSON", "A person must approve this", 403);
   if (p.message_id && !(await q1(`SELECT 1 FROM inbox_threads t WHERE t.id=$1 AND t.waiting_since IS NOT NULL AND $2 = (SELECT id FROM inbox_messages WHERE thread_id=t.id AND direction='in' ORDER BY at DESC, id DESC LIMIT 1)`, [p.thread_id, p.message_id]))) throw gone("The customer wrote again, or someone answered. Torch looks at the chat again in a minute.");
   const answered = () => q(`UPDATE inbox_threads SET waiting_since=NULL, updated_at=now() WHERE id=$1`, [p.thread_id]);
   const shareable = async (invoiceId: string) => { const { invoice } = await getDoc(ws, invoiceId); return shareText(invoice, brand.name, invoice.customer); };
   // The record exists from here on, so a message that fails must not open the step again and make a second one.
   const after = async (send: () => Promise<{ sent: boolean; reason: string | null }>) => send().catch((e: Error) => { log("warn", "prepared message not sent", { id: p.id, err: e.message }); return { sent: false, reason: e instanceof AppError ? e.message : "The message could not be prepared" }; });
   switch (p.kind) {
-    case "book": case "visit": case "match": return doSales(p, actor, brand.tz, edited);
+    case "book": case "visit": case "match": return doSales(p, actor, brand.tz, edited, photos);
     case "reply": {
       const own = edited !== undefined && edited.trim() !== d.text!.trim(); if (!own) await stillTrue(ws, brand.tz, d, p.practice);
-      await reply(ws, actor, p.thread_id!, edited ?? d.text!);
+      await reply(ws, actor, p.thread_id!, edited ?? d.text!, photos ? await photosNow(ws, d) : []);
       // The person's own words may list something else, so "the second one" is not read from this list any more.
       if (own) await q(`UPDATE prepared_work SET data=data - 'slots' - 'picks' - 'facts' WHERE id=$1`, [p.id]); else await shown(d);
       return { sent: true, reason: null, href: null, share: null }; }
@@ -258,11 +262,11 @@ export async function dismissWork(workspaceId: string, userId: string, id: strin
   if (!r) throw notFound("Prepared step"); return { ok: true };
 }
 
-export type Work = { id: string; kind: Kind; customer: string | null; phone: string | null; said: string | null; text: string | null; items: string | null; total: string | null; address: string | null; number: string | null; threadId: string | null; when: string | null; item: string | null; unread: string[]; byAi: boolean; practice: boolean; note: string | null };
+export type Work = { id: string; kind: Kind; customer: string | null; phone: string | null; said: string | null; text: string | null; items: string | null; total: string | null; address: string | null; number: string | null; threadId: string | null; when: string | null; item: string | null; unread: string[]; photos: { assetId: string; caption: string }[]; byAi: boolean; practice: boolean; note: string | null };
 /** What waits for one tap. A step for a chat that moved on is left out at once. */
 export async function preparedWork(workspaceId: string, threadId?: string): Promise<Work[]> {
   const rows = await q<Row & { customer: string | null; phone: string | null; number: string | null }>(`SELECT p.*, c.name customer, c.phone, COALESCE(o.number, i.number) number FROM prepared_work p LEFT JOIN contacts c ON c.id=p.contact_id LEFT JOIN open_orders o ON o.id=p.order_id LEFT JOIN invoices i ON i.id=p.invoice_id
       WHERE p.workspace_id=$1 AND p.status='open' AND ($2::uuid IS NULL OR p.thread_id=$2) AND (p.message_id IS NULL OR EXISTS (SELECT 1 FROM inbox_threads t WHERE t.id=p.thread_id AND t.waiting_since IS NOT NULL AND t.status<>'closed' AND p.message_id=(SELECT id FROM inbox_messages WHERE thread_id=t.id AND direction='in' ORDER BY at DESC, id DESC LIMIT 1)))
       ORDER BY array_position(ARRAY['confirm','book','order','reply','visit','match','tell','nudge','remind','restock'], p.kind), p.created_at LIMIT 50`, [workspaceId, threadId ?? null]);
-  return rows.map((p) => ({ id: p.id, kind: p.kind, customer: p.customer, phone: p.phone, said: p.data.said ?? null, text: p.data.text ?? null, items: p.data.items?.map((i) => `${i.quantity} × ${i.name}, ${show(i.unitPrice, p.data.currency!)}`).join("\n") ?? null, total: p.data.total !== undefined ? show(p.data.total, p.data.currency!) : p.data.amount !== undefined ? show(p.data.amount, p.data.currency!) : null, address: p.data.address ?? null, number: p.number, threadId: p.thread_id, when: p.data.when ?? null, item: p.data.item ?? null, unread: p.data.unread ?? [], byAi: p.read_by === "ai", practice: p.practice, note: p.note }));
+  return rows.map((p) => ({ id: p.id, kind: p.kind, customer: p.customer, phone: p.phone, said: p.data.said ?? null, text: p.data.text ?? null, items: p.data.items?.map((i) => `${i.quantity} × ${i.name}, ${show(i.unitPrice, p.data.currency!)}`).join("\n") ?? null, total: p.data.total !== undefined ? show(p.data.total, p.data.currency!) : p.data.amount !== undefined ? show(p.data.amount, p.data.currency!) : null, address: p.data.address ?? null, number: p.number, threadId: p.thread_id, when: p.data.when ?? null, item: p.data.item ?? null, unread: p.data.unread ?? [], photos: p.data.photos ?? [], byAi: p.read_by === "ai", practice: p.practice, note: p.note }));
 }

@@ -46,7 +46,7 @@ export const RULES: Rule[] = [
   { path: at("payments"), need: "editor", ops: ["doc.create", "doc.save", "quote.invoice", "payment.check", "finder.hide"] },
   { path: at("orders"), need: "editor", ops: ["create", "change", "confirm", "progress", "sell", "step", "plan", "out"] },
   { path: at("packs"), need: "editor", ops: ["sizes"] },
-  { path: at("sales"), need: "editor", ops: ["item.save", "want.close", "book", "booking.status"] },
+  { path: at("sales"), need: "editor", ops: ["item.save", "photo.add", "photo.remove", "photo.first", "want.close", "book", "booking.status"] },
   { path: at("stock"), need: "editor", ops: ["change", "count"] },
   { path: at("commerce"), need: "editor", ops: ["order.record", "promotion.draft"] },
   { path: at("seo"), need: "editor", ops: ["audit", "import", "task.add", "task.status"] },

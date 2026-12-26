@@ -18,7 +18,7 @@ def({
   id: "catalogue_match", title: "Find items that fit", permission: "read", input: z.object(Wanted).strict(),
   description: "Finds saved items that fit a customer's budget and details, with real saved prices, and the nearest ones that miss one thing. Also returns which details this business records. Offer nothing that is not in the result. A detail that is missing is not known: say so.",
   run: (ctx, i) => guarded(async () => {
-    const s = await needSetup(ctx.workspaceId), w = wishFrom(s, i), m = matchItems(await listItems(ctx.workspaceId), w, s.fields), row = (x: (typeof m.exact)[number]) => ({ itemId: x.id, name: x.name, price: x.price !== null && x.currency ? show(x.price, x.currency) : "no saved price", details: detailText(s.fields, x.details) || "none saved" });
+    const s = await needSetup(ctx.workspaceId), w = wishFrom(s, i), m = matchItems(await listItems(ctx.workspaceId), w, s.fields), row = (x: (typeof m.exact)[number]) => ({ itemId: x.id, name: x.name, price: x.price !== null && x.currency ? show(x.price, x.currency) : "no saved price", details: detailText(s.fields, x.details) || "none saved", photos: x.photos.length });
     return ok({ fits: m.exact.slice(0, 15).map(row), nearest: m.near.slice(0, 5).map((x) => ({ ...row(x.item), different: x.miss })), detailsYouMayUse: s.fields.map((f) => ({ key: f.key, label: f.label, ...(f.options.length ? { choices: f.options.map((o) => o.v) } : {}) })) }, `${m.exact.length} item(s) fit`);
   }),
 });

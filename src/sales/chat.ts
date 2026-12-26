@@ -3,11 +3,12 @@ import { q, q1 } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { log } from "@/lib/log";
 import { isYes } from "@/messaging/order-reader";
-import { reply } from "@/messaging/inbox";
+import { reply, type Photo } from "@/messaging/inbox";
 import type { Data, Kind } from "@/domain/prepared";
 import { book, dealFor, freeTimes, threeTimes, upcoming, whenText, type Booking } from "./bookings";
 import { canSell, itemLine, listItems, matchItems, mergeWish, nextQuestion, openWant, savedTexts, saveWant, wishText, type Item, type Want } from "./match";
-import { asksForItems, asksToBook, cancels, changesBooking, emptyWish, hasWish, namesItem, readPick, readWhen, readWish, unread, type Wish } from "./read";
+import { asksForItems, asksForPhotos, asksToBook, cancels, changesBooking, emptyWish, hasWish, namesItem, readPick, readWhen, readWish, unread, withoutPhotos, type Wish } from "./read";
+import { bookedWhat, sendReminder } from "./reminders";
 import { getSetup, type Setup } from "./setup";
 
 /**
@@ -16,7 +17,7 @@ import { getSetup, type Setup } from "./setup";
  */
 export type Step = { kind: Kind; data: Data } | null;
 export const hello = (n: string | null) => `Hello${n?.trim() ? ` ${n.trim().split(/\s+/)[0]}` : ""}`;
-export type Chat = { workspace_id: string; thread_id: string; contact_id: string; name: string | null; simulated: boolean };
+export type Chat = { workspace_id: string; thread_id: string; contact_id: string; name: string | null; simulated: boolean; channel?: string };
 /** "a viewing of the flat", "an appointment for a haircut". */
 const forWhat = (s: Setup, item: string | null) => (item ? ` ${/viewing|drive|inspection|tour/i.test(s.booking) ? "of" : "for"} ${item}` : "");
 const listed = (l: string[]) => l.map((x, i) => `${i + 1}. ${x}`).join("\n"), low = (s: string) => s.toLowerCase(), an = (s: string) => `${/^[aeiou]/i.test(s) ? "an" : "a"} ${low(s)}`;
@@ -34,14 +35,33 @@ export async function salesStep(c: Chat, said: string, tz: string, now = new Dat
   // A customer who calls something off, or takes it back, is a person's work.
   if (cancels(said)) return null;
   const items = await listItems(c.workspace_id), values = savedTexts(s.fields, items), offer = await lastOffer(c.thread_id), local = DateTime.fromJSDate(now, { zone: tz });
-  if (s.bookings) { const b = await bookingStep(c, s, said, tz, local, items, offer); if (b !== undefined) return b; }
+  if (asksForPhotos(said)) { const p = photoStep(c, s, said, tz, items, offer); if (p !== undefined) return p; }
+  else if (s.bookings) { const b = await bookingStep(c, s, said, tz, local, items, offer); if (b !== undefined) return b; }
   if (!s.matching) return null;
   const heard = readWish(said, s, values); if (!heard) return null;
   const open = await openWant(c.workspace_id, c.contact_id, c.simulated, 14);
   if (!hasWish(heard)) return namesItem(said, s) && !open ? ask(c, s, said) : null;
   if (!open && !asksForItems(said, s)) return null;
   const wish = open ? mergeWish(open.wish, heard) : mergeWish(emptyWish(), heard), want = await saveWant(c.workspace_id, "system:sales", { contactId: c.contact_id, threadId: c.thread_id, wish, practice: c.simulated });
-  return { kind: "reply", data: { said, wantId: want.id, unread: unread(said, s, values), ...answer(s, c.name, items, wish, unread(said, s, values).length > 0) } };
+  const a = answer(s, c.name, items, wish, unread(said, s, values).length > 0);
+  return { kind: "reply", data: { said, wantId: want.id, unread: unread(said, s, values), ...a, ...(c.channel === "whatsapp" ? firstPhotos(items, a.picks) : {}) } };
+}
+/** One photo with each item of an offer. */
+const firstPhotos = (items: Item[], picks: string[] = []): Pick<Data, "photos"> => { const l = picks.flatMap((id) => { const i = items.find((x) => x.id === id); return i?.photos[0] ? [{ assetId: i.photos[0], caption: i.name }] : []; }); return l.length ? { photos: l } : {}; };
+/** "Can I see more pictures of the second one?" `undefined`: no item is meant, so the message may be about something else. */
+function photoStep(c: Chat, s: Setup, said: string, tz: string, items: Item[], offer: Data | null): Step | undefined {
+  const picks = offer?.picks ?? (offer?.productId ? [offer.productId] : []), rest = withoutPhotos(said), k = readPick(rest, picks.length), named = items.filter((i) => canSell(i) && low(said).includes(low(i.name)));
+  const ids = named.length === 1 ? [named[0]!.id] : named.length ? [] : k !== null ? [picks[k]!] : picks;
+  if (!ids.length) return undefined;
+  // "Send pictures of a 4 bedroom", after an offer, is a new wish, and "pictures of your office" something else: neither is about the items in that offer.
+  if (!named.length && k === null) { const w = readWish(said, s, savedTexts(s.fields, items)); if (!w || hasWish(w) || unread(said, s, {}).length) return undefined; }
+  const when = readWhen(said, DateTime.now().setZone(tz), s.hours), l = ids.map((id) => items.find((i) => i.id === id));
+  // A day in the same message, an item that is gone, or no photos: a person answers.
+  if (c.channel !== "whatsapp" || when.date || when.minutes !== null || l.some((i) => !i || !canSell(i))) return null;
+  const all = l as Item[], photos = all.flatMap((i) => i.photos.slice(0, all.length > 1 ? 2 : 5).map((assetId) => ({ assetId, caption: i.name }))); if (!photos.length) return null;
+  const has = all.filter((i) => i.photos.length), some = `${photos.length === 1 ? "here is a photo" : "here are photos"} of ${has.map((i) => i.name).join(", ")}.`, none = all.filter((i) => !i.photos.length);
+  const next = s.bookings ? `Would you like ${an(s.booking)}? Tell me ${all.length > 1 ? "which one, and " : ""}a day that suits you.` : all.length > 1 ? "Which one would you like?" : "Would you like this one?";
+  return { kind: "reply", data: { said, picks: ids, facts: all.map((i) => itemLine(s.fields, i)).join("\n"), photos, text: `${hello(c.name)}, ${some}${none.length ? ` We have no photos of ${none.map((i) => i.name).join(", ")} here.` : ""} ${next}` } };
 }
 const ask = (c: Chat, s: Setup, said: string): Step => { const l = s.fields.filter((f) => f.ask).slice(0, 2).map((f) => f.ask!); return { kind: "reply", data: { said, text: `${hello(c.name)}, thank you for your message. ${[...l, "What is your budget?"].slice(0, 2).join(" ")}` } }; };
 
@@ -95,7 +115,7 @@ export type Follow = { kind: Kind; key: string; contactId: string; threadId: str
 const visitText = (s: Setup, tz: string, b: Booking, what: string) => {
   const hi = hello(b.customer), of = forWhat(s, b.product), at = whenText(b.starts_at, tz), word = low(s.booking);
   return what === "booked" || what === "moved" ? bookedText(s, tz, b.customer, b.starts_at, b.product, what === "moved") : what === "cancelled" ? `${hi}, your ${word}${of} on ${at} is cancelled. Write to us here if you would like another time.`
-    : what === "before" ? `${hi}, a reminder of your ${word}${of} on ${at}.${s.place ? ` Where: ${s.place}.` : ""} Please tell us if you cannot come.`
+    : what === "before" ? `${hi}, a reminder of your ${bookedWhat(s, b.product)} on ${at}.${s.place ? ` Where: ${s.place}.` : ""} Please tell us if you cannot come.`
     : what === "came" ? `${hi}, thank you for coming. Do you have any questions${b.product ? ` about ${b.product}` : ""}, or shall we talk about the next step?` : `${hi}, we missed you at your ${word}${of}. Would you like another time?`;
 };
 /** Reminders, what to write after a visit, and new items for people who asked for exactly that. Nobody is written to while they wait for an answer. */
@@ -107,15 +127,15 @@ export async function salesFollowUps(w: { id: string; tz: string }, now: Date): 
         CASE WHEN x.tell IS NOT NULL THEN x.tell WHEN x.status='booked' THEN 'before' ELSE x.status END what
       FROM bookings x JOIN contacts c ON c.id=x.contact_id LEFT JOIN products p ON p.id=x.product_id
       WHERE x.workspace_id=$1 AND NOT ${left} AND ((x.tell IS NOT NULL AND x.starts_at > $2) OR (x.tell IS NULL AND NOT ${waiting} AND ((x.status='booked' AND x.starts_at BETWEEN $2::timestamptz + interval '1 hour' AND $2::timestamptz + interval '24 hours' AND x.status_at < $2::timestamptz - interval '6 hours') OR (x.status IN ('came','missed') AND x.status_at > $2::timestamptz - interval '3 days')))) ORDER BY x.starts_at LIMIT 100`, [w.id, now]))
-    out.push({ kind: "visit", key: `visit:${b.id}:${b.what}:${new Date(b.starts_at).toISOString()}`, contactId: b.contact_id, threadId: b.thread_id, practice: b.practice, data: { bookingId: b.id, what: b.what, text: visitText(s, w.tz, b, b.what) } });
+    out.push({ kind: "visit", key: `visit:${b.id}:${b.what}:${new Date(b.starts_at).toISOString()}`, contactId: b.contact_id, threadId: b.thread_id, practice: b.practice, data: { bookingId: b.id, what: b.what, startsAt: new Date(b.starts_at).toISOString(), text: visitText(s, w.tz, b, b.what) } });
   if (!s.matching) return out;
-  const wants = await q<Want & { customer: string | null }>(`SELECT x.*, c.name customer FROM sales_wants x JOIN contacts c ON c.id=x.contact_id WHERE x.workspace_id=$1 AND x.status='open' AND x.updated_at > $2::timestamptz - interval '90 days' AND x.updated_at < $2::timestamptz - interval '1 hour' AND (x.told_at IS NULL OR x.told_at < $2::timestamptz - interval '3 days') AND NOT ${waiting} AND NOT ${left} ORDER BY x.updated_at DESC LIMIT 300`, [w.id, now]);
+  const wants = await q<Want & { customer: string | null; channel: string | null }>(`SELECT x.*, c.name customer, (SELECT t.channel FROM inbox_threads t WHERE t.id=x.thread_id) channel FROM sales_wants x JOIN contacts c ON c.id=x.contact_id WHERE x.workspace_id=$1 AND x.status='open' AND x.updated_at > $2::timestamptz - interval '90 days' AND x.updated_at < $2::timestamptz - interval '1 hour' AND (x.told_at IS NULL OR x.told_at < $2::timestamptz - interval '3 days') AND NOT ${waiting} AND NOT ${left} ORDER BY x.updated_at DESC LIMIT 300`, [w.id, now]);
   if (!wants.length) return out;
   const items = await listItems(w.id);
   for (const x of wants) {
     const fresh = matchItems(items, x.wish, s.fields).exact.filter((i) => !x.offered.includes(i.id) && !tooOld(i, x)).slice(0, 3); if (!fresh.length) continue;
     const lines = fresh.map((i) => itemLine(s.fields, i));
-    out.push({ kind: "match", key: `match:${x.id}:${fresh.map((i) => i.id).sort().join("+")}`, contactId: x.contact_id, threadId: x.thread_id, practice: x.practice, data: { wantId: x.id, picks: fresh.map((i) => i.id), facts: lines.join("\n"), text: `${hello(x.customer)}, you asked us for ${wishText(s.fields, x.wish)}. We now have:\n${listed(lines)}\n${s.bookings ? `Would you like ${an(s.booking)}?` : "Which one would you like?"} If you no longer need this, just tell us.` } });
+    out.push({ kind: "match", key: `match:${x.id}:${fresh.map((i) => i.id).sort().join("+")}`, contactId: x.contact_id, threadId: x.thread_id, practice: x.practice, data: { wantId: x.id, picks: fresh.map((i) => i.id), facts: lines.join("\n"), ...(x.channel === "whatsapp" ? firstPhotos(items, fresh.map((i) => i.id)) : {}), text: `${hello(x.customer)}, you asked us for ${wishText(s.fields, x.wish)}. We now have:\n${listed(lines)}\n${s.bookings ? `Would you like ${an(s.booking)}?` : "Which one would you like?"} If you no longer need this, just tell us.` } });
   }
   return out;
 }
@@ -128,18 +148,21 @@ const AGAIN = (m: string) => new AppError("AGAIN", `${m} Torch prepares this aga
 /** Prices, details and times are read again at the moment of the yes. */
 export async function stillTrue(workspaceId: string, tz: string, d: Data, practice = false) {
   if (d.facts) { const s = await getSetup(workspaceId), items = await listItems(workspaceId), now = (d.picks ?? []).map((id) => items.find((i) => i.id === id)); if (!s || now.some((i) => !i || !canSell(i)) || now.map((i) => itemLine(s.fields, i!)).join("\n") !== d.facts) throw AGAIN("An item, its price or its details changed."); }
+  if (d.photos?.length && (await photosNow(workspaceId, d)).length !== d.photos.length) throw AGAIN("A photo was changed or deleted.");
   if (d.slots?.length) { const free = new Set((await freeTimes(workspaceId, tz, { practice, except: d.move ?? null })).map((x) => +x)); if (d.slots.some((x) => !free.has(+new Date(x)))) throw AGAIN("One of these times is no longer free."); }
 }
+/** The photos that were shown for approval and still belong to their item. */
+export async function photosNow(workspaceId: string, d: Data): Promise<Photo[]> { if (!d.photos?.length) return []; const own = new Set((await listItems(workspaceId)).filter((i) => d.picks?.includes(i.id)).flatMap((i) => i.photos)); return d.photos.filter((p) => own.has(p.assetId)); }
 export const shown = (d: Data) => (d.wantId ? q(`UPDATE sales_wants SET offered=(SELECT array_agg(DISTINCT x) FROM unnest(offered || $2::uuid[]) x), told_at=now() WHERE id=$1`, [d.wantId, d.picks ?? []]) : Promise.resolve([]));
 /** Writes in the customer's chat. A chat that waits for an answer keeps waiting: this message is not that answer. */
-async function write(workspaceId: string, actor: string, contactId: string, threadId: string | null, text: string): Promise<{ sent: boolean; reason: string | null }> {
+async function write(workspaceId: string, actor: string, contactId: string, threadId: string | null, text: string, photos: Photo[] = []): Promise<{ sent: boolean; reason: string | null }> {
   const t = await q1<{ id: string; waiting_since: Date | null; status: string }>(`SELECT id, waiting_since, status FROM inbox_threads WHERE workspace_id=$1 AND contact_id=$2 AND ($3::uuid IS NULL OR id=$3) ORDER BY (channel='whatsapp') DESC LIMIT 1`, [workspaceId, contactId, threadId]);
   if (!t) return { sent: false, reason: "This customer has no chat in Torch" };
-  try { await reply(workspaceId, actor, t.id, text); } catch (e) { if (!(e instanceof AppError)) log("warn", "sales message not sent", { threadId: t.id, err: (e as Error).message }); return { sent: false, reason: e instanceof AppError ? e.message : "The message could not be prepared" }; }
+  try { await reply(workspaceId, actor, t.id, text, photos); } catch (e) { if (!(e instanceof AppError)) log("warn", "sales message not sent", { threadId: t.id, err: (e as Error).message }); return { sent: false, reason: e instanceof AppError ? e.message : "The message could not be prepared" }; }
   if (t.waiting_since) await q(`UPDATE inbox_threads SET waiting_since=$2, status=$3 WHERE id=$1`, [t.id, t.waiting_since, t.status]);
   return { sent: true, reason: null };
 }
-export async function doSales(p: { workspace_id: string; kind: Kind; contact_id: string | null; thread_id: string | null; practice: boolean; data: Data }, actor: string, tz: string, edited?: string): Promise<Done> {
+export async function doSales(p: { workspace_id: string; kind: Kind; contact_id: string | null; thread_id: string | null; practice: boolean; data: Data }, actor: string, tz: string, edited?: string, photos = true): Promise<Done> {
   const ws = p.workspace_id, d = p.data, text = edited?.trim() || d.text!;
   if (p.kind === "book") {
     const b = await book(ws, actor, { contactId: p.contact_id, productId: d.productId ?? null, startsAt: d.startsAt, practice: p.practice, move: d.move ?? null }).catch((e) => { throw e instanceof AppError && ["TAKEN", "PAST"].includes(e.code) ? AGAIN(e.message) : e; });
@@ -150,11 +173,11 @@ export async function doSales(p: { workspace_id: string; kind: Kind; contact_id:
   }
   if (p.kind === "visit") {
     const b = await q1<Booking>(`SELECT * FROM bookings WHERE workspace_id=$1 AND id=$2`, [ws, d.bookingId]), what = b && (b.tell ?? (b.status === "booked" ? "before" : b.status));
-    if (!b || what !== d.what || (["before", "booked", "moved"].includes(d.what!) && +new Date(b.starts_at) < Date.now())) throw new AppError("CHANGED", "This booking changed in the meantime", 409);
-    const r = await write(ws, actor, b.contact_id, p.thread_id, text); await q(`UPDATE bookings SET tell=NULL, status_at=CASE WHEN $2 THEN now() ELSE status_at END WHERE id=$1`, [b.id, ["booked", "moved"].includes(d.what!)]);
+    if (!b || what !== d.what || (d.startsAt && +new Date(b.starts_at) !== +new Date(d.startsAt)) || (["before", "booked", "moved"].includes(d.what!) && +new Date(b.starts_at) < Date.now())) throw new AppError("CHANGED", "This booking changed in the meantime", 409);
+    const r = d.what === "before" ? await sendReminder(ws, b, (await getSetup(ws))!, text, text !== d.text) : await write(ws, actor, b.contact_id, p.thread_id, text); await q(`UPDATE bookings SET tell=NULL, status_at=CASE WHEN $2 THEN now() ELSE status_at END WHERE id=$1`, [b.id, ["booked", "moved"].includes(d.what!)]);
     return { ...r, href: "/sales", share: r.sent ? null : text };
   }
   if (!(await q1(`SELECT 1 FROM sales_wants WHERE id=$1 AND workspace_id=$2 AND status='open'`, [d.wantId, ws]))) throw new AppError("CHANGED", "This customer is no longer looking for it", 409);
-  await stillTrue(ws, tz, d, p.practice); const r = await write(ws, actor, p.contact_id!, p.thread_id, text); await shown(d);
+  await stillTrue(ws, tz, d, p.practice); const r = await write(ws, actor, p.contact_id!, p.thread_id, text, photos ? await photosNow(ws, d) : []); await shown(d);
   return { ...r, href: "/sales", share: r.sent ? null : text };
 }

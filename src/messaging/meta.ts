@@ -7,6 +7,7 @@ import { AppError, notFound } from "@/lib/errors";
 import { log } from "@/lib/log";
 import { decryptSecret } from "@/lib/crypto";
 import { facebookVersion } from "@/providers/oauth";
+import { assetPath } from "@/media/storage";
 import { getChannel, type ChannelRow } from "./core";
 import { assertLive } from "./providers";
 import { toPositional } from "./render";
@@ -55,7 +56,12 @@ export async function fetchMedia() {
 }
 export async function readMedia(workspaceId: string, messageId: string) {
   const m = await q1<{ id: string; media_type: string }>(`SELECT m.id, m.media_type FROM inbox_messages m JOIN inbox_threads t ON t.id=m.thread_id WHERE t.workspace_id=$1 AND m.id=$2 AND m.media_state='ready'`, [workspaceId, messageId]);
-  if (!m) throw notFound("File");
+  if (!m) {
+    // A photo the business sent.
+    const a = await q1<{ storage_key: string; mime: string }>(`SELECT a.storage_key, a.mime FROM outbound_messages o JOIN assets a ON a.id=o.photo_asset_id AND a.workspace_id=o.workspace_id AND a.deleted_at IS NULL WHERE o.workspace_id=$1 AND (o.id=$2 OR o.id=(SELECT outbound_id FROM inbox_messages WHERE id=$2))`, [workspaceId, messageId]);
+    if (!a) throw notFound("File");
+    return { type: a.mime, data: await readFile(assetPath(a.storage_key)).catch(() => { throw notFound("File"); }) };
+  }
   return { type: m.media_type, data: await readFile(mediaPath(workspaceId, m.id)).catch(() => { throw notFound("File"); }) };
 }
 /** Files belong to the customer: erasing the customer erases them. */

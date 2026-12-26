@@ -7,6 +7,7 @@ import { today } from "@/orders/today";
 import { atLeast } from "@/lib/roles";
 import { q1 } from "@/lib/db";
 import { preparedWork, workSettings } from "@/domain/prepared";
+import { getSetup } from "@/sales/setup";
 import { owed } from "@/payments/invoices";
 import { Badge, Button, Empty, fmtDate, PageHeader } from "@/components/ui";
 import { statusOf } from "../money/status";
@@ -16,7 +17,7 @@ import { ByItself, Prepared } from "./prepared";
 
 export const metadata = { title: "Today" };
 export default async function Today() {
-  const { ws } = await requireWs(), [all, pack, work, settings, ai] = await Promise.all([today(ws.id, ws.timezone), getPack(ws.id), preparedWork(ws.id), workSettings(ws.id), q1(`SELECT 1 FROM ai_providers WHERE workspace_id=$1 AND enabled LIMIT 1`, [ws.id])]), n = all.count, g = all.groups;
+  const { ws } = await requireWs(), [all, pack, work, settings, ai, sales] = await Promise.all([today(ws.id, ws.timezone), getPack(ws.id), preparedWork(ws.id), workSettings(ws.id), q1(`SELECT 1 FROM ai_providers WHERE workspace_id=$1 AND enabled LIMIT 1`, [ws.id]), getSetup(ws.id)]), n = all.count, g = all.groups;
   // A chat whose next step is ready is shown once, with that step.
   const ready = new Set(work.map((w) => w.threadId)), t = { ...all, chats: all.chats.filter((c) => !ready.has(c.id)) };
   const Row = ({ o, right, plain }: { o: OrderRow; right: string; plain?: boolean }) => <li><Link href={`/orders/${o.id}`} className="grid min-h-14 grid-cols-[1fr_auto] items-center gap-4 py-3 hover:bg-elevated/50 sm:px-2"><span className="min-w-0"><span className="block truncate font-medium">{o.customer ?? "Deleted customer"}{o.test && <Badge className="ml-2">{o.sample_name ? "Example" : "Practice"}</Badge>}</span><span className="block truncate text-sm text-muted">{o.items}</span>{!plain && short(o) && <span className="block text-sm text-warn">{short(o)}</span>}</span><span className="text-right text-sm tabular-nums">{right}</span></Link></li>;
@@ -39,7 +40,7 @@ export default async function Today() {
       <Part title="Not confirmed by the customer" rows={g.answer} right={(o) => show(o.total, o.currency)} />
       {t.low.length > 0 && <section><h2 className="text-lg font-semibold">Buy again soon</h2><ul className="mt-1 divide-y divide-line">{t.low.slice(0, 5).map((l) => <li key={l.id}><Link href={`/stock/${l.id}`} className="grid min-h-12 grid-cols-[1fr_auto] items-center gap-4 py-2 hover:bg-elevated/50 sm:px-2"><span className="truncate">{l.what}</span><span className="text-sm tabular-nums">{l.free > 0 ? `${l.free} left` : "Sold out"}</span></Link></li>)}</ul></section>}
     </div>}
-    {ws.role === "owner" && <ByItself readAi={settings.read_ai} followUp={settings.follow_up} ai={Boolean(ai)} />}
+    {ws.role === "owner" && <ByItself readAi={settings.read_ai} followUp={settings.follow_up} bookRemind={settings.book_remind} bookings={Boolean(sales?.bookings)} ai={Boolean(ai)} />}
     <p className="mt-10 text-sm"><Link className="text-muted underline" href="/orders/fashion">{pack ? "Fashion pack settings" : "Do you sew or sell clothes? Add the fashion pack"}</Link></p>
   </>;
 }

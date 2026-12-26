@@ -42,7 +42,7 @@ describe("what a customer is looking for", () => {
   });
 });
 
-const item = (id: string, price: number | null, details: Item["details"], x: Partial<Item> = {}): Item => ({ id, name: id, price, currency: "NGN", details, availability: "available", free: null, added: new Date(0), changed: new Date(0), ...x });
+const item = (id: string, price: number | null, details: Item["details"], x: Partial<Item> = {}): Item => ({ id, name: id, price, currency: "NGN", details, availability: "available", free: null, photos: [], added: new Date(0), changed: new Date(0), ...x });
 describe("matching", () => {
   const items = [item("a", 400_000_000, { bedrooms: 3, area: "Lekki Phase 1" }), item("b", 600_000_000, { bedrooms: 3, area: "Lekki" }), item("c", 300_000_000, { bedrooms: 3, area: "Yaba" }), item("d", 200_000_000, { area: "Lekki" }), item("e", 100, { bedrooms: 3, area: "Lekki" }, { availability: "sold" }), item("f", 100, { bedrooms: 3, area: "Lekki" }, { free: 0 }), item("g", null, { bedrooms: 3, area: "Lekki" })];
   it("offers only what fits completely, and names the one thing that differs in the rest", () => {

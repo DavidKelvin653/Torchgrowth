@@ -174,6 +174,7 @@ export async function deleteAsset(workspaceId: string, assetId: string, userId: 
   if (inUse) throw new AppError("ASSET_IN_USE", "This media is used by a pending post", 409);
   const a = await getAsset(workspaceId, assetId);
   await q(`UPDATE assets SET deleted_at=now() WHERE id=$1`, [a.id]);
+  await q(`DELETE FROM item_photos WHERE asset_id=$1`, [a.id]);
   // Keep the audit row; remove bytes unless referenced by publication history.
   const published = await q1(`SELECT 1 FROM post_revisions r JOIN publications pb ON pb.revision_id=r.id WHERE r.media_asset_id=$1`, [a.id]);
   if (!published) await fs.promises.rm(assetPath(a.storage_key), { force: true });

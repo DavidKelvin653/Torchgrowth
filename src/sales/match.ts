@@ -8,8 +8,10 @@ import type { Field } from "./presets";
 import { checkDetails, needSetup, type Setup } from "./setup";
 
 /** Items with their details, and which of them fit what a customer asked for. Only saved facts at saved prices. */
-export type Item = { id: string; name: string; price: number | null; currency: string | null; details: Record<string, string | number>; availability: "available" | "reserved" | "sold"; free: number | null; added: Date; changed: Date };
-const ITEMS = `SELECT p.id, p.name, COALESCE(round(p.price*100)::bigint, v.price)::float8 price, p.currency, p.details, p.availability, v.free::int free, p.created_at added, p.updated_at changed
+export type Item = { id: string; name: string; price: number | null; currency: string | null; details: Record<string, string | number>; availability: "available" | "reserved" | "sold"; free: number | null; added: Date; changed: Date; /** In order: the first one goes with an offer. */ photos: string[] };
+const ITEMS = `SELECT p.id, p.name, COALESCE(round(p.price*100)::bigint, v.price)::float8 price, p.currency, p.details, p.availability, v.free::int free, p.created_at added, p.updated_at changed,
+    COALESCE((SELECT array_agg(h.asset_id ORDER BY h.position, h.created_at) FROM item_photos h JOIN assets a ON a.id=h.asset_id AND a.deleted_at IS NULL WHERE h.product_id=p.id),
+      (SELECT ARRAY[a.id] FROM assets a WHERE a.id=p.cover_asset_id AND a.deleted_at IS NULL AND a.rights_confirmed AND a.kind IN ('image','rendered_image') AND a.validation_status='VALID'), '{}') photos
   FROM products p LEFT JOIN LATERAL (SELECT min(price) price, sum(greatest(on_hand-reserved,0)) free FROM product_variants WHERE product_id=p.id AND archived_at IS NULL HAVING count(*) > 0) v ON true WHERE p.workspace_id=$1 AND p.status='ACTIVE'`;
 export const listItems = (workspaceId: string) => q<Item>(`${ITEMS} ORDER BY p.created_at DESC, p.id LIMIT 2000`, [workspaceId]);
 export const canSell = (i: Item) => i.availability === "available" && i.free !== 0;

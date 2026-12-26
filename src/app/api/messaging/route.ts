@@ -2,6 +2,7 @@ import { z } from "zod";
 import { authed, limit, wsOf } from "@/lib/api";
 import { AppError } from "@/lib/errors";
 import { approveCampaign, campaignControl, campaignReport, channelAction, createCampaign, getChannel, previewAudience, reviewTemplate, saveSequence, saveTemplate, setSequenceStatus, setupChannel } from "@/messaging/core";
+import { BOOKING_TEMPLATES } from "@/sales/reminders";
 import { addInvoiceTemplates, ORDER_TEMPLATES, TEMPLATES } from "@/payments/reminders";
 import { syncTemplates } from "@/messaging/meta";
 import { saveInboxSettings } from "@/messaging/service";
@@ -31,7 +32,7 @@ export const POST = authed(async ({ req, user }) => {
     case "inbox.handover": await handover(ws.id, actor, id(), z.string().trim().min(3).max(300).parse(b.reason)); return { ok: true };
     case "inbox.status": await setThreadStatus(ws.id, id(), z.enum(["open", "pending", "closed"]).parse(b.status), b.assignee ? z.string().regex(/^(owner|agent:support|user:[0-9a-f-]{36})$/).parse(b.assignee) : undefined); return { ok: true };
     case "inbox.settings": await saveInboxSettings(ws.id, user.id, b.settings); return { ok: true };
-    case "template.invoices": return { added: await addInvoiceTemplates(ws.id, actor, { ...TEMPLATES, ...ORDER_TEMPLATES }) };
+    case "template.invoices": return { added: await addInvoiceTemplates(ws.id, actor, { ...TEMPLATES, ...ORDER_TEMPLATES, ...BOOKING_TEMPLATES }) };
     case "template.sync": return { changed: await syncTemplates(ws.id) };
     case "ticket.create": return createTicket(ws.id, actor, b.ticket);
     case "ticket.update": await updateTicket(ws.id, actor, id(), b.update); return { ok: true };

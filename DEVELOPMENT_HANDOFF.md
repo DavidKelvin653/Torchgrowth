@@ -168,3 +168,8 @@ Next: reasoning effort, own tools for built-in agents, a deadline for each task,
 Found on the way and fixed: a workflow that stopped or failed could let go of its run before the result was saved, so it showed "running" until the next sweep (`advance` in `src/workflows/run.ts`; the test forces that order).
 
 Next: details from an imported list, item photos in replies, an owner's switch for booking reminders (needs the owner's decision), commission and instalments, a People department once there are real tools for it, a weekly owner report.
+
+## Booking reminders by themselves, and photos in replies (26 Dec 2026)
+The owner approved an off-by-default switch for booking reminders. Migration 051, `src/sales/reminders.ts`, `src/sales/photos.ts`; rules in `docs/sales-engine.md`. Photos go with offers and on request, each after its text and after one yes. Simulated only: real WhatsApp has not received a photo or a reminder template yet.
+
+Next: details from an imported list, commission and instalments, a People department once there are real tools for it, a weekly owner report.

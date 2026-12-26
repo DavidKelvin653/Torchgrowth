@@ -10,7 +10,7 @@ import { facebookVersion } from "@/providers/oauth";
  * channel. They have not been verified against the live services from this environment.
  */
 export type EmailMessage = { to: string; fromName: string; fromEmail: string; replyTo?: string | null; subject: string; text: string; html: string; headers: Record<string, string>; tag: string };
-export type WhatsAppMessage = { to: string; phoneNumberId: string; template?: { name: string; language: string; params: string[] }; text?: string };
+export type WhatsAppMessage = { to: string; phoneNumberId: string; template?: { name: string; language: string; params: string[] }; text?: string; /** A photo on this server. It is made smaller and given to WhatsApp first; `image` is what WhatsApp then knows it by. */ photo?: { file: string; caption: string }; image?: { id: string; caption: string } };
 export type ProviderKind = "simulated" | "resend" | "postmark" | "meta_cloud";
 export type ChannelLike = { provider: ProviderKind; live_authorized_at: Date | null };
 export type HttpRequest = { url: string; headers: Record<string, string>; body: string };
@@ -34,6 +34,7 @@ export function postmarkRequest(m: EmailMessage, token: string, stream: "broadca
 export function whatsappRequest(m: WhatsAppMessage, token: string): HttpRequest {
   const payload = m.template
     ? { messaging_product: "whatsapp", recipient_type: "individual", to: m.to.replace(/^\+/, ""), type: "template", template: { name: m.template.name, language: { code: m.template.language }, components: m.template.params.length ? [{ type: "body", parameters: m.template.params.map((text) => ({ type: "text", text })) }] : [] } }
+    : m.image ? { messaging_product: "whatsapp", recipient_type: "individual", to: m.to.replace(/^\+/, ""), type: "image", image: { id: m.image.id, caption: m.image.caption.slice(0, 1024) } }
     : { messaging_product: "whatsapp", recipient_type: "individual", to: m.to.replace(/^\+/, ""), type: "text", text: { preview_url: false, body: m.text } };
   return { url: `${base("https://graph.facebook.com")}/${facebookVersion()}/${m.phoneNumberId}/messages`, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(payload) };
 }
@@ -58,12 +59,24 @@ export async function sendEmail(ch: ChannelLike, m: EmailMessage, secret: string
   throw new AppError("BAD_PROVIDER", "Not an email provider", 409);
 }
 
+/** Nothing reaches the customer in this step, so any failure here is a plain "not sent", never "may have arrived". */
+async function uploadPhoto(phoneNumberId: string, file: string, token: string) {
+  const refuse = (why: string) => new AppError("PROVIDER_REJECTED", `The photo was not sent: ${why}`, 502);
+  try {
+    const data = await (await import("sharp")).default(file).rotate().resize(1600, 1600, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 80 }).toBuffer();
+    const form = new FormData(); form.set("messaging_product", "whatsapp"); form.set("type", "image/jpeg"); form.set("file", new Blob([new Uint8Array(data)], { type: "image/jpeg" }), "photo.jpg");
+    const res = await fetch(`${base("https://graph.facebook.com")}/${facebookVersion()}/${phoneNumberId}/media`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: form, redirect: "error", signal: AbortSignal.timeout(30000) });
+    const j = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+    if (!res.ok || !j.id) throw refuse(j.error?.message?.slice(0, 200) ?? `WhatsApp answered HTTP ${res.status}`);
+    return j.id;
+  } catch (e) { throw e instanceof AppError ? e : refuse("it could not be read or WhatsApp did not answer"); }
+}
 export async function sendWhatsApp(ch: ChannelLike, m: WhatsAppMessage, secret: string | null): Promise<{ providerMessageId: string; simulated: boolean }> {
   if (ch.provider === "simulated") return { providerMessageId: `sim-wamid.${randomUUID()}`, simulated: true };
   assertLive(ch);
   if (ch.provider !== "meta_cloud") throw new AppError("BAD_PROVIDER", "Not a WhatsApp provider", 409);
   if (!secret) throw new AppError("PROVIDER_CREDENTIALS", "Missing WhatsApp access token", 409);
-  const j = await post(whatsappRequest(m, secret));
+  const j = await post(whatsappRequest(m.photo ? { ...m, image: { id: await uploadPhoto(m.phoneNumberId, m.photo.file, secret), caption: m.photo.caption } } : m, secret));
   const id = (j.messages as { id: string }[] | undefined)?.[0]?.id;
   if (!id) throw new AppError("PROVIDER_UNCLEAR", "WhatsApp returned no message id", 502);
   return { providerMessageId: id, simulated: false };

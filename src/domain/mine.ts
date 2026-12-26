@@ -29,5 +29,5 @@ export async function myStatus(workspaceId: string, userId: string, threadId: st
 /** Gives the chat to the owner. After this the person can no longer see it. */
 export async function giveBack(workspaceId: string, userId: string, threadId: string, reason: string) { await myThread(workspaceId, userId, threadId); await handover(workspaceId, me(userId), threadId, reason); }
 export async function assertMyMedia(workspaceId: string, userId: string, messageId: string) {
-  if (!(await q1(`SELECT 1 FROM inbox_messages m JOIN inbox_threads t ON t.id=m.thread_id WHERE t.workspace_id=$1 AND m.id=$2 AND t.assigned_to=$3`, [workspaceId, messageId, me(userId)]))) throw notFound("File");
+  if (!(await q1(`SELECT 1 FROM inbox_threads t WHERE t.workspace_id=$1 AND t.assigned_to=$3 AND (EXISTS (SELECT 1 FROM inbox_messages m WHERE m.thread_id=t.id AND m.id=$2) OR EXISTS (SELECT 1 FROM outbound_messages o WHERE o.thread_id=t.id AND o.id=$2))`, [workspaceId, messageId, me(userId)]))) throw notFound("File");
 }

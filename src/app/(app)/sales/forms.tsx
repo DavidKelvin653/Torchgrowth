@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge, Button } from "@/components/ui";
-import { ErrorText, Form } from "@/components/client";
+import { ErrorText, Form, useApi } from "@/components/client";
 import { CURRENCIES, toMinor } from "@/lib/minor";
 import { preset, PRESETS, type Field, type Settings } from "@/sales/presets";
 import { useOrders } from "../orders/ui";
@@ -67,17 +67,37 @@ function Details({ fields, v, set, id }: { fields: Field[]; v: Record<string, st
   return fields.map((f) => <div key={f.key}><label className={L} htmlFor={`${id}-${f.key}`}>{f.label}</label>{f.type === "choice" ? <select id={`${id}-${f.key}`} className="input" value={v[f.key] ?? ""} onChange={(e) => set({ ...v, [f.key]: e.target.value })}><option value="">Not known</option>{f.options.map((o) => <option key={o.v}>{o.v}</option>)}</select>
     : <input id={`${id}-${f.key}`} className="input" maxLength={200} inputMode={f.type === "text" ? "text" : "numeric"} value={v[f.key] ?? ""} onChange={(e) => set({ ...v, [f.key]: e.target.value })} />}</div>);
 }
+/** Made smaller on the phone first, so an upload costs little data. */
+async function small(f: File): Promise<Blob> {
+  try {
+    const b = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(b.width, b.height)), c = document.createElement("canvas"); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+    const g = c.getContext("2d")!; g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, c.width, c.height);
+    return (await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.85))) ?? f;
+  } catch { return f; }
+}
+function usePhotos() {
+  const api = useApi();
+  return async (id: string, files: File[]) => { for (const f of files) { const form = new FormData(); form.set("file", await small(f), f.name.replace(/\.\w+$/, "") + ".jpg"); form.set("rightsConfirmed", "true"); const { asset } = await api<{ asset: { id: string } }>("/api/assets", { form }); await api("/api/sales", { body: { op: "photo.add", id, assetId: asset.id } }); } };
+}
+const TYPES = "image/png,image/jpeg,image/webp", MINE = "Add only photos that you may use.";
+function Photos({ id, name, photos }: { id: string; name: string; photos: string[] }) {
+  const { op, run, busy, error } = useOrders("/api/sales"), send = usePhotos();
+  return <div className="mt-3">{photos.length > 0 && <ul className="mb-3 flex flex-wrap gap-3">{photos.map((a, n) => <li key={a} className="grid w-28 gap-1"><img src={`/api/assets/${a}/file`} alt={`Photo ${n + 1} of ${name}`} loading="lazy" className="aspect-square w-full rounded-lg object-cover" />
+      {n === 0 ? <span className="flex min-h-9 items-center text-sm text-muted">Sent with offers</span> : <Button size="sm" disabled={busy} aria-label={`Use photo ${n + 1} first`} onClick={() => void op("photo.first", { id, assetId: a })}>Use first</Button>}<Button size="sm" variant="ghost" disabled={busy} aria-label={`Remove photo ${n + 1}`} onClick={() => { if (confirm("Remove this photo from the item?")) void op("photo.remove", { id, assetId: a }); }}>Remove</Button></li>)}</ul>}
+    {photos.length < 10 && <><label className="label" htmlFor={`${id}-photos`}>{busy ? "Working…" : "Add photos"}</label><input id={`${id}-photos`} type="file" multiple accept={TYPES} className="input" disabled={busy} onChange={(e) => { const el = e.target, files = [...(el.files ?? [])].slice(0, 10 - photos.length); if (files.length) void run(() => send(id, files)).then(() => { el.value = ""; }); }} /><p className="mt-1 text-sm text-muted">{MINE} The first one goes with offers, up to five when a customer asks for photos.</p></>}<ErrorText error={error} /></div>;
+}
 export function AddItem({ fields, item, currency }: { fields: Field[]; item: string; currency: string }) {
-  const { op, busy, error, setError } = useOrders("/api/sales"), [name, setName] = useState(""), [price, setPrice] = useState(""), [cur, setCur] = useState(currency), [d, setD] = useState<Record<string, string>>({});
-  return <Form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); const p = price.trim() ? toMinor(price) : 0; if (p === null) return setError("Write the price as a number, such as 4,500,000"); void op("item.add", { item: { name, price: p || null, currency: cur, details: d } }).then((r) => { if (r) { setName(""); setPrice(""); setD({}); } }); }}>
+  const { op, run, busy, error, setError } = useOrders("/api/sales"), send = usePhotos(), [files, setFiles] = useState<File[]>([]), [k, setK] = useState(0), [name, setName] = useState(""), [price, setPrice] = useState(""), [cur, setCur] = useState(currency), [d, setD] = useState<Record<string, string>>({});
+  return <Form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); const p = price.trim() ? toMinor(price) : 0; if (p === null) return setError("Write the price as a number, such as 4,500,000"); void op("item.add", { item: { name, price: p || null, currency: cur, details: d } }, !files.length).then((r) => { if (!r) return; setName(""); setPrice(""); setD({}); setFiles([]); setK(k + 1); if (files.length) void run(() => send(String(r.id), files)); }); }}>
     <div className="sm:col-span-2"><label className={L} htmlFor="i-name">Name</label><input id="i-name" className="input" required maxLength={160} value={name} onChange={(e) => setName(e.target.value)} /></div>
     <div><label className={L} htmlFor="i-price">Price</label><input id="i-price" className="input" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></div><div><label className={L} htmlFor="i-cur">Currency</label><select id="i-cur" className="input" value={cur} onChange={(e) => setCur(e.target.value)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></div>
-    <Details fields={fields} v={d} set={setD} id="new" /><div className="sm:col-span-2"><Button variant="primary" disabled={busy}>Add {item.toLowerCase()}</Button><ErrorText error={error} /></div></Form>;
+    <Details fields={fields} v={d} set={setD} id="new" /><div className="sm:col-span-2"><label className={L} htmlFor="i-photos">Photos (optional)</label><input key={k} id="i-photos" type="file" multiple accept={TYPES} className="input" onChange={(e) => setFiles([...(e.target.files ?? [])].slice(0, 10))} /><p className="mt-1 text-sm text-muted">{MINE}</p></div><div className="sm:col-span-2"><Button variant="primary" disabled={busy}>Add {item.toLowerCase()}</Button><ErrorText error={error} /></div></Form>;
 }
-export function ItemRow({ id, name, line, details, fields, availability, edit }: { id: string; name: string; line: string; details: Record<string, string | number>; fields: Field[]; availability: "available" | "reserved" | "sold"; edit: boolean }) {
+export function ItemRow({ id, name, photos, line, details, fields, availability, edit }: { id: string; name: string; photos: string[]; line: string; details: Record<string, string | number>; fields: Field[]; availability: "available" | "reserved" | "sold"; edit: boolean }) {
   const { op, busy, error } = useOrders("/api/sales"), [open, setOpen] = useState(false), [d, setD] = useState<Record<string, string>>(Object.fromEntries(fields.filter((f) => details[f.key] !== undefined).map((f) => [f.key, String(details[f.key])])));
-  return <li className="py-4"><p className="break-words font-medium">{name}{availability !== "available" && <Badge className="ml-2">{availability === "sold" ? "Sold" : "Reserved"}</Badge>}</p>{line && <p className="break-words text-sm text-muted">{line}</p>}
-    {edit && <div className="mt-2 flex flex-wrap items-center gap-2"><select aria-label={`Is ${name} still available?`} className="input !w-auto" disabled={busy} value={availability} onChange={(e) => void op("item.save", { id, item: { availability: e.target.value } })}><option value="available">Available</option><option value="reserved">Reserved</option><option value="sold">Sold</option></select><Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : "Details"}</Button></div>}
+  return <li className="py-4"><div className="flex gap-3">{photos[0] && <img src={`/api/assets/${photos[0]}/file`} alt="" loading="lazy" className="size-16 shrink-0 rounded-lg object-cover" />}<div className="min-w-0"><p className="break-words font-medium">{name}{availability !== "available" && <Badge className="ml-2">{availability === "sold" ? "Sold" : "Reserved"}</Badge>}</p>{line && <p className="break-words text-sm text-muted">{line}</p>}</div></div>
+    {edit && <div className="mt-2 flex flex-wrap items-center gap-2"><select aria-label={`Is ${name} still available?`} className="input !w-auto" disabled={busy} value={availability} onChange={(e) => void op("item.save", { id, item: { availability: e.target.value } })}><option value="available">Available</option><option value="reserved">Reserved</option><option value="sold">Sold</option></select><Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : "Details and photos"}</Button></div>}
+    {open && <Photos id={id} name={name} photos={photos} />}
     {open && <Form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void op("item.save", { id, item: { details: d } }).then((r) => { if (r) setOpen(false); }); }}><Details fields={fields} v={d} set={setD} id={id} /><div className="sm:col-span-2"><Button variant="primary" disabled={busy}>Save</Button></div></Form>}<ErrorText error={error} /></li>;
 }
 

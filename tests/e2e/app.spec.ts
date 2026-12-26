@@ -666,6 +666,31 @@ test("T54: a business is set up from one sentence on a phone, and a chat becomes
   } finally { await use(o!.ws); await sql(`DELETE FROM workspaces WHERE id=$1`, [b!.id]).catch(() => sql(`UPDATE workspaces SET status='ARCHIVED' WHERE id=$1`, [b!.id])); }
 });
 
+test("T55: photos of an item, with an offer and in the chat, and the reminder switch", async ({ page }) => {
+  await login(page); await page.setViewportSize({ width: 360, height: 780 });
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const [o] = await sql<{ id: string; ws: string }>(`SELECT u.id, m.workspace_id ws FROM users u JOIN workspace_members m ON m.user_id=u.id JOIN workspaces w ON w.id=m.workspace_id WHERE u.role='owner' ORDER BY w.created_at LIMIT 1`);
+  const [b] = await sql<{ id: string }>(`INSERT INTO workspaces(owner_id, name, timezone) VALUES ($1,'Good Homes','Africa/Lagos') RETURNING id`, [o!.id]); await sql(`INSERT INTO workspace_members(workspace_id, user_id, role) VALUES ($1,$2,'owner')`, [b!.id, o!.id]);
+  const { origin } = new URL(page.url()), use = (id: string) => page.context().addCookies([{ name: "tg_ws", value: id, url: origin }]);
+  const pic = async (name: string, background: string) => ({ name, mimeType: "image/png", buffer: await (await import("sharp")).default({ create: { width: 900, height: 700, channels: 3, background } }).png().toBuffer() });
+  try {
+    await use(b!.id); await page.goto("/sales"); await page.getByLabel("What does your business do?").fill("I sell and rent houses in Lagos"); await page.getByRole("button", { name: "Prepare my sales" }).click(); await page.getByRole("button", { name: "Use this" }).click();
+    await page.getByRole("link", { name: "Add properties" }).click(); await page.getByLabel("Name").fill("Admiralty flat"); await page.getByLabel("Price").fill("4,500,000"); await page.getByLabel("Photos (optional)").setInputFiles([await pic("front.png", "#a85532"), await pic("kitchen.png", "#3b6f8f")]); await page.getByRole("button", { name: "Add property" }).click();
+    await page.getByRole("button", { name: "Details and photos" }).click(); await expect(page.getByAltText("Photo 2 of Admiralty flat")).toBeVisible(); await fits();
+    const photos = () => sql<{ asset_id: string }>(`SELECT asset_id FROM item_photos WHERE workspace_id=$1 ORDER BY position`, [b!.id]), before = await photos(); await page.getByRole("button", { name: "Use photo 2 first" }).click(); await expect.poll(async () => (await photos()).map((x) => x.asset_id)).toEqual([before[1]!.asset_id, before[0]!.asset_id]);
+    await page.getByLabel("Add photos").setInputFiles(await pic("garden.png", "#4d7a3a")); await expect(page.getByAltText("Photo 3 of Admiralty flat")).toBeVisible(); await fits(); await page.screenshot({ path: "docs/screenshots/sales-photos-mobile.png", fullPage: true });
+    page.once("dialog", (d) => void d.accept()); await page.getByRole("button", { name: "Remove photo 3" }).click(); await expect(page.getByAltText("Photo 3 of Admiralty flat")).toHaveCount(0);
+    await sql(`INSERT INTO messaging_channels(workspace_id, channel, provider, status, display_name) VALUES ($1,'whatsapp','simulated','ready','WhatsApp')`, [b!.id]);
+    const [c] = await sql<{ id: string }>(`INSERT INTO contacts(workspace_id, phone, name, source) VALUES ($1,'+2348030000098','Ada Obi','whatsapp') RETURNING id`, [b!.id]), [t] = await sql<{ id: string }>(`INSERT INTO inbox_threads(workspace_id, contact_id, channel, last_inbound_at, waiting_since) VALUES ($1,$2,'whatsapp',now(),now()) RETURNING id`, [b!.id, c!.id]), [m] = await sql<{ id: string }>(`INSERT INTO inbox_messages(thread_id, direction, body, author, simulated) VALUES ($1,'in','Photos please','contact',true) RETURNING id`, [t!.id]);
+    const [p] = await sql<{ id: string }>(`SELECT id FROM products WHERE workspace_id=$1`, [b!.id]), first = (await photos())[0]!.asset_id;
+    await sql(`INSERT INTO prepared_work(workspace_id, kind, key, contact_id, thread_id, message_id, data, practice) VALUES ($1,'reply',$2,$3,$4,$5,$6,true)`, [b!.id, `chat:${m!.id}`, c!.id, t!.id, m!.id, JSON.stringify({ said: "Photos please", picks: [p!.id], photos: [{ assetId: first, caption: "Admiralty flat" }], text: "Hello Ada, here is a photo of Admiralty flat." })]);
+    await page.goto("/sales"); await expect(page.getByAltText("Photo of Admiralty flat")).toBeVisible(); await expect(page.getByLabel("Send this photo too")).toBeChecked(); await fits(); await expect(page.locator("main form").first()).not.toHaveAttribute("inert"); await page.screenshot({ path: "docs/screenshots/sales-offer-photo-mobile.png", fullPage: true, caret: "initial" }); await page.getByRole("button", { name: "Send", exact: true }).click(); await expect(page.getByText("Done.")).toBeVisible();
+    await page.goto(`/messaging?tab=inbox&t=${t!.id}`); const img = page.getByAltText("Photo of Admiralty flat"); await img.scrollIntoViewIfNeeded(); await expect.poll(() => img.evaluate((x: HTMLImageElement) => x.naturalWidth)).toBeGreaterThan(100); await fits();
+    await page.goto("/sales"); await page.getByRole("link", { name: "Change", exact: true }).click(); const sw = page.getByRole("switch", { name: /Remind customers of booked times/ }); await expect(sw).not.toBeChecked(); await sw.check(); await expect.poll(async () => (await sql<{ book_remind: boolean }>(`SELECT book_remind FROM work_settings WHERE workspace_id=$1`, [b!.id]))[0]?.book_remind).toBe(true); await fits(); await sw.scrollIntoViewIfNeeded(); await page.screenshot({ path: "docs/screenshots/reminder-switch-mobile.png" });
+    await page.goto("/sales"); await expect(page.getByText("Torch sends reminders by itself.")).toBeVisible();
+  } finally { await use(o!.ws); await sql(`DELETE FROM workspaces WHERE id=$1`, [b!.id]).catch(() => sql(`UPDATE workspaces SET status='ARCHIVED' WHERE id=$1`, [b!.id])); }
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

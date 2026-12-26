@@ -81,10 +81,14 @@ export const asksForItems = (raw: string, st: Settings) => { const t = plainText
 export const namesItem = (raw: string, st: Settings) => { const t = plainText(raw); return WANT.test(t) && !unread(raw, st, {}).length && [st.item, st.items].map(plainText).some((x) => !["item", "items", "service", "services", "product", "products"].includes(x) && has(t, x)); };
 
 const COMMON = new Set("hi hello hey good morning afternoon evening day dear sir ma madam bro sis boss oga please pls plz kindly abeg thanks thank you the a an is are am im be na e o oh sha i ive we you your yours u this that these those it its of for to in on at and or also with me us my our can could may will would do does dey want wan need like know ask tell let get got have has una love interested looking look search searching find something anything any some available show see one ones under below less than max maximum up within not more budget around about naira ngn usd dollar dollars million mil thousand k m from between price range per year month week buy rent sale lease house place there here now today tomorrow soon urgently preferably maybe kind type options option what which how much still else other nice clean affordable cheap new very really just only if by myself family send details pictures picture photos photo".split(" "));
+const PHOTO = /\b(photos?|pictures?|pics?|pix|images?|snapshots?)\b/;
+export const asksForPhotos = (raw: string) => PHOTO.test(plainText(raw));
+/** The rest of "more pictures of the second one, please", so that the choice in it can be read. */
+export const withoutPhotos = (raw: string) => plainText(raw).replace(new RegExp(PHOTO, "g"), " ").replace(/\b(send|show|share|more|some|other|of|for|clear|full|have|got|need|do|there|any)\b/g, " ");
 /** Words Torch did not understand, shown to the person who approves. */
 export function unread(raw: string, st: Settings, values: Record<string, string[]>) {
   const known = new Set([st.item, st.items, st.booking, ...st.fields.flatMap((x) => [x.label, ...x.words, ...x.words.map((w) => `${w}s`), ...x.options.flatMap((o) => [o.v, ...o.words]), ...(values[x.key] ?? [])])].flatMap(words));
-  return [...new Set(words(raw))].filter((w) => !COMMON.has(w) && !known.has(w) && !DULL.has(w) && !(w in NUM) && !/^\d+(k|m|br|bed)?$|^n\d/.test(w));
+  return [...new Set(words(raw))].filter((w) => !COMMON.has(w) && !PHOTO.test(w) && !known.has(w) && !DULL.has(w) && !(w in NUM) && !/^\d+(k|m|br|bed)?$|^n\d/.test(w));
 }
 
 // ---- times ------------------------------------------------------------------------------------------

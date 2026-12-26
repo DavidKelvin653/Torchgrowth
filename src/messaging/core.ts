@@ -1,3 +1,4 @@
+import { assetPath } from "@/media/storage";
 import { DateTime } from "luxon";
 import { z } from "zod";
 import type { PoolClient } from "pg";
@@ -225,12 +226,12 @@ export async function queueMessage(c: PoolClient, ws: { id: string; name: string
   return r?.id ?? null;
 }
 
-/** One service message with ready text, for invoices. With a template, `params` fills it when it is sent. */
-export async function queueDirect(c: PoolClient, ws: { id: string; timezone: string }, ch: ChannelRow, m: { contactId: string; address: string; subject: string | null; body: string; threadId: string | null; templateId: string | null; invoiceId: string; invoiceKind: "invoice" | "reminder" | "receipt" | "order_fitting" | "order_ready" | "order_out" | "order_waiting"; params: Record<string, string> }) {
+/** One service message with ready text, for invoices, orders and bookings. With a template, `params` fills it when it is sent. */
+export async function queueDirect(c: PoolClient, ws: { id: string; timezone: string }, ch: ChannelRow, m: { contactId: string; address: string; subject: string | null; body: string; threadId: string | null; templateId: string | null; invoiceId: string | null; invoiceKind: "invoice" | "reminder" | "receipt" | "order_fitting" | "order_ready" | "order_out" | "order_waiting" | null; bookingId?: string; params: Record<string, string> }) {
   // The customer is waiting for an invoice or receipt; a reminder waits for the morning.
   const notBefore = m.invoiceKind === "reminder" ? quietDelay(ch, ws.timezone, new Date()) : new Date();
-  return (await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, template_id, thread_id, purpose, address, subject, body, status, provider, simulated, token, not_before, invoice_id, invoice_kind, params) VALUES ($1,$2,$3,$4,$5,'service',$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-    [ws.id, ch.channel, m.contactId, m.templateId, m.threadId, m.address, m.subject, m.body, ch.provider, ch.provider === "simulated", randomToken(18).replace(/[^A-Za-z0-9_-]/g, ""), notBefore, m.invoiceId, m.invoiceKind, JSON.stringify(m.params)], c))!.id;
+  return (await q1<{ id: string }>(`INSERT INTO outbound_messages(workspace_id, channel, contact_id, template_id, thread_id, purpose, address, subject, body, status, provider, simulated, token, not_before, invoice_id, invoice_kind, params, booking_id) VALUES ($1,$2,$3,$4,$5,'service',$6,$7,$8,'queued',$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+    [ws.id, ch.channel, m.contactId, m.templateId, m.threadId, m.address, m.subject, m.body, ch.provider, ch.provider === "simulated", randomToken(18).replace(/[^A-Za-z0-9_-]/g, ""), notBefore, m.invoiceId, m.invoiceKind, JSON.stringify(m.params), m.bookingId ?? null], c))!.id;
 }
 
 /** Worker: starts due campaigns (expands the consented audience into queued messages). */
@@ -258,9 +259,9 @@ export async function startDueCampaigns(at?: Date) {
 
 async function secretOf(ch: ChannelRow) { return ch.credentials_ciphertext ? decryptSecret(ch.credentials_ciphertext, `messaging_channel:${ch.id}`) : null; }
 
-type Due = { id: string; workspace_id: string; channel: Ch; contact_id: string | null; campaign_id: string | null; sequence_id: string | null; template_id: string | null; thread_id: string | null; purpose: "marketing" | "service"; address: string; subject: string | null; body: string; auto: boolean; token: string; invoice_id: string | null; invoice_kind: string | null; params: Record<string, string> | null; partner_message_id: string | null };
+type Due = { id: string; workspace_id: string; channel: Ch; contact_id: string | null; campaign_id: string | null; sequence_id: string | null; template_id: string | null; thread_id: string | null; purpose: "marketing" | "service"; address: string; subject: string | null; body: string; auto: boolean; token: string; invoice_id: string | null; invoice_kind: string | null; params: Record<string, string> | null; partner_message_id: string | null; booking_id: string | null; photo_asset_id: string | null; photo_for: string | null };
 /** A reply that did not go out means the customer is still waiting. */
-const stillWaiting = (c: PoolClient, m: Pick<Due, "thread_id" | "invoice_kind">) => (m.thread_id && !m.invoice_kind ? q(`UPDATE inbox_threads SET waiting_since=COALESCE(waiting_since, last_inbound_at), status='open', updated_at=now() WHERE id=$1`, [m.thread_id], c) : Promise.resolve([]));
+const stillWaiting = (c: PoolClient, m: Pick<Due, "thread_id" | "invoice_kind" | "booking_id" | "photo_for">) => (m.thread_id && !m.invoice_kind && !m.booking_id && !m.photo_for ? q(`UPDATE inbox_threads SET waiting_since=COALESCE(waiting_since, last_inbound_at), status='open', updated_at=now() WHERE id=$1`, [m.thread_id], c) : Promise.resolve([]));
 
 type Claim = "skip" | "blocked" | "deferred" | { m: Due; go: () => Promise<{ providerMessageId: string; simulated: boolean }> };
 async function claimMessage(c: PoolClient, id: string, now: Date): Promise<Claim> {
@@ -272,6 +273,14 @@ async function claimMessage(c: PoolClient, id: string, now: Date): Promise<Claim
   if (m.campaign_id) { const camp = await q1<{ status: string }>(`SELECT status FROM message_campaigns WHERE id=$1`, [m.campaign_id], c); if (camp?.status !== "sending") return block(`Campaign ${camp?.status ?? "missing"}`); }
   if (!m.contact_id) return block("Contact erased");
   if (m.invoice_kind) { const { mayStillSend } = await import("@/payments/reminders"); const no = m.invoice_id ? await mayStillSend(c, { ...m, invoice_id: m.invoice_id }) : "The invoice was deleted"; if (no) return block(no); }
+  if (m.booking_id) { const no = await (await import("@/sales/reminders")).mayStillRemind(c, m, now); if (no) return block(no); }
+  let photo: { storage_key: string } | null = null;
+  if (m.photo_for) {
+    const before = (await q1<{ status: string }>(`SELECT status FROM outbound_messages WHERE id=$1`, [m.photo_for], c))?.status ?? "";
+    if (["queued", "sending"].includes(before)) return "skip";
+    if (!["sent", "delivered", "read"].includes(before)) return block("The message this photo belongs to did not go out");
+    photo = await q1<{ storage_key: string }>(`SELECT storage_key FROM assets WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL`, [m.workspace_id, m.photo_asset_id], c); if (!photo) return block("The photo was deleted");
+  }
   if (m.auto) { const no = await (await import("./auto-reply")).mayStillAnswer(c, m, now); if (no) return block(no); }
   // A message to a business partner: a person approved exactly this text for this address, and it is checked again here.
   if (m.partner_message_id) { const no = await (await import("@/partners/service")).mayStillSendPartner(c, m.workspace_id, m.partner_message_id, m.address); if (no) return block(no); }
@@ -308,7 +317,7 @@ async function claimMessage(c: PoolClient, id: string, now: Date): Promise<Claim
       if ("block" in p) return block(p.block);
       cost = p.cost;
     }
-    go = () => sendWhatsApp(ch, t ? { to: m.address, phoneNumberId: ch.phone_number_id ?? "simulated", template: { name: t.name, language: t.language, params: renderWhatsApp(t.body, t.variables, { ...values(contact, ws.name), ...m.params }).params } } : { to: m.address, phoneNumberId: ch.phone_number_id ?? "simulated", text: m.body }, secret);
+    go = () => sendWhatsApp(ch, t ? { to: m.address, phoneNumberId: ch.phone_number_id ?? "simulated", template: { name: t.name, language: t.language, params: renderWhatsApp(t.body, t.variables, { ...values(contact, ws.name), ...m.params }).params } } : { to: m.address, phoneNumberId: ch.phone_number_id ?? "simulated", ...(photo ? { photo: { file: assetPath(photo.storage_key), caption: m.body } } : { text: m.body }) }, secret);
   }
   await q(`UPDATE outbound_messages SET status='sending', claimed_at=now(), sent_at=$2, simulated=$3, cost=$4, cost_category=$5 WHERE id=$1`, [id, now, !live, cost, category], c);
   return { m, go };
