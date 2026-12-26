@@ -24,7 +24,12 @@ function What({ tool, input }: { tool: string; input: unknown }) {
   const x = input as { to?: string; subject?: string; body?: string; shares?: string[]; name?: string; website?: string; answers?: string[]; mode?: string };
   if (tool === "partner_send" && x.body) return <div className="mt-2 space-y-1 text-sm"><p>To {x.to}</p><p className="font-semibold">{x.subject}</p><p className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words">{x.body}</p>{x.shares?.length ? <p><b>It tells them:</b> {x.shares.join(", ")}</p> : null}<p className="text-muted">Costs nothing.</p></div>;
   if (tool === "infarate_offer" && x.answers) return <div className="mt-2 space-y-1 text-sm"><p>{x.name}, {x.website}{x.mode === "test" ? " (Infarate's test mode)" : ""}</p><ul className="list-disc pl-5">{x.answers.map((a) => <li key={a}>{a}</li>)}</ul><p className="text-muted">Costs nothing.</p></div>;
-  return <code className="mt-1 block break-all text-xs text-muted">{JSON.stringify(input)}</code>;
+  // Everything else as words. The exact input stays one tap away, because that is what the approval is bound to.
+  const words = (k: string) => { const w = k.replace(/Id$/, "").replace(/([A-Z])/g, " $1").replaceAll("_", " ").toLowerCase(); return w[0]!.toUpperCase() + w.slice(1); };
+  const rows = Object.entries((input ?? {}) as Record<string, unknown>).filter(([, v]) => v !== null && v !== "" && !(typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(v)));
+  const text = (v: unknown): string => (typeof v === "boolean" ? (v ? "Yes" : "No") : Array.isArray(v) ? v.map(text).join(", ") : v && typeof v === "object" ? Object.entries(v).map(([k, y]) => `${words(k)}: ${text(y)}`).join(", ") : String(v));
+  return <div className="mt-2 text-sm">{rows.length > 0 && <dl className="space-y-1">{rows.map(([k, v]) => <div key={k}><dt className="inline font-medium">{words(k)}: </dt><dd className="inline whitespace-pre-wrap break-words">{text(v)}</dd></div>)}</dl>}
+    <details className="mt-1"><summary className="cursor-pointer py-1 text-muted">Exact request</summary><code className="block break-all text-xs text-muted">{JSON.stringify(input)}</code></details></div>;
 }
 
 export default async function ApprovalsPage() {

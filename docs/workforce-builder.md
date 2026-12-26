@@ -38,9 +38,10 @@ Status words: **planned**, **partly** (some of it works, the rest is named), **i
 | 8 | Proposed improvements compared with a baseline, reviewed, reversible | sandbox-tested | Agents only (`docs/departments.md`). Missing: workflows from measured results |
 | 9 | Partnership Agent, profile, pipeline | sandbox-tested | `docs/partnerships.md`, `tests/integration/partners.test.ts`, T51. No web search, no live email, no real partner |
 | 9 | Infarate contract | sandbox-tested | `docs/infarate-contract.md`: proposed, simulated Infarate only, not confirmed by Infarate |
-| 10 | Builder sections, department and partnership pages, phone and desktop | implemented | `/builder`, `/departments`, `/partners`; not tried on a real phone |
-| 11 | Templates to share, without private data | partly | Export exists but includes knowledge text |
-| 12 | Tenant isolation, roles, encrypted secrets, audit, approval bound to the exact action | implemented | Guardian hashes the exact input |
+| 10 | Builder sections, department and partnership pages, phone and desktop | implemented | `/builder` shows what is needed now, the rest one tap away; approvals read as words with the exact request behind them; not tried on a real phone |
+| 11 | Templates to share, without private data: versions, permissions, author, review, reports, consent, updates | sandbox-tested | `docs/marketplace.md`. Missing: departments as templates |
+| 11 | Paid templates, commission, enterprise plans | planned | Switched off by design; needs the owner's approval |
+| 12 | Tenant isolation, roles, encrypted secrets, audit, approval bound to the exact action, no way around a limit through another agent | implemented | `tests/integration/isolation.test.ts`: every agent tool is tried with the ids of another brand |
 | 13 | Cost per brand, agent, department and mission, hard caps, warnings, calls at once | sandbox-tested | Missing: cached answers, batched requests. Own tools: cost, daily and monthly limits, three calls at once |
 | 15 | Backup and restore proven | partly | Production backup not verified |
 
@@ -53,4 +54,25 @@ One HTTPS call to a fixed address, with typed inputs and an optional typed answe
 - Only the owner's own agents can use them for now, not the built-in ones.
 
 ## Order of work
-Spec section 14, in its order. Steps 1 and 2 are done except memory per agent, reasoning effort and outside tools for built-in agents. Step 3 is done except the mission gaps named in the matrix. Steps 4 and 5 are done; what they leave open is in `docs/plain-words.md` and `docs/departments.md`. Each step is tested, committed and pushed before the next.
+Spec section 14, in its order. Steps 1 and 2 are done except memory per agent, reasoning effort and outside tools for built-in agents. Step 3 is done except the mission gaps named in the matrix. Steps 4 to 7 are done; what they leave open is in `docs/plain-words.md`, `docs/departments.md`, `docs/partnerships.md` and `docs/marketplace.md`. Each step is tested, committed and pushed before the next.
+
+## Acceptance (section 15)
+All with simulated models and services. "Yes" means that an automated test shows it, not that it was used by a real business.
+
+| Criterion | Shown by |
+|---|---|
+| Existing agents and Arena journeys still work | `autonomy-preserved.test.ts`, browser tests |
+| Describe, set up, test and switch on an agent without new code | `planner.test.ts`, T49 |
+| Own tools check their inputs, keep to their limits, refuse others | `custom-tools.test.ts`, T47 |
+| Work goes on after a restart, retries do not repeat an outside action | `workflows.test.ts`, `missions.test.ts` |
+| Data and keys of another brand cannot be reached | `isolation.test.ts` |
+| Approvals and budgets hold on the server, also for delegated work | `isolation.test.ts`, `enforcement.test.ts`, `departments.test.ts` |
+| A department finishes work of several agents within its limits | `departments.test.ts`, T50 |
+| A better version can be reviewed and undone | `departments.test.ts`, T50 |
+| Partnership from finding to working together | `partners.test.ts` ("goes the whole way") |
+| Shared packages hold no private data or key | `marketplace.test.ts`, T52 |
+| Phone and desktop | browser tests at 320 to 1440 px. **Not tried on a real phone** |
+| Backup, restore and recovery | `docs/runbook.md`. Proven on test databases. **Production backup not verified** |
+
+## Costs
+Nothing new to pay for: no new package, service or hosting. AI use stays with each business's own model and limits.

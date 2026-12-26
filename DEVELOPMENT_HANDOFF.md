@@ -150,4 +150,9 @@ Migration 046, rules in `docs/departments.md`. Fixed on the way: `mission_tasks_
 `src/partners/` (service, site reading, wording check, Infarate client, ready agent), `src/agents/tools-partners.ts` (15 tools), `/partners`, migration 047, hourly job `partner_tick`. Details and limits: `docs/partnerships.md`, `docs/infarate-contract.md`. Agents get no way to set a status; messages and Infarate offers always need a person and are bound to the exact content. Email messages to partners go through the normal sending queue with `outbound_messages.partner_message_id`.
 Not verified: a real partner website, live email, a real AI model, Infarate itself. Owner's part: an Infarate test account, and a decision about a web search service.
 
-Next: section 14 step 7: marketplace foundation, user experience and security hardening. Open from earlier steps: memory for each custom agent, reasoning effort, own tools for built-in agents, a deadline for each task.
+## Workforce Builder, step 7: ready-made agents, easier screens, security (26 Dec 2026)
+`docs/marketplace.md`, migration 048, `src/market/`, `/templates`. The builder shows what is needed now and folds the rest; approvals read as words. All seven steps of section 14 are built, tested with simulated services only.
+
+Found and fixed in the security pass: (1) an agent that may only look things up, or a test of an agent, could have a built-in agent save a draft for it by asking it; now the limit of the one that asks holds for the one that is asked. (2) A key inside an error text or an address was written to the log; it is now hidden.
+
+Next: memory for each custom agent, reasoning effort, own tools for built-in agents, a deadline for each task, departments from one sentence and as templates, cached and batched AI requests. Then the help guide and support line, and the rest of Part 6 of `docs/full-fit-spec.md`. Release still waits for the verified production backup.

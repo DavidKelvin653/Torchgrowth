@@ -45,6 +45,8 @@ async function log(ctx: ToolCtx, tool: string, input: unknown, status: string, r
 
 /** What the owner allows one custom agent. It only narrows the brand's autonomy level, never widens it. */
 export type AgentAutonomy = "read" | "draft" | "ask" | "brand";
+const RANK: AgentAutonomy[] = ["read", "draft", "ask", "brand"];
+export const narrower = (a?: AgentAutonomy, b?: AgentAutonomy): AgentAutonomy => RANK[Math.min(RANK.indexOf(a ?? "brand"), RANK.indexOf(b ?? "brand"))]!;
 /** Native agents from the registry; custom agents (`custom:<id>`) from their current version, in this brand only. */
 export async function resolveAgent(workspaceId: string, key: string): Promise<{ name: string; tools: string[]; autonomy?: AgentAutonomy; dailyCalls?: number | null } | null> {
   const native = AGENTS[key as AgentKey];
@@ -66,6 +68,8 @@ async function preconditions(ctx: ToolCtx, toolId: string): Promise<string | nul
   if (!tool) return `Unknown tool "${toolId}"`;
   if (!agent.tools.includes(toolId)) return `${agent.name} is not permitted to use ${tool.title}`;
   if (tool.permission === "spend") return "Agents can never spend money or launch paid campaigns. Create and fund ads yourself in the ad platform.";
+  const may = narrower(agent.autonomy, ctx.ceiling);
+  if (may !== agent.autonomy && ((may === "read" && tool.permission !== "read") || (may === "draft" && !["read", "draft"].includes(tool.permission)))) return `${agent.name} was asked by an agent that may only ${may === "read" ? "read" : "read and prepare drafts"}`;
   if ((agent.autonomy === "read" && tool.permission !== "read") || (agent.autonomy === "draft" && !["read", "draft"].includes(tool.permission))) return `${agent.name} may only ${agent.autonomy === "read" ? "read" : "read and prepare drafts"} (change it in Agent Builder)`;
   if (agent.dailyCalls != null) {
     const used = (await q1<{ n: number }>(`SELECT count(*)::int n FROM agent_tool_calls WHERE workspace_id=$1 AND agent=$2 AND status NOT IN ('denied','invalid') AND created_at > now() - interval '24 hours'`, [ctx.workspaceId, ctx.agent]))!.n;
@@ -110,7 +114,7 @@ export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknow
     return { status: "invalid", error: msg };
   }
   let g = await gate(ctx.workspaceId, ctx.tz, tool);
-  if (g.decision !== "deny" && g.decision !== "approve" && !["read", "draft"].includes(tool.permission) && (await resolveAgent(ctx.workspaceId, ctx.agent))?.autonomy === "ask") g = { decision: "approve" };
+  if (g.decision !== "deny" && g.decision !== "approve" && !["read", "draft"].includes(tool.permission) && narrower((await resolveAgent(ctx.workspaceId, ctx.agent))?.autonomy, ctx.ceiling) === "ask") g = { decision: "approve" };
   if (g.decision === "deny") {
     await log(ctx, toolId, parsed.data, "denied", undefined, g.reason, Date.now() - started);
     return { status: "denied", error: g.reason };

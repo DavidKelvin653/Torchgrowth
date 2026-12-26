@@ -295,7 +295,7 @@ export async function runCustom(ctx: AgentRunCtx, idOrHandle: string, i: CustomR
     const r = await engineGenerate({
       workspaceId: ctx.workspaceId, missionId: ctx.missionId ?? null, userId: ctx.userId, agent: key, purpose: i.purpose ?? (i.trigger === "playground" ? "builder_test" : i.trigger),
       tier: cfg.tier, modelRef: i.modelRef ?? cfg.modelRef, system: customSystemPrompt(a, cfg, knowledge, i.context), messages: i.messages,
-      tools: tools.length ? toolSetFor(ctx, key, tools, events, await activeTools(ctx.workspaceId)) : undefined, maxSteps: i.maxSteps ?? 4,
+      tools: tools.length ? toolSetFor(only ? { ...ctx, ceiling: "read" } : ctx, key, tools, events, await activeTools(ctx.workspaceId)) : undefined, maxSteps: i.maxSteps ?? 4,
     });
     await q(`INSERT INTO custom_agent_runs(workspace_id, agent_id, version, trigger, input, output, tools_used, tokens, status, latency_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'ok',$9)`,
       [ctx.workspaceId, a.id, version, i.trigger, lastText(i.messages).slice(0, 4000), r.text.slice(0, 8000), events.map((e) => e.tool), r.usage.inputTokens + r.usage.outputTokens, Date.now() - began]);

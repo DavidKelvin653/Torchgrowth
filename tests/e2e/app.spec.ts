@@ -471,7 +471,7 @@ test("T27: @mention autocomplete with keyboard selection, chips and availability
 
 test("T28: Agent Builder: describe, review, save, activate, then @mention it in the Arena", async ({ page }) => {
   await login(page);
-  await page.goto("/builder");
+  await page.goto("/builder"); await page.getByText("Fill in an agent yourself").click();
   await page.getByLabel("What should this agent do?").fill("Answer wholesale enquiries about our products and look up customers, friendly and brief");
   await page.getByRole("button", { name: "Draft agent" }).click();
   await expect(page.getByText(/Drafted (by your AI Engine|from a template)/)).toBeVisible();
@@ -509,7 +509,7 @@ test("T47: the owner adds a tool without code, sees the exact request, and gives
   await page.getByRole("button", { name: "Switch on" }).click(); await expect(page.getByRole("button", { name: "Switch off" })).toBeVisible();
   const [a] = await sql<{ id: string }>(`SELECT id FROM custom_agents WHERE handle='wholesale-desk'`);
   await page.goto(`/builder?a=${a!.id}`);
-  await page.getByText(/^Actions \(need your approval\)/).click(); await page.getByLabel(/^Book a rider/).check();
+  await page.getByText("Its work, tools and limits").click(); await page.getByText(/^Actions \(need your approval\)/).click(); await page.getByLabel(/^Book a rider/).check();
   await page.getByLabel("What it may do").selectOption("ask"); await page.getByLabel(/^Goals/).fill("Parcels leave the same day");
   await page.getByRole("button", { name: "Save new version" }).click(); await expect(page.getByText("@wholesale-desk · version 2")).toBeVisible();
   const [c] = await sql<{ config: { tools: string[]; autonomy: string; objectives: string[] } }>(`SELECT v.config FROM custom_agent_versions v WHERE agent_id='${a!.id}' AND version=2`);
@@ -597,6 +597,32 @@ test("T51: partners on a phone: the ready agent goes through the builder, and a 
   await page.goto("/partners"); await page.getByRole("button", { name: "Look at the Partnership Agent" }).click(); await page.waitForURL(/builder\?p=/); await expect(page.getByText("Partnership Agent").first()).toBeVisible(); await fits(); await page.screenshot({ path: "docs/screenshots/partner-agent-plan-mobile.png", fullPage: true });
   await page.getByRole("button", { name: /^Create/ }).click(); await expect.poll(() => sql(`SELECT status FROM custom_agents WHERE handle='partnerships'`)).toEqual([{ status: "draft" }]); await page.goto("/partners"); await expect(page.getByRole("link", { name: "Switch your Partnership Agent on" })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 }); await ready(); await page.screenshot({ path: "docs/screenshots/partners-desktop.png", fullPage: true });
+});
+
+test("T52: an agent is shared without private data, added by another brand with its permissions shown, and gets a new version (free, nothing is sold)", async ({ page, context }) => {
+  await login(page); page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 }); const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true), shot = (n: string) => page.screenshot({ path: `docs/screenshots/${n}.png`, fullPage: true });
+  const ready = async () => { const f = page.locator("main form").first(); if (await f.count()) await expect(f).not.toHaveAttribute("inert"); };
+  const [o] = await sql<{ id: string; ws: string }>(`SELECT u.id, m.workspace_id ws FROM users u JOIN workspace_members m ON m.user_id=u.id JOIN workspaces w ON w.id=m.workspace_id WHERE u.role='owner' ORDER BY w.created_at LIMIT 1`);
+  const config = (instructions: string, tools: string[]) => JSON.stringify({ role: "Follows up late orders", personality: { tone: "friendly", traits: [] }, instructions, objectives: ["Nobody waits without an answer"], measures: [], autonomy: "ask", tools, modelRef: null, tier: "light", keywords: ["late order"], budget: { dailyTokens: 50000, monthlyCostUsd: null, dailyToolCalls: null }, collaboration: { mentions: true, team: true, debate: true, consult: true, autoRoute: false }, knowledge: { enabled: true, maxChunks: 4 } });
+  const [a] = await sql<{ id: string }>(`INSERT INTO custom_agents(workspace_id, handle, name, icon, color, created_by) VALUES ($1,'late-helper','Late Helper','⏰','#FBBF24',$2) RETURNING id`, [o!.ws, o!.id]);
+  await sql(`INSERT INTO custom_agent_versions(agent_id, version, config, created_by) VALUES ($1,1,$2,'t')`, [a!.id, config("Look at late orders every day. Say who waits longest and write a short, kind note. Questions go to help@my-own-shop.com or +234 803 555 1212.", ["orders_list", "crm_add_note"])]);
+  await sql(`INSERT INTO agent_tests(workspace_id, agent_id, name, message, checks) VALUES ($1,$2,'Is polite','My order is late!','{"mentions":[],"avoids":["your fault"],"tool":"","rule":"","must":true}')`, [o!.ws, a!.id]);
+  await page.goto(`/builder?a=${a!.id}`); await ready(); await fits(); await shot("builder-agent-mobile"); await page.getByRole("link", { name: "Share it with other businesses" }).click();
+  await expect(page.getByRole("heading", { name: "Taken out for you" })).toBeVisible(); await expect(page.getByText("help@my-own-shop.com")).toBeVisible(); await expect(page.getByText(/Questions go to \[email\] or \[phone number\]/)).toBeVisible(); await ready(); await fits(); await shot("template-share-mobile");
+  await page.getByLabel("Name", { exact: true }).fill("Late order helper"); await page.getByRole("combobox", { name: "Kind of work" }).selectOption({ label: "Orders and stock" }); await page.getByLabel(/I read what will be shared/).check(); await page.getByRole("button", { name: "Share it now" }).click();
+  await page.waitForURL(/v=mine/); await expect(page.getByText("Shared", { exact: true })).toBeVisible();
+  // Another brand of the same person.
+  const [b] = await sql<{ id: string }>(`INSERT INTO workspaces(owner_id, name, timezone) VALUES ($1,'Second Shop','UTC') RETURNING id`, [o!.id]); await sql(`INSERT INTO workspace_members(workspace_id, user_id, role) VALUES ($1,$2,'owner')`, [b!.id, o!.id]); const { origin } = new URL(page.url()), use = (id: string) => context.addCookies([{ name: "tg_ws", value: id, url: origin }]);
+  try {
+    await use(b!.id); await page.goto("/templates"); await expect(page.getByRole("heading", { name: "Ready-made agents" })).toBeVisible(); await fits(); await shot("templates-mobile"); await page.getByRole("link", { name: /^Late order helper/ }).click();
+    await expect(page.getByRole("heading", { name: "What it may do" })).toBeVisible(); await fits(); await shot("template-permissions-mobile"); await page.getByRole("button", { name: "Allow this and add it" }).click(); await page.waitForURL(/builder\?p=/); await expect(page.getByText("Late Helper").first()).toBeVisible(); await fits();
+    const [mine] = await sql<{ id: string; status: string }>(`SELECT id, status FROM custom_agents WHERE workspace_id=$1`, [b!.id]); expect(mine!.status).toBe("draft");
+    await use(o!.ws); await sql(`INSERT INTO custom_agent_versions(agent_id, version, config, created_by) VALUES ($1,2,$2,'t')`, [a!.id, config("Look at late orders every day, then check the stock before you promise a new date.", ["orders_list", "stock_levels"])]); await sql(`UPDATE custom_agents SET current_version=2 WHERE id=$1`, [a!.id]);
+    await page.goto(`/templates?share=agent:${a!.id}`); await ready(); await page.getByLabel("What is new?").fill("It checks the stock first"); await page.getByLabel(/I read what will be shared/).check(); await page.getByRole("button", { name: "Share it now" }).click(); await page.waitForURL(/v=mine/);
+    await use(b!.id); await page.goto("/templates?v=mine"); await page.getByRole("link", { name: "See the new version" }).click(); await expect(page.getByText("It checks the stock first")).toBeVisible(); await fits(); await shot("template-update-mobile"); await page.getByRole("button", { name: "Use the new version" }).click(); await page.waitForURL(/builder\?a=/);
+    expect(await sql(`SELECT a.current_version v, a.status, v.config->'tools' tools FROM custom_agents a JOIN custom_agent_versions v ON v.agent_id=a.id AND v.version=a.current_version WHERE a.id=$1`, [mine!.id])).toEqual([{ v: 2, status: "draft", tools: ["orders_list"] }]);
+    await page.setViewportSize({ width: 1280, height: 900 }); await page.goto(`/builder?a=${mine!.id}`); await ready(); await shot("builder-agent-desktop"); await page.goto("/templates"); await shot("templates-desktop"); await page.goto("/builder"); await ready(); await shot("builder-desktop");
+  } finally { await use(o!.ws); await sql(`DELETE FROM workspaces WHERE id=$1`, [b!.id]); }
 });
 
 test("T29: command palette, theme and pins", async ({ page }) => {
@@ -1432,7 +1458,7 @@ test("T44: someone with the Own customers role reaches only the chats given to t
   await ctx.close();
 });
 
-const PAGES = ["/", "/plan", "/plan?v=plans", "/plan?v=codes", "/plan?v=settings", "/start", "/import", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
+const PAGES = ["/", "/templates", "/templates?v=mine", "/templates?v=review", "/builder", "/plan", "/plan?v=plans", "/plan?v=codes", "/plan?v=settings", "/start", "/import", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

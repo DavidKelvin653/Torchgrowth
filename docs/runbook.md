@@ -34,6 +34,18 @@ If the worker was down, overdue posts older than `SCHEDULE_GRACE_MINUTES` (defau
 - Restore (into an EMPTY database): `scripts/restore.sh <file>.tar.enc`. The restored instance has publishing **stopped** until you resume it, so a restore or test copy can never post.
 - Tested 14 Dec 2026: restore into an isolated DB reproduced all posts, campaigns, occurrences and asset files; refused a non-empty target and a wrong passphrase.
 
+## When something breaks
+| What happened | What Torch does by itself | What you do |
+|---|---|---|
+| The worker or server restarted | Workflows, missions, tests and plans go on or say "Torch was restarted". A change step that was cut off is never repeated: it asks you | Open Decisions and answer what is unclear |
+| An agent behaves badly | Its limits and the approvals hold | Move it to draft in Agent Builder, or go back to an earlier version |
+| A shared template is dangerous | Nothing, a person decides | `/templates?v=review`: block it and tick "switch off every copy" |
+| Everything has to stop | | Emergency stop. Incoming messages and payments keep recording |
+| A key leaked | | Withdraw it at the service first, then enter a new one in Torch. Torch hides known kinds of keys in its logs |
+| The database is lost or damaged | | Restore the last backup into an empty database (see above). It starts with sending stopped. Check Decisions and the last messages before you resume |
+
+Check a backup without touching the original: `SOURCE_URL=… SCRATCH_URL=…/restore_check OUT=… scripts/verify-backup.sh`. It must end with `BACKUP VERIFIED`.
+
 ## Key rotation
 1. Move the current key to `TOKEN_ENCRYPTION_KEY_V<old version>`.
 2. Set a new `TOKEN_ENCRYPTION_KEY` and increment `TOKEN_KEY_VERSION`. Restart.

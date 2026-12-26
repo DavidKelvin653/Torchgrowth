@@ -8,7 +8,7 @@ import { TOOLS, type AgentTool, type ToolCtx } from "./tools";
 
 const MAX_TOOL_RESULT_CHARS = 8000;
 
-export type AgentRunCtx = { workspaceId: string; tz: string; userId: string | null; conversationId?: string | null; missionId?: string | null; consultDepth?: number };
+export type AgentRunCtx = { workspaceId: string; tz: string; userId: string | null; conversationId?: string | null; missionId?: string | null; consultDepth?: number; ceiling?: ToolCtx["ceiling"] };
 export type ToolEvent = { tool: string; input: unknown; outcome: ExecOutcome };
 
 /** What the model sees from a tool: structured, size-limited, clearly marked as data. */

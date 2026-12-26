@@ -181,6 +181,23 @@ describe("the agent", () => {
     const m = await run("partner_draft", { partnerId: p.partnerId, kind: "application", subject: "Your fabric", body: `${TEXT} You write that resellers earn 12%.` }) as unknown as { problems: string[]; to: string }; expect(m).toMatchObject({ problems: [], to: "partners@kano.test" }); const d = await run("partner_details", { partnerId: p.partnerId }) as unknown as { openQuestions: string[]; status: string }; expect(d.status).toBe("proposed"); expect(d.openQuestions).toContain("sub_affiliates"); expect((await executeTool(ctx(key), "infarate_providers", {}))).toMatchObject({ status: "error", error: expect.stringContaining("not connected") });
   });
 });
+describe("from finding to working together (SIMULATED email and website)", () => {
+  it("goes the whole way with the agent doing the work and the person deciding", async () => {
+    await email(); const { planId } = await planPartnerAgent(ws, owner); await createPlanned(ws, owner, planId); const agent = (await getPlan(ws, planId)).agent_id!, key = `custom:${agent}`; await setAgent(ws, owner, agent, "active", true);
+    const run = (tool: string, input: unknown) => executeTool(ctx(key), tool, input), data = async (tool: string, input: unknown) => { const r = await run(tool, input); if (r.status !== "ok") throw new Error(JSON.stringify(r)); return r.result.data as Record<string, never>; };
+    // Found, read and written to, by the agent alone.
+    const { partnerId } = await data("partner_add", { name: "Kano Fabrics", kind: "manufacturer", website: `http://${host}`, reason: "Sells to small fashion brands", score: 80 }) as unknown as { partnerId: string };
+    const m = await data("partner_draft", { partnerId, kind: "application", subject: "Your fabric", body: TEXT }) as unknown as { messageId: string; version: number; to: string; subject: string; body: string; shares: string[] };
+    // Sending waits for the owner, for exactly this letter.
+    const ask = await run("partner_send", { messageId: m.messageId, version: m.version, to: m.to, subject: m.subject, body: m.body, shares: m.shares }); expect(ask.status).toBe("needs_approval"); expect(await q(`SELECT 1 FROM outbound_messages`)).toHaveLength(0);
+    await decideApproval(ws, owner, (ask as { approvalId: string }).approvalId, "approve", "UTC"); expect(await getPartner(ws, partnerId)).toMatchObject({ status: "proposed" }); // approved, but it has not left yet
+    await asLive(m.messageId); expect(await getPartner(ws, partnerId)).toMatchObject({ status: "submitted" });
+    // The answer comes back; the agent suggests what it means, the person confirms.
+    await receiveInbound(ws, "email", "partners@kano.test", "Welcome, we would like to work with you.", { simulated: true }); await data("partner_suggest_status", { partnerId, status: "approved", why: "They wrote: we would like to work with you" }); expect(await getPartner(ws, partnerId)).toMatchObject({ status: "submitted", suggested: "approved" });
+    await answerSuggestion(ws, owner, partnerId, true); await setStatus(ws, owner, partnerId, { status: "operational", basis: "First order was delivered" }); expect(await getPartner(ws, partnerId)).toMatchObject({ status: "operational", status_by: `user:${owner}` });
+    expect((await partnerDetails(ws, partnerId)).events.length).toBeGreaterThanOrEqual(4); expect(await q(`SELECT 1 FROM outbound_messages`)).toHaveLength(1);
+  });
+});
 describe("Infarate as one client", () => {
   const connect = (key = inf.key) => connectInfarate(ws, owner, { baseUrl: `http://${host}/infarate/v1/`, key });
   const full = async () => { const id = await partner(); for (const term of PLATFORM) await recordTerm(ws, `user:${owner}`, id, { term, answer: "yes", detail: `Answer for ${term}` }); return id; };

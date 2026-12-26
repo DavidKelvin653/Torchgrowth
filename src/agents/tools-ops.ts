@@ -394,13 +394,15 @@ def({
     if (i.agent === ctx.agent) return fail("SELF_CONSULT", "An agent cannot consult itself");
     const counter = ctx.consults ?? { n: 0 };
     if (counter.n >= CONSULTS_PER_TURN) return fail("DELEGATION_LIMIT", `At most ${CONSULTS_PER_TURN} consultations per answer`);
+    // Asking someone else is no way around a limit: whoever is asked works under the limit of the one that asks.
+    const { narrower, resolveAgent } = await import("./guardian"), ceiling = narrower((await resolveAgent(ctx.workspaceId, ctx.agent))?.autonomy, ctx.ceiling);
     if (i.custom) {
       const { getCustom, runCustom, agentKey } = await import("./custom");
       const c = await getCustom(ctx.workspaceId, i.custom);
       if (agentKey(c.id) === ctx.agent) return fail("SELF_CONSULT", "An agent cannot consult itself");
       if (c.status !== "active" || !c.config.collaboration.consult) return fail("AGENT_UNAVAILABLE", `${c.name} is not available for consultation`);
       counter.n++;
-      const r = await runCustom({ workspaceId: ctx.workspaceId, tz: ctx.tz, userId: ctx.userId, conversationId: ctx.conversationId, missionId: ctx.missionId, consultDepth: 1 },
+      const r = await runCustom({ workspaceId: ctx.workspaceId, tz: ctx.tz, userId: ctx.userId, conversationId: ctx.conversationId, missionId: ctx.missionId, consultDepth: 1, ceiling },
         c.id, { messages: [{ role: "user", content: `${i.question}\n\n(Asked by ${ctx.agent} on the owner's behalf. Answer concisely from real data; say plainly what is unavailable.)` }], trigger: "consult", maxSteps: 3, purpose: "consult" });
       return ok({ custom: c.handle, answer: r.text.slice(0, 4000), tools: r.toolEvents.map((e) => e.tool) }, `${c.name} (custom) answered`);
     }
@@ -414,7 +416,7 @@ def({
     if (await q1(`SELECT 1 FROM agent_settings WHERE workspace_id=$1 AND agent=$2 AND NOT enabled`, [ctx.workspaceId, i.agent])) return fail("AGENT_DISABLED", "That agent is switched off by the owner");
     counter.n++;
     const { runAgent } = await import("./run");
-    const r = await runAgent({ workspaceId: ctx.workspaceId, tz: ctx.tz, userId: ctx.userId, conversationId: ctx.conversationId, missionId: ctx.missionId, consultDepth: 1 },
+    const r = await runAgent({ workspaceId: ctx.workspaceId, tz: ctx.tz, userId: ctx.userId, conversationId: ctx.conversationId, missionId: ctx.missionId, consultDepth: 1, ceiling },
       { agent: i.agent, messages: [{ role: "user", content: `${i.question}\n\n(Asked by ${ctx.agent} on the owner's behalf. Answer concisely from real data; say plainly what is unavailable.)` }], maxSteps: 3, purpose: "consult" });
     return ok({ agent: i.agent, answer: r.text.slice(0, 4000), tools: r.toolEvents.map((e) => e.tool) }, `${i.agent} answered`);
   }),
@@ -427,3 +429,4 @@ import "./tools-money";
 import "./tools-orders";
 import "./tools-workflows";
 import "./tools-partners";
+import "./tools-market";

@@ -144,7 +144,7 @@ export async function createPlanned(ws: string, userId: string, id: string, leav
     const plan = p.plan!; let key = plan.useAgent, agentId = p.agent_id;
     if (plan.agent && !agentId) {
       const base = plan.agent.handle.slice(0, 27); let handle = plan.agent.handle; for (let n = 2; await q1(`SELECT 1 FROM custom_agents WHERE workspace_id=$1 AND handle=$2`, [ws, handle]); n++) handle = `${base}-${n}`;
-      agentId = (await createCustom(ws, userId, { ...plan.agent, handle, note: "Drafted by Torch from your description" })).id; await q(`UPDATE builder_plans SET agent_id=$2 WHERE id=$1`, [id, agentId]);
+      agentId = (await createCustom(ws, userId, { ...plan.agent, handle, note: plan.source === "ready" ? "Added ready-made" : "Drafted by Torch from your description" })).id; await q(`UPDATE builder_plans SET agent_id=$2 WHERE id=$1`, [id, agentId]);
     }
     if (agentId) { key = agentKey(agentId); if (!(await q1(`SELECT 1 FROM agent_tests WHERE agent_id=$1`, [agentId]))) for (const t of plan.tests) await saveTest(ws, userId, agentId, t); }
     for (const [i, w] of plan.workflows.entries()) {
