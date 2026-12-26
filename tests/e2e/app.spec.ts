@@ -691,6 +691,25 @@ test("T55: photos of an item, with an offer and in the chat, and the reminder sw
   } finally { await use(o!.ws); await sql(`DELETE FROM workspaces WHERE id=$1`, [b!.id]).catch(() => sql(`UPDATE workspaces SET status='ARCHIVED' WHERE id=$1`, [b!.id])); }
 });
 
+test("T56: a whole list of items with their details, from a file", async ({ page }) => {
+  await login(page); await page.setViewportSize({ width: 360, height: 780 });
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0), shot = (n: string) => page.screenshot({ path: `docs/screenshots/${n}.png`, fullPage: true });
+  const [o] = await sql<{ id: string; ws: string }>(`SELECT u.id, m.workspace_id ws FROM users u JOIN workspace_members m ON m.user_id=u.id JOIN workspaces w ON w.id=m.workspace_id WHERE u.role='owner' ORDER BY w.created_at LIMIT 1`);
+  const [b] = await sql<{ id: string }>(`INSERT INTO workspaces(owner_id, name, timezone) VALUES ($1,'Good Homes','Africa/Lagos') RETURNING id`, [o!.id]); await sql(`INSERT INTO workspace_members(workspace_id, user_id, role) VALUES ($1,$2,'owner')`, [b!.id, o!.id]);
+  const { origin } = new URL(page.url()), use = (id: string) => page.context().addCookies([{ name: "tg_ws", value: id, url: origin }]);
+  try {
+    await use(b!.id); await page.goto("/sales"); await page.getByLabel("What does your business do?").fill("I sell and rent houses in Lagos"); await page.getByRole("button", { name: "Prepare my sales" }).click(); await page.getByRole("button", { name: "Use this" }).click(); await page.getByRole("link", { name: "Add properties" }).click();
+    const csv = 'Property,Price,Beds,Location,Type,Bathrooms,Status\nAdmiralty flat,"4,500,000",3,Lekki Phase 1,Apartment,2,Available\nMarina duplex,9m,4,Ikoyi,Duplex,5,Sold\nEpe land,ask,,Epe,Plot,,\n';
+    await page.getByLabel("Choose a file").setInputFiles({ name: "homes.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await page.getByLabel("Bathrooms").selectOption({ label: "Save as a new detail" }); await fits(); await shot("sales-list-columns-mobile"); await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("heading", { name: "Check this one" })).toBeVisible(); await expect(page.getByText("No clear price. In your list: Epe land, ask, Epe, Plot")).toBeVisible(); await expect(page.getByRole("button", { name: "Save 2 properties" })).toBeEnabled(); await fits(); await shot("sales-list-check-mobile");
+    await page.getByLabel("Price 3").fill("12,000,000"); await page.getByRole("button", { name: "Save 3 properties" }).click(); await expect(page.getByText("3 properties added.")).toBeVisible(); await expect(page.getByText("₦4,500,000, Type: Flat, Bedrooms: 3, Area: Lekki Phase 1, Bathrooms: 2")).toBeVisible(); await fits();
+    expect(await sql(`SELECT name, price::float8 price, availability, details->>'bedrooms' beds FROM products WHERE workspace_id=$1 ORDER BY name`, [b!.id])).toEqual([{ name: "Admiralty flat", price: 4_500_000, availability: "available", beds: "3" }, { name: "Epe land", price: 12_000_000, availability: "available", beds: null }, { name: "Marina duplex", price: 9_000_000, availability: "sold", beds: "4" }]);
+    await page.getByLabel(/Paste your list/).fill(csv); await page.getByRole("button", { name: "Read my list" }).click(); await page.getByRole("button", { name: "Save 2 properties" }).click(); await expect(page.getByText("All of these are in Torch already. Nothing changed.")).toBeVisible(); expect(await sql(`SELECT 1 FROM products WHERE workspace_id=$1`, [b!.id])).toHaveLength(3);
+    await page.goto("/import"); await expect(page.getByRole("link", { name: "Bring it in on Sales" })).toBeVisible(); await fits();
+  } finally { await use(o!.ws); await sql(`DELETE FROM workspaces WHERE id=$1`, [b!.id]).catch(() => sql(`UPDATE workspaces SET status='ARCHIVED' WHERE id=$1`, [b!.id])); }
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

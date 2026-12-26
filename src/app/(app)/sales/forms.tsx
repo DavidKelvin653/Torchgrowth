@@ -63,7 +63,7 @@ export function SettingsForm({ industry, settings }: { industry: string; setting
   return <Form className="grid max-w-2xl gap-5" onSubmit={(e) => { e.preventDefault(); setSaved(false); void op("settings", { industry, settings: s }).then((r) => setSaved(Boolean(r))); }}><SettingsFields s={s} set={setS} /><div className="flex items-center gap-3"><Button variant="primary" disabled={busy}>Save</Button>{saved && <span role="status">Saved.</span>}</div><ErrorText error={error} /></Form>;
 }
 
-function Details({ fields, v, set, id }: { fields: Field[]; v: Record<string, string>; set: (v: Record<string, string>) => void; id: string }) {
+export function Details({ fields, v, set, id }: { fields: Field[]; v: Record<string, string>; set: (v: Record<string, string>) => void; id: string }) {
   return fields.map((f) => <div key={f.key}><label className={L} htmlFor={`${id}-${f.key}`}>{f.label}</label>{f.type === "choice" ? <select id={`${id}-${f.key}`} className="input" value={v[f.key] ?? ""} onChange={(e) => set({ ...v, [f.key]: e.target.value })}><option value="">Not known</option>{f.options.map((o) => <option key={o.v}>{o.v}</option>)}</select>
     : <input id={`${id}-${f.key}`} className="input" maxLength={200} inputMode={f.type === "text" ? "text" : "numeric"} value={v[f.key] ?? ""} onChange={(e) => set({ ...v, [f.key]: e.target.value })} />}</div>);
 }

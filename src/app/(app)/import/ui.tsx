@@ -9,7 +9,7 @@ import { useOrders } from "../orders/ui";
 
 const L = "label !mb-0", txt = (n: number | null) => (n === null ? "" : plain(n).replace(/\.00$/, "")), many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 /** Paste or choose a file. It is read on this device; only the checked rows are sent. */
-function Source({ label, hint, accept, onText, setError, children }: { label: string; hint: string; accept: string; onText: (t: string) => void; setError: (e: string | null) => void; children?: React.ReactNode }) {
+export function Source({ label, hint, accept, onText, setError, children }: { label: string; hint: string; accept: string; onText: (t: string) => void; setError: (e: string | null) => void; children?: React.ReactNode }) {
   const [text, setText] = useState("");
   return <Form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); onText(text); }}>
     <label className={L}>{label}<textarea rows={6} className="input mt-1.5" placeholder={hint} value={text} onChange={(e) => setText(e.target.value)} /></label>

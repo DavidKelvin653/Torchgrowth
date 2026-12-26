@@ -5,6 +5,7 @@ One engine for any kind of business. An industry is a set of starting values (`s
 ## What it does
 1. **Set-up from one sentence.** `/sales` reads "I run a car dealership in Abuja" by known words, without AI. 17 kinds of business have a preset; anything else starts as "other" with its own details. The owner sees everything first. One confirmation saves it, adds a draft agent and starts only the ticked departments, each with its monthly token limit.
 2. **Items with their own details.** `products.details` (bedrooms, mileage, course length) and `products.availability` (available, reserved, sold).
+   **A whole list** (`/sales?v=items`, `src/sales/list.ts` reads, `src/sales/list-save.ts` saves): a pasted list, CSV or the first Excel sheet, read on the person's own device without AI. Columns are matched to the details; an unknown column is asked about once and can become a new detail. A value that does not clearly fit stays empty and is shown with the original. The same list again changes nothing; an item without details gets them, "sold" and "reserved" follow the list, and a saved price never changes. New items are offered by themselves (after one yes) to customers who asked for exactly that.
 3. **Wishes.** "3 bedroom in Lekki under 5m" becomes one open wish per customer (`sales_wants`), added to by later messages for 14 days.
 4. **Matching.** Only items that fit completely count as a fit. A detail that is not saved is not known, never a fit. If nothing fits, the reply says so and names the one thing that differs in the nearest items.
 5. **Bookings.** Free times come from opening hours, length, places at the same time, notice and closed days. The set-up row is locked, so two people never get the last place.
@@ -25,8 +26,8 @@ One engine for any kind of business. An industry is a set of starting values (`s
 - Agents may find items, see free times, write down a wish and prepare a booking (`src/agents/tools-selling.ts`). They do not book, write to customers, mark items sold or change prices.
 
 ## Not done
-- Hotel nights, several staff calendars, calendar sync, videos, photos by email, importing details from a list, negotiation, commission and instalments.
+- Hotel nights, several staff calendars, calendar sync, videos, photos by email, negotiation, commission and instalments.
 - English and some Pidgin only. A sentence that is not in the word list needs the owner to choose the kind of business.
 - Tested with simulated WhatsApp and a simulated Meta server only. Photo upload and the reminder template were never tried with real WhatsApp.
 
-Tests: `tests/unit/sales-read.test.ts`, `tests/integration/sales-engine.test.ts`, `tests/integration/sales-photos.test.ts`, E2E T54 and T55.
+Tests: `tests/unit/sales-read.test.ts`, `tests/integration/sales-engine.test.ts`, `tests/integration/sales-photos.test.ts`, `tests/unit/sales-list.test.ts`, `tests/integration/sales-list.test.ts`, E2E T54 to T56.

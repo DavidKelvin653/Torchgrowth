@@ -7,31 +7,34 @@ import { preparedWork, workSettings } from "@/domain/prepared";
 import { freeTimes, listBookings, whenText } from "@/sales/bookings";
 import { canSell, detailText, itemLine, listItems, listWants, matchItems, wishText } from "@/sales/match";
 import { salesNumbers } from "@/sales/overview";
+import { setupOf } from "@/domain/setup";
 import { preset } from "@/sales/presets";
 import { getSetup } from "@/sales/setup";
 import { show } from "@/lib/minor";
 import { Badge, Button, Empty, PageHeader } from "@/components/ui";
 import { Prepared } from "../today/prepared";
+import { Fold, ListImport } from "./list";
 import { AddItem, BookForm, ItemRow, SettingsForm, StartSales, Tap } from "./forms";
 
 export const metadata = { title: "Sales" };
 const H = ({ children }: { children: React.ReactNode }) => <h2 className="text-lg font-semibold">{children}</h2>;
-export default async function Sales({ searchParams }: { searchParams: Promise<{ v?: string; q?: string }> }) {
+export default async function Sales({ searchParams }: { searchParams: Promise<{ v?: string; q?: string; list?: string }> }) {
   const { ws } = await requireWs(), sp = await searchParams, manage = atLeast(ws.role, "manager"), edit = atLeast(ws.role, "editor"), tz = ws.timezone, s = await getSetup(ws.id);
   if (!s || (sp.v === "start" && manage)) {
     const [have, ai] = await Promise.all([listDepartments(ws.id), q1(`SELECT 1 FROM ai_providers WHERE workspace_id=$1 AND enabled LIMIT 1`, [ws.id])]), limit = DepartmentInput.shape.monthlyTokens.parse(undefined).toLocaleString("en-GB");
     return <><PageHeader title="Sales" subtitle="Torch reads what customers want, finds what fits, books a time and follows up. You say yes." /><div className="mt-6">{manage ? <StartSales ai={Boolean(ai)} limit={limit} departments={TEMPLATES.filter((t) => t.id !== "partners" && !have.some((d) => d.name.toLowerCase() === t.name.toLowerCase())).map((t) => ({ id: t.id, name: t.name, icon: t.icon }))} /> : <Empty title="Not set up yet">A manager sets this up in a minute.</Empty>}</div></>;
   }
-  const items = await listItems(ws.id), v = sp.v === "items" || sp.v === "setup" ? sp.v : "now", care = preset(s.industry)?.care;
+  const items = await listItems(ws.id), v = sp.v === "items" || sp.v === "setup" ? sp.v : "now", care = preset(s.industry)?.care, { industry: _industry, ...plainSettings } = s; void _industry;
   const nav = <nav aria-label="Sales" className="mt-4 flex gap-5 border-b border-line">{([["now", "Now", "/sales"], ["items", s.items, "/sales?v=items"], ["setup", "How you sell", "/sales?v=setup"]] as const).map(([k, l, href]) => ((k !== "setup" || manage) && <Link key={k} href={href} aria-current={v === k ? "page" : undefined} className={`-mb-px border-b-2 py-3 ${v === k ? "border-ember font-semibold" : "border-transparent text-muted"}`}>{l}</Link>))}</nav>;
-  if (v === "setup" && manage) return <><PageHeader title="Sales" subtitle={preset(s.industry)?.name} />{nav}<div className="mt-6">{care && <p className="mb-6 max-w-2xl border-l-2 border-warn pl-3 text-sm">{care}</p>}<SettingsForm industry={s.industry} settings={{ item: s.item, items: s.items, booking: s.booking, bookings: s.bookings, matching: s.matching, orders: s.orders, fields: s.fields, hours: s.hours, minutes: s.minutes, atOnce: s.atOnce, noticeHours: s.noticeHours, place: s.place, closedOn: s.closedOn }} /><p className="mt-8 text-sm"><Link className="underline" href="/sales?v=start">Start again with another kind of business</Link></p></div></>;
+  if (v === "setup" && manage) return <><PageHeader title="Sales" subtitle={preset(s.industry)?.name} />{nav}<div className="mt-6">{care && <p className="mb-6 max-w-2xl border-l-2 border-warn pl-3 text-sm">{care}</p>}<SettingsForm industry={s.industry} settings={plainSettings} /><p className="mt-8 text-sm"><Link className="underline" href="/sales?v=start">Start again with another kind of business</Link></p></div></>;
   if (v === "items") {
-    const find = (sp.q ?? "").trim().toLowerCase().slice(0, 80), found = items.filter((i) => !find || itemLine(s.fields, i).toLowerCase().includes(find)), empty = items.filter((i) => s.fields.length && !detailText(s.fields, i.details)).length;
+    const find = (sp.q ?? "").trim().toLowerCase().slice(0, 80), found = items.filter((i) => !find || itemLine(s.fields, i).toLowerCase().includes(find)), cur = items.find((i) => i.currency)?.currency ?? (await setupOf(ws.id)).currency, empty = items.filter((i) => s.fields.length && !detailText(s.fields, i.details)).length;
     return <><PageHeader title="Sales" subtitle={`${items.filter(canSell).length} available`} />{nav}<div className="mt-6 max-w-2xl">
-      {manage && <details open={!items.length} className="mb-6"><summary className="cursor-pointer py-2 font-semibold">Add {s.item.toLowerCase()}</summary><div className="pt-2"><AddItem fields={s.fields} item={s.item} currency={items.find((i) => i.currency)?.currency ?? "NGN"} /></div></details>}
+      {manage && <Fold id="list" title="Bring in a whole list" open={!items.length || sp.list === "1"}><ListImport industry={s.industry} settings={plainSettings} currency={cur} /></Fold>}
+      {manage && <Fold title={`Add ${s.item.toLowerCase()}`} open={!items.length}><AddItem fields={s.fields} item={s.item} currency={cur} /></Fold>}
       {empty > 0 && <p className="mb-4 text-sm text-warn">{empty} without details. Torch offers only what it knows, so fill these in first.</p>}
       {items.length > 10 && <form className="mb-4 flex gap-2"><input type="hidden" name="v" value="items" /><input name="q" aria-label="Search" className="input" defaultValue={find} placeholder="Search" /><Button>Search</Button></form>}
-      {found.length ? <ul className="divide-y divide-line">{found.slice(0, 60).map((i) => <ItemRow key={`${i.id}${JSON.stringify(i.details)}`} id={i.id} name={i.name} photos={i.photos} line={[i.price !== null && i.currency ? show(i.price, i.currency) : "No price", detailText(s.fields, i.details), i.free === 0 ? "Out of stock" : ""].filter(Boolean).join(", ")} details={i.details} fields={s.fields} availability={i.availability} edit={edit} />)}</ul> : <Empty title={items.length ? "Nothing found" : "Nothing to sell yet"}>{items.length ? "Try another word." : "Add the first one above, or bring in a list."}</Empty>}
+      {found.length ? <ul className="divide-y divide-line">{found.slice(0, 60).map((i) => <ItemRow key={`${i.id}${JSON.stringify(i.details)}`} id={i.id} name={i.name} photos={i.photos} line={[i.price !== null && i.currency ? show(i.price, i.currency) : "No price", detailText(s.fields, i.details), i.free === 0 ? "Out of stock" : ""].filter(Boolean).join(", ")} details={i.details} fields={s.fields} availability={i.availability} edit={edit} />)}</ul> : <Empty title={items.length ? "Nothing found" : "Nothing to sell yet"}>{items.length ? "Try another word." : "Add the first one above, or bring in your whole list."}</Empty>}
       {found.length > 60 && <p className="mt-3 text-sm text-muted">{found.length - 60} more. Search to find them.</p>}</div></>;
   }
   const [work, wants, bookings, n, contacts, times, auto, quiet] = await Promise.all([preparedWork(ws.id), listWants(ws.id), listBookings(ws.id), salesNumbers(ws.id), edit && s.bookings ? q<{ id: string; label: string }>(`SELECT id, COALESCE(name, phone, email) label FROM contacts WHERE workspace_id=$1 ORDER BY last_activity_at DESC NULLS LAST LIMIT 300`, [ws.id]) : [], s.bookings ? freeTimes(ws.id, tz, { setup: s }) : [], workSettings(ws.id),

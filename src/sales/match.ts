@@ -51,10 +51,11 @@ export function matchItems(items: Item[], w: Wish, fields: Field[]) {
 /** The next thing worth asking: only what the business asks for, and only one question. */
 export function nextQuestion(fields: Field[], w: Wish) { const f = fields.find((x) => x.ask && !w.want[x.key]?.length); return f?.ask ?? (w.max === null ? "What is your budget?" : null); }
 
+export const itemKind = (s: Setup) => (s.item === "Service" ? "service" : s.item === "Course" ? "course" : "other");
 const NewItem = z.object({ name: z.string().trim().min(1).max(160), price: z.number().int().min(1).max(1e13).nullable(), currency: z.enum(CURRENCIES), details: z.record(z.string(), z.unknown()).default({}) }).strict();
 export async function addItem(workspaceId: string, userId: string, raw: unknown) {
   const b = NewItem.parse(raw), s = await needSetup(workspaceId), d = checkDetails(s.fields, b.details); await (await import("@/domain/plan-limits")).assertRoom(workspaceId, "items");
-  const r = (await q1<{ id: string }>(`INSERT INTO products(workspace_id, name, kind, price, currency, details) VALUES ($1,$2,$3,$4::numeric/100,$5,$6) RETURNING id`, [workspaceId, b.name, s.item === "Service" ? "service" : s.item === "Course" ? "course" : "other", b.price, b.price ? b.currency : null, JSON.stringify(d)]))!;
+  const r = (await q1<{ id: string }>(`INSERT INTO products(workspace_id, name, kind, price, currency, details) VALUES ($1,$2,$3,$4::numeric/100,$5,$6) RETURNING id`, [workspaceId, b.name, itemKind(s), b.price, b.price ? b.currency : null, JSON.stringify(d)]))!;
   await audit({ workspaceId, actor: `user:${userId}`, action: "product.create", entityType: "product", entityId: r.id }); return r;
 }
 const Avail = z.enum(["available", "reserved", "sold"]);

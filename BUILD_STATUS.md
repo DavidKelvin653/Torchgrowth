@@ -4,6 +4,7 @@ Last updated: 17 Dec 2026 (session 8: MVP 4 Phases A–D, Facebook Pages + TikTo
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
+Branch business-builder, a whole list of items with their details from Excel, CSV or a paste (26 Dec 2026): unit+integration 834/834 PASS, E2E 43/43 PASS, lint, types and build PASS; made-up lists only, no real vendor's file; KI-1 and KI-2 still open; Yes tests NOT PASSED
 Branch business-builder, booking reminders by an off-by-default switch and photos in replies (26 Dec 2026): unit+integration 817/817 PASS, E2E 42/42 PASS (T54 and T55 rerun after a last change to the photo tick box), lint, types and build PASS; simulated WhatsApp and a simulated Meta server only; KI-1 and KI-2 still open; Yes tests NOT PASSED
 Branch business-builder, sales engine for any kind of business: set-up from one sentence, matching, bookings, follow-up (26 Dec 2026): unit+integration 805/805 PASS, E2E 41/41 PASS, lint, types and build PASS; simulated WhatsApp only, no AI needed; a workflow race found and fixed; KI-1 and KI-2 still open; Yes tests NOT PASSED
 Branch business-builder, memory for each agent: learns by itself, owner can tell, keep, forget and limit it; customer erasure cleans it (26 Dec 2026): unit+integration 776/776 PASS (774 in the full run; the video test of KI-2 failed under load and passed alone, one test added afterwards), E2E 40/40 PASS, lint, types and build PASS; simulated AI only, KI-1 and KI-2 still open; Yes tests NOT PASSED

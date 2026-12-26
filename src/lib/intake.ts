@@ -33,7 +33,7 @@ export function tableOf(text: string): string[][] | null {
   return rows.filter((r) => r.some(Boolean));
 }
 
-const AMOUNT = /(₦|NGN|GH₵|GHS|₵|KSh|KES|USD|\$|#|\bN(?=\s?\d)|\bR(?=\s?\d))?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(k|m|naira|cedis|cedi|\/=)?(?![A-Za-z0-9])/gi;
+const AMOUNT = /(₦|NGN|GH₵|GHS|₵|KSh|KES|USD|\$|#|\bN(?=\s?\d)|\bR(?=\s?\d))?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(k|million|mil|m|naira|cedis|cedi|\/=)?(?![A-Za-z0-9])/gi;
 type Found = { minor: number; signed: boolean; at: number; end: number };
 function amounts(line: string): Found[] {
   const out: Found[] = [];
@@ -42,7 +42,7 @@ function amounts(line: string): Found[] {
     if (/[\w.,]/.test(line[m.index + m[0].length - m[0].trimStart().length - 1] ?? "") && !m[1]) continue;
     const unit = (m[4] ?? "").toLowerCase(), digits = m[2]!.replace(/,/g, "");
     if (digits.length > 9) continue; // a phone number
-    const value = Math.round(Number(digits + (m[3] ?? "")) * (unit === "k" ? 1000 : unit === "m" ? 1_000_000 : 1) * 100), signed = Boolean(m[1] || unit);
+    const value = Math.round(Number(digits + (m[3] ?? "")) * (unit === "k" ? 1000 : ["m", "mil", "million"].includes(unit) ? 1_000_000 : 1) * 100), signed = Boolean(m[1] || unit);
     if (value > 0 && (signed || value >= 100_00)) out.push({ minor: value, signed, at: m.index, end: m.index + m[0].length });
   }
   return out;

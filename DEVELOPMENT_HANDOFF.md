@@ -173,3 +173,8 @@ Next: details from an imported list, item photos in replies, an owner's switch f
 The owner approved an off-by-default switch for booking reminders. Migration 051, `src/sales/reminders.ts`, `src/sales/photos.ts`; rules in `docs/sales-engine.md`. Photos go with offers and on request, each after its text and after one yes. Simulated only: real WhatsApp has not received a photo or a reminder template yet.
 
 Next: details from an imported list, commission and instalments, a People department once there are real tools for it, a weekly owner report.
+
+## A whole list of items with their details (26 Dec 2026)
+`src/sales/list.ts`, `src/sales/list-save.ts`, `/sales?v=items`; rules in `docs/sales-engine.md`. No migration. Only made-up lists were tried; real vendors' lists will show which column names are missing.
+
+Next: commission and instalments, a People department once there are real tools for it, a weekly owner report.
