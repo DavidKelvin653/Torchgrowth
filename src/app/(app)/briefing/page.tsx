@@ -21,7 +21,7 @@ export const metadata = { title: "Briefing" };
 
 function Figure({ label, now, before, text }: { label: string; now: number; before: number; text: string }) {
   const I = now > before ? ArrowUpRight : now < before ? ArrowDownRight : Minus;
-  return <div><p className="text-sm text-muted">{label}</p><p className="mt-1 text-3xl font-semibold tracking-tight">{text}</p>
+  return <div className="min-w-0"><p className="text-sm text-muted">{label}</p><p className={`mt-1 whitespace-nowrap font-semibold leading-8 tracking-tight ${text.length > 15 ? "text-sm sm:text-xl" : text.length > 11 ? "text-xl" : "text-2xl sm:text-3xl"}`}>{text}</p>
     <p className={`mt-1 flex items-center gap-1 text-sm ${now > before ? "text-ok" : now < before ? "text-bad" : "text-muted"}`}><I size={16} aria-hidden />{before === 0 ? (now === 0 ? "No change" : "None in the period before") : `${Math.round(Math.abs((now - before) / before) * 100)}% ${now >= before ? "up" : "down"}`}</p></div>;
 }
 
@@ -59,7 +59,7 @@ export default async function BriefingPage({ searchParams }: { searchParams: Pro
         <Figure label="Revenue" now={d.revenue.now} before={d.revenue.before} text={money(d.revenue.now, d.currency)} />
         <Figure label="Sales" now={d.sales.now} before={d.sales.before} text={String(d.sales.now)} />
         <Figure label="New leads" now={d.leads.now} before={d.leads.before} text={String(d.leads.now)} />
-        <div><p className="text-sm text-muted">Agent cost</p><p className="mt-1 text-3xl font-semibold tracking-tight">${d.agentCostUsd.toFixed(2)}</p><p className="mt-1 text-sm text-muted">{d.agentTokens.toLocaleString("en-GB")} tokens</p></div>
+        <div><p className="text-sm text-muted">Agent cost</p><p className="mt-1 text-2xl font-semibold leading-8 tracking-tight sm:text-3xl">${d.agentCostUsd.toFixed(2)}</p><p className="mt-1 text-sm text-muted">{d.agentTokens.toLocaleString("en-GB")} tokens</p></div>
       </div>
       {best && <section className="mt-10 rounded-[14px] border border-ember/40 px-4 py-4 sm:px-5" aria-labelledby="best"><h2 id="best" className="text-xl font-semibold">Best next step</h2><FinderRow key={best.key} item={best} primary can={{ act: atLeast(ws.role, "manager"), edit: atLeast(ws.role, "editor") }} /><Link href="/money?view=find" className="text-sm font-medium text-ember">See everything in Money Finder</Link></section>}
       {d.money && (d.money.confirmed.length > 0 || d.money.owed.length > 0 || d.money.review > 0 || d.money.waiting > 0) && <section className="mt-10" aria-labelledby="money"><h2 id="money" className="text-xl font-semibold">Money and customers</h2>
