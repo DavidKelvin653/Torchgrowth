@@ -54,7 +54,7 @@ describe("money and customers as agent tools", () => {
   });
 
   it("offers no tool that confirms a payment, changes a price, discounts, refunds or touches payment settings", () => {
-    const money = Object.keys(TOOLS).filter((t) => !(t in baseline.tools)).sort();
+    const money = Object.keys(TOOLS).filter((t) => !(t in baseline.tools) && t !== "agent_note").sort();
     expect(money).toEqual(["agent_improve", "customers_waiting", "departments_overview", "infarate_offer", "infarate_providers", "invoice_details", "invoice_draft", "invoice_list", "invoice_remind", "invoice_send", "money_finder", "money_overview", "order_draft", "orders_list", "partner_add", "partner_compare", "partner_details", "partner_draft", "partner_due", "partner_fact_suggest", "partner_list", "partner_next_step", "partner_profile", "partner_read_page", "partner_send", "partner_suggest_status", "partner_term", "plan_work", "prepared_work", "sales_by_item", "stock_levels", "stock_to_reorder", "template_search", "workflow_start", "workflows_list"]);
     for (const t of ["invoice_send", "invoice_remind", "partner_send", "infarate_offer"]) { expect(TOOLS[t]!.sensitive).toBe(true); expect(t in GRANTABLE).toBe(false); }
     for (const extra of [{ price: 1 }, { discount: 500 }]) expect(TOOLS.invoice_draft!.input.safeParse({ kind: "invoice", contactId: customer, items: [{ productId: product, quantity: 1 }], ...extra }).success).toBe(false);

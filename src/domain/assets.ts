@@ -8,7 +8,7 @@ import { sha256Hex } from "@/lib/crypto";
 import { audit } from "@/lib/audit";
 import { sniff } from "@/media/sniff";
 import { assetPath, newStorageKey, sanitizeFilename, tmpDir, writeAsset } from "@/media/storage";
-import { decodeCheck, needsNormalize, normalizeVideo, probeAudio, probeVideo, videoProblems } from "@/media/video";
+import { decodeCheck, mediaError, needsNormalize, normalizeVideo, probeAudio, probeVideo, videoProblems } from "@/media/video";
 import { enqueue } from "./queue";
 
 export type AssetRow = {
@@ -142,7 +142,7 @@ export async function processVideo(assetId: string) {
     );
     await q(`UPDATE assets SET validation_status='INVALID', validation_error='Superseded by normalized copy (see next item)' WHERE id=$1`, [assetId]);
   } catch (e) {
-    await q(`UPDATE assets SET validation_status='INVALID', validation_error=$2 WHERE id=$1`, [assetId, `Video processing failed: ${(e as Error).message}`.slice(0, 300)]);
+    await q(`UPDATE assets SET validation_status='INVALID', validation_error=$2 WHERE id=$1`, [assetId, `Video processing failed: ${mediaError(e)}`.slice(0, 300)]);
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true });
   }
@@ -229,7 +229,7 @@ export async function processTemplateVideo(payload: { assetId: string; productId
     await q(`UPDATE assets SET validation_status='VALID', validation_error=NULL, sha256=$2, byte_size=$3, width=$4, height=$5, duration_ms=$6 WHERE id=$1`,
       [a.id, sha256Hex(data), data.length, p.width, p.height, p.durationMs]);
   } catch (e) {
-    const msg = e instanceof TextOverflowError ? e.message : `Video render failed: ${(e as Error).message}`;
+    const msg = e instanceof TextOverflowError ? e.message : `Video render failed: ${mediaError(e)}`;
     await q(`UPDATE assets SET validation_status='INVALID', validation_error=$2 WHERE id=$1`, [a.id, msg.slice(0, 300)]);
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true });

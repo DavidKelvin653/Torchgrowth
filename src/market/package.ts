@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { AppError } from "@/lib/errors";
+import { EMAIL, HIDDEN, KEY, PHONE } from "@/lib/private-data";
 import { AgentConfig, type AgentConfigT } from "@/agents/custom";
 import { AGENT_KEYS } from "@/agents/registry";
 import { TestInput } from "@/agents/tests";
@@ -25,8 +26,6 @@ export const Package = z.object({
 }).strict().refine((p) => p.agent || p.workflows.length, "This template is empty").refine((p) => Boolean(p.agent) !== Boolean(p.worker), "A template has its own agent or a built-in one");
 export type PackageT = Omit<z.infer<typeof Package>, "workflows"> & { workflows: { name: string; definition: DefinitionT }[] };
 
-/** Characters that a person cannot see but a model reads. */
-const HIDDEN = /[\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u00AD\u{E0000}-\u{E007F}]/gu;
 export function readPackage(raw: unknown): PackageT {
   const f = (raw as { format?: unknown } | null)?.format;
   if (typeof f === "string" && f !== FORMAT && f.startsWith("torch-template/")) throw new AppError("NEWER_FORMAT", "This template was made for a newer Torch. It cannot be added here yet", 422);
@@ -44,10 +43,8 @@ export type Private = { business: string[]; people: string[]; hosts: string[]; /
 export type Removed = { kind: "key" | "email" | "link" | "phone" | "business" | "person" | "fact" | "record"; was: string };
 export const REMOVED_LABEL: Record<Removed["kind"], string> = { key: "A key or code", email: "An email address", link: "A web address", phone: "A phone number", business: "Your business name", person: "A name", fact: "A sentence from what your agents know", record: "A record of yours" };
 
-const KEY = /\b(?:(?:sk|pk|rk|whsec|xox[abprs]|gh[pousr]|glpat|EAA|AIza|ya29)[-_.A-Za-z0-9]{10,}|(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,})/g;
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+/gi;
 const LINK = /\b(?:https?:\/\/|www\.)[^\s"'<>)\]]+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|ng|co|io|shop|store|africa|app|dev|uk|gh|ke|za|biz|info|me|link)\b(?:\/[^\s"'<>)\]]*)?/gi;
-const PHONE = /\+?\d(?:[\s().-]?\d){8,14}/g, REF = /(\{\{[^{}]*\}\})/;
+const REF = /(\{\{[^{}]*\}\})/;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const word = (s: string) => new RegExp(`(?<![\\p{L}\\p{N}])${esc(s)}(?![\\p{L}\\p{N}])`, "giu");
 const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];

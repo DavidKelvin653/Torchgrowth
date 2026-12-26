@@ -251,5 +251,6 @@ export async function eraseContact(workspaceId: string, actor: string, id: strin
   }
   await q(`UPDATE partners SET contact_name=NULL, contact_email=NULL, contact_from=NULL WHERE workspace_id=$1 AND (contact_id=$2 OR contact_email=$3)`, [workspaceId, id, c.email]);
   await q(`DELETE FROM contacts WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
-  await audit({ workspaceId, actor, action: "contact.erase", entityType: "contact", entityId: id, metadata: { hadEmail: Boolean(c.email), hadPhone: Boolean(c.phone) } });
+  const agents = await (await import("@/agents/own-memory")).forgetPerson(workspaceId, c);
+  await audit({ workspaceId, actor, action: "contact.erase", entityType: "contact", entityId: id, metadata: { agents, hadEmail: Boolean(c.email), hadPhone: Boolean(c.phone) } });
 }

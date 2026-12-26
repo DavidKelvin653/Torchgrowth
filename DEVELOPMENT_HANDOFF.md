@@ -155,4 +155,9 @@ Not verified: a real partner website, live email, a real AI model, Infarate itse
 
 Found and fixed in the security pass: (1) an agent that may only look things up, or a test of an agent, could have a built-in agent save a draft for it by asking it; now the limit of the one that asks holds for the one that is asked. (2) A key inside an error text or an address was written to the log; it is now hidden.
 
-Next: memory for each custom agent, reasoning effort, own tools for built-in agents, a deadline for each task, departments from one sentence and as templates, cached and batched AI requests. Then the help guide and support line, and the rest of Part 6 of `docs/full-fit-spec.md`. Release still waits for the verified production backup.
+## Memory for each agent (26 Dec 2026)
+`docs/agent-memory.md`, migration 049. An agent learns by itself from opinions, decisions, its own lessons and earlier work; the owner can tell, keep, forget, clear, limit or switch off. Erasing a customer now also cleans agent memory, run history and Business Memory.
+
+Found on the way and fixed: the page of an agent that was saved before goals and limits existed (as in the live app) would have crashed after the upgrade.
+
+Next: reasoning effort, own tools for built-in agents, a deadline for each task, departments from one sentence and as templates, cached and batched AI requests. Then the help guide and support line, and the rest of Part 6 of `docs/full-fit-spec.md`. Release still waits for the verified production backup.

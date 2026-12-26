@@ -8,6 +8,7 @@ import { AppError, notFound } from "@/lib/errors";
 import { assetPath, newStorageKey, tmpDir, writeAsset } from "@/media/storage";
 import { decodeCheck, probeVideo } from "@/media/video";
 import { TextOverflowError } from "@/media/graphics";
+import { mediaError } from "@/media/video";
 import { COMMERCIAL_VERSION, PRESETS, Timeline, renderCommercial, type MediaResolver, type Preset, type TimelineT } from "@/media/commercial";
 import { enqueue } from "./queue";
 import { loadBrand, loadProductFacts } from "./content";
@@ -118,7 +119,7 @@ export async function processCommercialRender(renderId: string) {
     await q(`UPDATE assets SET validation_status='VALID', validation_error=NULL, sha256=$2, byte_size=$3, width=$4, height=$5, duration_ms=$6 WHERE id=$1`, [r.asset_id, sha256Hex(data), data.length, probe.width, probe.height, probe.durationMs]);
     await q(`UPDATE commercial_renders SET status='done', srt=$2, finished_at=now() WHERE id=$1`, [r.id, res.srt || null]);
   } catch (e) {
-    const msg = e instanceof TextOverflowError ? e.message : `Render failed: ${(e as Error).message}`.slice(0, 400);
+    const msg = e instanceof TextOverflowError ? e.message : `Render failed: ${mediaError(e)}`.slice(0, 400);
     await q(`UPDATE assets SET validation_status='INVALID', validation_error=$2 WHERE id=$1`, [r.asset_id, msg]);
     await q(`UPDATE commercial_renders SET status='failed', error=$2, finished_at=now() WHERE id=$1`, [r.id, msg]);
   } finally {

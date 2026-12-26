@@ -21,9 +21,13 @@ An entry stays here until its cause is proven and fixed. "It passed again" is no
 
 **Now in place.** `tests/e2e/keep-failures.ts` keeps every browser failure in `data/e2e-failures.log` with the whole error, how long it took, how busy the machine was and the server's last words. If it happens again, start there.
 
-## KI-2: a video test failed once under heavy load (open)
+## KI-2: a video test failed twice under heavy load (open)
 **What happened.** 26 December 2026, 00:47 UTC. `phase2.test.ts`, "accepts a licensed audio upload and mixes it", failed because `ffmpeg` stopped after about 8 seconds. Four test groups, a production build and the lint check were running on the same machine. The stored message is cut at the start of the command, so the reason `ffmpeg` gave is lost.
 
 **What is known.** The file passed alone (12 of 12), and passed again in a full run without a build beside it (738 of 738). The code for videos was not changed.
 
-**Most likely, not proven:** too little memory while everything ran together. If it happens again, keep the end of the message instead of its start.
+**Again, 26 December 2026, 02:17 UTC.** The same test, with four test groups and the lint check, without a build beside it. The reason was cut off once more.
+
+**What was tried.** The same video with the same kind of audio, four at a time for 75 seconds: 36 renders, no failure. About 14 GB of memory was free shortly afterwards. So too little memory is possible, but not shown.
+
+**Now in place.** A failed video keeps what `ffmpeg` said, or which signal stopped it, instead of the start of the command (`mediaError` in `src/media/video.ts`). If it happens again, start there.

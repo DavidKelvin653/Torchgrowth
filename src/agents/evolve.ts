@@ -5,6 +5,7 @@ import { AppError, notFound } from "@/lib/errors";
 import { engineObject } from "@/ai/engine";
 import { enqueue } from "@/domain/queue";
 import { AgentConfig, getCustom, updateCustom, type AgentConfigT } from "./custom";
+import { learnFeedback } from "./own-memory";
 import { catalogueFor } from "./custom-catalogue";
 import { listTests, runTests, SAFETY, saveTest, testState, type RunRow } from "./tests";
 
@@ -21,7 +22,7 @@ const NOT_ITS_FAULT = ["AI_NOT_CONFIGURED", "AI_BUDGET_EXCEEDED", "AI_COST_UNKNO
 const BAD = `(r.feedback=-1 OR (r.status='error' AND r.trigger<>'playground' AND COALESCE(r.error_code,'')<>ALL($2::text[])))`;
 
 export async function giveFeedback(ws: string, userId: string, runId: string, good: boolean, note = "") {
-  const r = await q1<{ agent_id: string }>(`UPDATE custom_agent_runs SET feedback=$3, feedback_note=$4 WHERE workspace_id=$1 AND id=$2 AND status='ok' RETURNING agent_id`, [ws, runId, good ? 1 : -1, note.trim().slice(0, 500) || null]); if (!r) throw notFound("Answer");
+  const r = await q1<{ id: string; agent_id: string; input: string; output: string | null }>(`UPDATE custom_agent_runs SET feedback=$3, feedback_note=$4 WHERE workspace_id=$1 AND id=$2 AND status='ok' RETURNING id, agent_id, input, output`, [ws, runId, good ? 1 : -1, note.trim().slice(0, 500) || null]); if (!r) throw notFound("Answer"); await learnFeedback(ws, r, good, note);
   await audit({ workspaceId: ws, actor: `user:${userId}`, action: "custom_agent.feedback", entityId: r.agent_id, metadata: { runId, good } }); return { ok: true };
 }
 async function evidenceFor(ws: string, agentId: string): Promise<Evidence> {

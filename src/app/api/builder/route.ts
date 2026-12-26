@@ -3,6 +3,7 @@ import { authed, limit, wsOf } from "@/lib/api";
 import { createPlanned, discardPlan, launchPlan, newPlan } from "@/agents/planner";
 import { removeTest, saveTest, setPassMark, startTests } from "@/agents/tests";
 import { applyImprovement, discardImprovement, giveFeedback, startImprovement } from "@/agents/evolve";
+import { forget, forgetAll, forgetWork, keep, setMemory, tell } from "@/agents/own-memory";
 import { AppError } from "@/lib/errors";
 import { rollbackTool, saveTool, setToolStatus, testTool } from "@/agents/custom-tools";
 import { AgentConfig, addKnowledge, createCustom, draftFromDescription, duplicate, exportCustom, importCustom, overlapReport, removeKnowledge, rollback, runCustom, setStatus, updateCustom } from "@/agents/custom";
@@ -45,6 +46,11 @@ export const POST = authed(async ({ req, user }) => {
     case "improve.apply": { const r = await applyImprovement(ws.id, user.id, id.parse(b.improvementId), z.array(z.string().max(80)).max(6).default([]).parse(b.grant)); if (r.retest) await startTests(ws.id, user.id, id.parse(b.id)); return r; }
     case "improve.discard": return discardImprovement(ws.id, user.id, id.parse(b.improvementId));
     case "feedback": return giveFeedback(ws.id, user.id, id.parse(b.runId), b.good === true, z.string().max(500).default("").parse(b.note));
+    case "memory.tell": return tell(ws.id, user.id, id.parse(b.id), z.string().max(1000).parse(b.text));
+    case "memory.keep": return keep(ws.id, user.id, id.parse(b.id), id.parse(b.noteId));
+    case "memory.forget": return b.runId ? forgetWork(ws.id, user.id, id.parse(b.id), id.parse(b.runId)) : forget(ws.id, user.id, id.parse(b.id), id.parse(b.noteId));
+    case "memory.clear": return forgetAll(ws.id, user.id, id.parse(b.id));
+    case "memory.set": return setMemory(ws.id, user.id, id.parse(b.id), z.boolean().parse(b.on), z.number().int().parse(b.days));
     case "tool.save": return saveTool(ws.id, user.id, b.tool);
     case "tool.status": return setToolStatus(ws.id, user.id, id.parse(b.id), z.enum(["active", "off"]).parse(b.status));
     case "tool.rollback": return rollbackTool(ws.id, user.id, id.parse(b.id), z.number().int().min(1).parse(b.version));

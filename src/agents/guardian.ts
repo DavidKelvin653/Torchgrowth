@@ -7,6 +7,7 @@ import { AGENTS, type AgentKey } from "./registry";
 import { TOOLS, type ToolCtx, type ToolResult } from "./tools";
 import { gate } from "./autonomy";
 import { findTool } from "./custom-tools";
+import { learnDecision, MEMORY_TOOL } from "./own-memory";
 import "./tools-ops"; // registers the Phase C operational tools
 
 /**
@@ -53,10 +54,10 @@ export async function resolveAgent(workspaceId: string, key: string): Promise<{ 
   if (native) return { name: native.name, tools: native.tools };
   const m = /^custom:([0-9a-f-]{36})$/.exec(key);
   if (!m) return null;
-  const a = await q1<{ name: string; status: string; config: { tools?: string[]; autonomy?: AgentAutonomy; budget?: { dailyToolCalls?: number | null } } }>(`SELECT a.name, a.status, v.config FROM custom_agents a JOIN custom_agent_versions v ON v.agent_id=a.id AND v.version=a.current_version WHERE a.workspace_id=$1 AND a.id=$2`, [workspaceId, m[1]]);
+  const a = await q1<{ name: string; status: string; memory_on: boolean; config: { tools?: string[]; autonomy?: AgentAutonomy; budget?: { dailyToolCalls?: number | null } } }>(`SELECT a.name, a.status, a.memory_on, v.config FROM custom_agents a JOIN custom_agent_versions v ON v.agent_id=a.id AND v.version=a.current_version WHERE a.workspace_id=$1 AND a.id=$2`, [workspaceId, m[1]]);
   if (!a || a.status === "archived") return null;
   const allowed = await (await import("./custom-catalogue")).allowedFor(workspaceId);
-  return { name: a.name, tools: (a.config.tools ?? []).filter((t) => allowed.includes(t)), autonomy: a.config.autonomy, dailyCalls: a.config.budget?.dailyToolCalls };
+  return { name: a.name, tools: [...(a.config.tools ?? []).filter((t) => allowed.includes(t)), ...(a.memory_on ? [MEMORY_TOOL] : [])], autonomy: a.config.autonomy, dailyCalls: a.config.budget?.dailyToolCalls };
 }
 
 async function preconditions(ctx: ToolCtx, toolId: string): Promise<string | null> {
@@ -84,7 +85,7 @@ async function preconditions(ctx: ToolCtx, toolId: string): Promise<string | nul
   if (tool.permission !== "read") {
     const lim = (await q1<{ daily_action_limit: number }>(`SELECT daily_action_limit FROM agent_settings WHERE workspace_id=$1 AND agent=$2`, [ctx.workspaceId, ctx.agent]))?.daily_action_limit ?? 30;
     const acted = await q1<{ n: number }>(`SELECT count(*)::int n FROM agent_tool_calls t WHERE t.workspace_id=$1 AND t.agent=$2 AND t.status IN ('ok','needs_approval') AND (t.tool = ANY($3) OR t.tool IN (SELECT handle FROM custom_tools WHERE workspace_id=$1 AND config->>'effect'='change')) AND t.created_at > now() - interval '24 hours'`,
-      [ctx.workspaceId, ctx.agent, Object.values(TOOLS).filter((t) => t.permission !== "read").map((t) => t.id)]);
+      [ctx.workspaceId, ctx.agent, Object.values(TOOLS).filter((t) => t.permission !== "read" && t.id !== MEMORY_TOOL).map((t) => t.id)]);
     if ((acted?.n ?? 0) >= lim) return `${agent.name} reached its limit of ${lim} actions in 24 hours (change it in AI Engine settings)`;
   }
   const recent = await q1<{ n: number }>(`SELECT count(*)::int n FROM agent_tool_calls WHERE workspace_id=$1 AND created_at > now() - interval '10 minutes'`, [ctx.workspaceId]);
@@ -161,8 +162,9 @@ async function runChecked(ctx: ToolCtx, toolId: string, input: unknown, started:
  */
 export async function decideApproval(workspaceId: string, userId: string, approvalId: string, decision: "approve" | "reject", tz: string) {
   if (decision === "reject") {
-    const r = await q1(`UPDATE agent_approvals SET status='rejected', decided_at=now(), decided_by=$3 WHERE workspace_id=$1 AND id=$2 AND status='pending' RETURNING id`, [workspaceId, approvalId, userId]);
+    const r = await q1<{ agent: string; tool: string; input: unknown }>(`UPDATE agent_approvals SET status='rejected', decided_at=now(), decided_by=$3 WHERE workspace_id=$1 AND id=$2 AND status='pending' RETURNING agent, tool, input`, [workspaceId, approvalId, userId]);
     if (!r) throw new AppError("APPROVAL_NOT_PENDING", "This request is no longer pending", 409);
+    await learnDecision(workspaceId, r.agent, approvalId, (await findTool(workspaceId, r.tool))?.title ?? r.tool, r.input, false);
     await tellWorkflow(approvalId, null);
     await audit({ workspaceId, actor: `user:${userId}`, action: "agent_approval.rejected", entityType: "agent_approval", entityId: approvalId });
     return { status: "rejected" as const };
@@ -175,6 +177,7 @@ export async function decideApproval(workspaceId: string, userId: string, approv
   });
   if (!a) throw new AppError("APPROVAL_NOT_PENDING", "This request is no longer pending (already decided or expired)", 409);
   await audit({ workspaceId, actor: `user:${userId}`, action: "agent_approval.approved", entityType: "agent_approval", entityId: approvalId, metadata: { agent: a.agent, tool: a.tool } });
+  await learnDecision(workspaceId, a.agent, approvalId, (await findTool(workspaceId, a.tool))?.title ?? a.tool, a.input, true);
   const ctx: ToolCtx = { workspaceId, tz, userId, agent: a.agent, conversationId: a.conversation_id, missionId: a.mission_id };
   const denied = await preconditions(ctx, a.tool);
   const out: ExecOutcome = denied ? { status: "denied", error: denied } : await runChecked(ctx, a.tool, a.input, Date.now(), approvalId);

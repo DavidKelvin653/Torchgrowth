@@ -3,6 +3,14 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
+/** Why a media program stopped, in its own last words. Node's message only repeats the command with our file paths. */
+export function mediaError(e: unknown): string {
+  const x = e as { message?: string; stderr?: string | Buffer; signal?: string | null; killed?: boolean; code?: unknown };
+  if (x.stderr === undefined) return x.message ?? "Unknown problem";
+  const said = String(x.stderr).trim().split("\n").slice(-3).join(" ").replace(/(?:\/[^\s/:'"]+){2,}/g, "a file").slice(-220);
+  return [x.killed ? "It took too long and was stopped." : x.signal ? `The system stopped it (${x.signal}).` : `It stopped with code ${String(x.code)}.`, said].filter(Boolean).join(" ");
+}
+
 export type VideoProbe = {
   durationMs: number;
   width: number;

@@ -625,6 +625,24 @@ test("T52: an agent is shared without private data, added by another brand with 
   } finally { await use(o!.ws); await sql(`DELETE FROM workspaces WHERE id=$1`, [b!.id]); }
 });
 
+test("T53: an agent remembers on a phone: the owner tells it something, keeps a lesson, and makes it forget", async ({ page }) => {
+  await login(page); page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 }); page.on("dialog", (d) => void d.accept()); const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true), shot = (n: string) => page.screenshot({ path: `docs/screenshots/${n}.png`, fullPage: true });
+  const [o] = await sql<{ id: string; ws: string }>(`SELECT u.id, m.workspace_id ws FROM users u JOIN workspace_members m ON m.user_id=u.id JOIN workspaces w ON w.id=m.workspace_id WHERE u.role='owner' ORDER BY w.created_at LIMIT 1`);
+  const [a] = await sql<{ id: string }>(`INSERT INTO custom_agents(workspace_id, handle, name, icon, color, created_by) VALUES ($1,'size-helper','Size Helper','📏','#2DD4BF',$2) RETURNING id`, [o!.ws, o!.id]);
+  try {
+    await sql(`INSERT INTO custom_agent_versions(agent_id, version, config, created_by) VALUES ($1,1,$2,'t')`, [a!.id, JSON.stringify({ role: "Answers size questions", personality: { tone: "friendly", traits: [] }, instructions: "Answer questions about sizes from the product list only.", autonomy: "ask", tools: ["list_products"], modelRef: null, tier: "light", keywords: [], budget: { dailyTokens: 50000, monthlyCostUsd: null }, collaboration: { mentions: true, team: true, debate: true, consult: true, autoRoute: false }, knowledge: { enabled: true, maxChunks: 4 } })]);
+    await sql(`INSERT INTO agent_notes(workspace_id, agent_id, kind, content, times, created_by) VALUES ($1,$2,'lesson','Customers ask for the size before the price',3,'t'), ($1,$2,'refused','The owner said no to "Close a deal (won/lost)" with outcome: lost.',1,'t')`, [o!.ws, a!.id]);
+    await sql(`INSERT INTO custom_agent_runs(workspace_id, agent_id, version, trigger, input, output, tools_used, tokens, status) VALUES ($1,$2,1,'arena','Which sizes are there?','Small to large.','{}',10,'ok')`, [o!.ws, a!.id]);
+    await page.goto(`/builder?a=${a!.id}`); await expect(page.locator("main form").first()).not.toHaveAttribute("inert"); await page.getByRole("heading", { name: "What it remembers" }).click();
+    await page.getByLabel("Tell it something").fill("We do not deliver on Sundays"); await page.getByRole("button", { name: "Remember this" }).click(); await expect(page.getByText("We do not deliver on Sundays")).toBeVisible(); await expect(page.getByLabel("Tell it something")).toHaveValue(""); await expect(page.getByText("It noted this itself, 3 times")).toBeVisible(); await fits(); await shot("agent-memory-mobile");
+    await page.getByRole("button", { name: "Always keep" }).first().click(); await expect.poll(async () => (await sql(`SELECT 1 FROM agent_notes WHERE agent_id=$1 AND kind='owner'`, [a!.id])).length).toBe(2);
+    await page.getByRole("button", { name: "Forget: We do not deliver on Sundays" }).click(); await expect(page.getByText("We do not deliver on Sundays")).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 900 }); await shot("agent-memory-desktop"); await page.getByRole("button", { name: "Forget everything" }).click(); await expect(page.getByText("Nothing yet. It keeps these in mind for every task.")).toBeVisible();
+    expect(await sql(`SELECT 1 FROM agent_notes WHERE agent_id=$1 UNION ALL SELECT 1 FROM custom_agent_runs WHERE agent_id=$1`, [a!.id])).toEqual([]);
+    await page.getByLabel("Let Size Helper remember").click(); await expect(page.getByText("Its memory is off.", { exact: false })).toBeVisible();
+  } finally { await sql(`DELETE FROM custom_agents WHERE id=$1`, [a!.id]); }
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

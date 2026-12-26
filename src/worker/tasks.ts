@@ -49,6 +49,7 @@ export const taskList: TaskList = {
     const warnings = await tokenExpiryWarnings();
     const cleaned = await cleanup();
     await (await import("@/workflows/service")).forgetRuns();
+    await (await import("@/agents/own-memory")).forgetOld();
     log("info", "daily ops", { connectionsChecked: checks.length, failedChecks: checks.filter((c) => c.ok === false).length, warnings, cleaned });
   },
   bot_dispatch: async () => {

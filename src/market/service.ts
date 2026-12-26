@@ -33,7 +33,7 @@ async function privateOf(ws: string, text: string): Promise<Private> {
     q<{ name: string; host: string | null; contact_name: string | null }>(`SELECT name, host, contact_name FROM partners WHERE workspace_id=$1`, [ws]),
     q<{ hostname: string }>(`SELECT hostname FROM site_domains WHERE workspace_id=$1`, [ws]),
     q<{ email: string }>(`SELECT u.email FROM users u JOIN workspace_members m ON m.user_id=u.id WHERE m.workspace_id=$1`, [ws]),
-    q1<{ t: string | null }>(`SELECT concat_ws(E'\\n', (SELECT string_agg(statement, E'\\n') FROM business_dna WHERE workspace_id=$1), (SELECT string_agg(content, E'\\n') FROM agent_memories WHERE workspace_id=$1), (SELECT string_agg(c.content, E'\\n') FROM knowledge_chunks c JOIN knowledge_docs d ON d.id=c.doc_id JOIN custom_agents a ON a.id=d.agent_id WHERE a.workspace_id=$1)) t`, [ws]),
+    q1<{ t: string | null }>(`SELECT concat_ws(E'\\n', (SELECT string_agg(statement, E'\\n') FROM business_dna WHERE workspace_id=$1), (SELECT string_agg(content, E'\\n') FROM agent_memories WHERE workspace_id=$1), (SELECT string_agg(content, E'\\n') FROM agent_notes WHERE workspace_id=$1), (SELECT string_agg(c.content, E'\\n') FROM knowledge_chunks c JOIN knowledge_docs d ON d.id=c.doc_id JOIN custom_agents a ON a.id=d.agent_id WHERE a.workspace_id=$1)) t`, [ws]),
   ]);
   const names = [...people.flatMap((p) => [p.name, p.company]), ...partners.flatMap((p) => [p.name, p.contact_name])].filter((n): n is string => Boolean(n && n.trim().length > 2)).map((n) => n.trim());
   // Also a first or last name alone, when the text writes it like a name.
