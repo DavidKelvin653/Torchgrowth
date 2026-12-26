@@ -16,7 +16,7 @@ beforeEach(async () => { await resetDb(); owner = await seedOwner(); ws = await 
 it("adds items with their details once, also when the same list comes twice or at the same moment", async () => {
   const list = [flat("3 bedroom flat", "Lekki"), flat("3 bedroom flat", "Yaba"), flat("Duplex", "Ikoyi", { availability: "sold" })];
   const both = await Promise.all([bring(list), bring(list)]); expect(both.map((r) => r.added).sort()).toEqual([0, 3]); expect(await bring(list)).toMatchObject({ added: 0, updated: 0, notes: [] });
-  expect((await listItems(ws)).map((i) => [i.name, i.details, i.availability]).sort()).toEqual([["3 bedroom flat", { bedrooms: 3, area: "Lekki" }, "available"], ["3 bedroom flat", { bedrooms: 3, area: "Yaba" }, "available"], ["Duplex", { bedrooms: 3, area: "Ikoyi" }, "sold"]]);
+  expect((await listItems(ws)).map((i) => [i.name, i.details, i.availability]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))).toEqual([["3 bedroom flat", { bedrooms: 3, area: "Lekki" }, "available"], ["3 bedroom flat", { bedrooms: 3, area: "Yaba" }, "available"], ["Duplex", { bedrooms: 3, area: "Ikoyi" }, "sold"]]);
 });
 it("fills in an item without details, follows what was sold, and never changes a price", async () => {
   await addItem(ws, owner, { name: "Duplex", price: 100_000_000, currency: "NGN", details: {} }); const r = await bring([flat("duplex", "Ikoyi")]); expect(r).toMatchObject({ added: 0, updated: 1 }); expect(r.notes[0]).toContain("keeps the saved price of ₦1,000,000");
