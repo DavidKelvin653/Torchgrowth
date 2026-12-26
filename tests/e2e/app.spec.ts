@@ -580,6 +580,25 @@ test("T50: a department works by itself on a phone, and an agent gets a better v
   } finally { await model.close(); }
 });
 
+test("T51: partners on a phone: the ready agent goes through the builder, and a message leaves only as it was read (SIMULATED email)", async ({ page }) => {
+  await login(page); page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 });
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true), ready = () => expect(page.locator("main form").first()).not.toHaveAttribute("inert");
+  await sql(`INSERT INTO messaging_channels(workspace_id, channel, provider, status, display_name, from_email, quiet_start, quiet_end) SELECT id, 'email', 'simulated', 'ready', name, 'hello@shop.test', '00:00', '00:00' FROM workspaces ON CONFLICT (workspace_id, channel) DO UPDATE SET provider='simulated', status='ready'`);
+  await page.goto("/partners"); await ready(); await fits(); await page.screenshot({ path: "docs/screenshots/partners-start-mobile.png", fullPage: true });
+  await page.getByText("Add a fact", { exact: true }).click(); const fact = page.locator("form", { hasText: "How do you know it?" }); await fact.getByLabel("What it is").fill("Customers"); await fact.getByLabel("The fact").fill("240 customers"); await fact.getByLabel("How do you know it?").fill("Our customer list"); await fact.getByRole("button", { name: "Add fact" }).click(); await expect(page.getByText("240 customers").first()).toBeVisible();
+  await page.getByText("Add a partner yourself").click(); await page.getByLabel("Name", { exact: true }).fill("Kano Fabrics"); await page.getByRole("button", { name: "Add partner" }).click(); await expect(page.getByRole("heading", { name: "Kano Fabrics" })).toBeVisible();
+  await page.getByText("Change this partner").click(); await page.getByLabel("Their email").fill("partners@kano.test"); await page.getByRole("button", { name: "Save changes" }).click(); await expect.poll(() => sql(`SELECT contact_email FROM partners`)).toEqual([{ contact_email: "partners@kano.test" }]);
+  await page.getByText("Write a message").click(); await page.getByLabel("Subject").fill("Buying your fabric"); await page.getByLabel("Message", { exact: true }).fill("Hello, we make gowns in Lagos for 900 customers and want to buy your fabric."); await page.getByRole("checkbox", { name: "Customers" }).check(); await page.getByRole("button", { name: "Save message" }).click();
+  await expect(page.getByText('"900" is not in a confirmed fact')).toBeVisible(); await expect(page.getByRole("button", { name: /^Send/ })).toHaveCount(0); await fits(); await page.screenshot({ path: "docs/screenshots/partner-message-mobile.png", fullPage: true });
+  await page.getByRole("button", { name: "Change it" }).click(); await expect(page.getByRole("button", { name: "Do not change it" })).toBeVisible(); await page.getByRole("textbox", { name: "Message" }).first().fill("Hello, we make gowns in Lagos for 240 customers and want to buy your fabric."); await page.getByRole("button", { name: "Save message" }).first().click();
+  await page.getByRole("button", { name: "Send (practice only)" }).click(); await expect(page.getByText("Leaves within a minute").or(page.getByText(/Practice only, not really sent/))).toBeVisible();
+  await expect.poll(() => sql(`SELECT m.status, m.simulated, p.status partner FROM partner_messages m JOIN partners p ON p.id=m.partner_id`), { timeout: 80000, intervals: [2000] }).toEqual([{ status: "sent", simulated: true, partner: "proposed" }]);
+  await page.reload(); await ready(); await expect(page.getByText(/Practice only, not really sent/).first()).toBeVisible(); await fits(); await page.screenshot({ path: "docs/screenshots/partner-mobile.png", fullPage: true });
+  await page.goto("/partners"); await page.getByRole("button", { name: "Look at the Partnership Agent" }).click(); await page.waitForURL(/builder\?p=/); await expect(page.getByText("Partnership Agent").first()).toBeVisible(); await fits(); await page.screenshot({ path: "docs/screenshots/partner-agent-plan-mobile.png", fullPage: true });
+  await page.getByRole("button", { name: /^Create/ }).click(); await expect.poll(() => sql(`SELECT status FROM custom_agents WHERE handle='partnerships'`)).toEqual([{ status: "draft" }]); await page.goto("/partners"); await expect(page.getByRole("link", { name: "Switch your Partnership Agent on" })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 }); await ready(); await page.screenshot({ path: "docs/screenshots/partners-desktop.png", fullPage: true });
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

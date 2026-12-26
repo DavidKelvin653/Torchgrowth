@@ -43,6 +43,7 @@ export const taskList: TaskList = {
     const r = await collectMetrics();
     if (r.collected) log("info", "metrics collected", r);
   },
+  partner_tick: async () => { const r = await (await import("@/partners/service")).partnerTick(); if (r.reminders || r.renewals || r.infarate) log("info", "partners", r); },
   daily_ops: async () => {
     const checks = await checkConnections();
     const warnings = await tokenExpiryWarnings();
@@ -187,6 +188,7 @@ export const crontab = [
   "* * * * * planner_tick ?max=1&jobKey=planner_tick&jobKeyMode=replace",
   "* * * * * maintenance ?max=1&jobKey=maintenance&jobKeyMode=replace",
   "7 * * * * collect_metrics ?max=1&jobKey=collect_metrics&jobKeyMode=replace",
+  "47 * * * * partner_tick ?max=1&jobKey=partner_tick&jobKeyMode=replace",
   "23 5 * * * daily_ops ?max=1&jobKey=daily_ops&jobKeyMode=replace",
   "*/5 * * * * bot_dispatch ?max=1&jobKey=bot_dispatch&jobKeyMode=replace",
   "41 4 * * * daily_reports ?max=1&jobKey=daily_reports&jobKeyMode=replace",

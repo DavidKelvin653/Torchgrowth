@@ -20,3 +20,10 @@ An entry stays here until its cause is proven and fixed. "It passed again" is no
 **A clue, 25 December 2026, 17:20 UTC.** Just after the test machine was restarted, the development server did not start within 180 seconds and warned of a slow disk; minutes later the same start took seconds. A slow disk could explain the first failure too. Not proven.
 
 **Now in place.** `tests/e2e/keep-failures.ts` keeps every browser failure in `data/e2e-failures.log` with the whole error, how long it took, how busy the machine was and the server's last words. If it happens again, start there.
+
+## KI-2: a video test failed once under heavy load (open)
+**What happened.** 26 December 2026, 00:47 UTC. `phase2.test.ts`, "accepts a licensed audio upload and mixes it", failed because `ffmpeg` stopped after about 8 seconds. Four test groups, a production build and the lint check were running on the same machine. The stored message is cut at the start of the command, so the reason `ffmpeg` gave is lost.
+
+**What is known.** The file passed alone (12 of 12), and passed again in a full run without a build beside it (738 of 738). The code for videos was not changed.
+
+**Most likely, not proven:** too little memory while everything ran together. If it happens again, keep the end of the message instead of its start.

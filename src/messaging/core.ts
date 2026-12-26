@@ -258,7 +258,7 @@ export async function startDueCampaigns(at?: Date) {
 
 async function secretOf(ch: ChannelRow) { return ch.credentials_ciphertext ? decryptSecret(ch.credentials_ciphertext, `messaging_channel:${ch.id}`) : null; }
 
-type Due = { id: string; workspace_id: string; channel: Ch; contact_id: string | null; campaign_id: string | null; sequence_id: string | null; template_id: string | null; thread_id: string | null; purpose: "marketing" | "service"; address: string; subject: string | null; body: string; auto: boolean; token: string; invoice_id: string | null; invoice_kind: string | null; params: Record<string, string> | null };
+type Due = { id: string; workspace_id: string; channel: Ch; contact_id: string | null; campaign_id: string | null; sequence_id: string | null; template_id: string | null; thread_id: string | null; purpose: "marketing" | "service"; address: string; subject: string | null; body: string; auto: boolean; token: string; invoice_id: string | null; invoice_kind: string | null; params: Record<string, string> | null; partner_message_id: string | null };
 /** A reply that did not go out means the customer is still waiting. */
 const stillWaiting = (c: PoolClient, m: Pick<Due, "thread_id" | "invoice_kind">) => (m.thread_id && !m.invoice_kind ? q(`UPDATE inbox_threads SET waiting_since=COALESCE(waiting_since, last_inbound_at), status='open', updated_at=now() WHERE id=$1`, [m.thread_id], c) : Promise.resolve([]));
 
@@ -273,9 +273,11 @@ async function claimMessage(c: PoolClient, id: string, now: Date): Promise<Claim
   if (!m.contact_id) return block("Contact erased");
   if (m.invoice_kind) { const { mayStillSend } = await import("@/payments/reminders"); const no = m.invoice_id ? await mayStillSend(c, { ...m, invoice_id: m.invoice_id }) : "The invoice was deleted"; if (no) return block(no); }
   if (m.auto) { const no = await (await import("./auto-reply")).mayStillAnswer(c, m, now); if (no) return block(no); }
+  // A message to a business partner: a person approved exactly this text for this address, and it is checked again here.
+  if (m.partner_message_id) { const no = await (await import("@/partners/service")).mayStillSendPartner(c, m.workspace_id, m.partner_message_id, m.address); if (no) return block(no); }
   // Replies inside an open conversation are service messages answering the person; everything else needs consent.
   const isReply = Boolean(m.thread_id) && m.purpose === "service";
-  const gate = isReply ? null : await canMessage(m.workspace_id, m.contact_id, m.channel, m.purpose, c);
+  const gate = isReply || m.partner_message_id ? null : await canMessage(m.workspace_id, m.contact_id, m.channel, m.purpose, c);
   if (gate && !gate.ok) return block(gate.reason);
   if (isReply && m.channel === "whatsapp") {
     const th = await q1<{ last_inbound_at: Date | null }>(`SELECT last_inbound_at FROM inbox_threads WHERE id=$1`, [m.thread_id], c);
@@ -350,6 +352,7 @@ export async function dispatchQueue(at?: Date, batch = 50) {
     });
     sent++;
   }
+  await (await import("@/partners/service")).settleMessages();
   await q(`UPDATE message_campaigns SET status='sent', finished_at=now() WHERE status='sending' AND NOT EXISTS (SELECT 1 FROM outbound_messages o WHERE o.campaign_id=message_campaigns.id AND o.status='queued')`);
   return { sent, blocked };
 }

@@ -426,3 +426,4 @@ import "./tools-dream";
 import "./tools-money";
 import "./tools-orders";
 import "./tools-workflows";
+import "./tools-partners";

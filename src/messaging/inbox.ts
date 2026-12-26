@@ -29,6 +29,7 @@ export async function receiveInbound(workspaceId: string, channel: Ch, address: 
     // The wait starts with the first unanswered message. A new wait can alert again.
     await q(`UPDATE inbox_threads SET status='open', updated_at=now()${wait ? ", alerted_at=CASE WHEN waiting_since IS NULL THEN NULL ELSE alerted_at END, escalated_at=CASE WHEN waiting_since IS NULL THEN NULL ELSE escalated_at END, closing_alert_at=NULL, waiting_since=COALESCE(waiting_since, $2)" : ""} WHERE id=$1`, wait ? [th!.id, at] : [th!.id], c);
     await logInteraction(workspaceId, contact.id, channel === "email" ? "email_inbound" : "wa_inbound", `${opts.simulated ? "[SIMULATED] " : ""}Wrote: ${text.slice(0, 120)}`, { refType: "inbox_thread", refId: th!.id }, c);
+    await (await import("@/partners/service")).partnerWrote(c, workspaceId, contact.id, contact.email, text, opts.simulated);
     let stopped = false;
     if (stops) {
       stopped = true;

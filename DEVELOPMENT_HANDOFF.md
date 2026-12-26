@@ -146,4 +146,8 @@ Migration 045, rules in `docs/plain-words.md`. `src/agents/planner.ts` must not 
 ## Workforce Builder, step 5: departments, better versions, cost controls (26 Dec 2026)
 Migration 046, rules in `docs/departments.md`. Fixed on the way: `mission_tasks_agent_check` allowed only the first seven agents, so every mission that gave a task to CRM, Sales, Mail, WhatsApp, Support, SEO, Commerce or Affiliate failed while planning. `main` (production) still has this fault until the release.
 
-Next: section 14 step 6, the Partnership Agent and the Infarate contract.
+## Workforce Builder, step 6: partnerships and the Infarate contract (26 Dec 2026)
+`src/partners/` (service, site reading, wording check, Infarate client, ready agent), `src/agents/tools-partners.ts` (15 tools), `/partners`, migration 047, hourly job `partner_tick`. Details and limits: `docs/partnerships.md`, `docs/infarate-contract.md`. Agents get no way to set a status; messages and Infarate offers always need a person and are bound to the exact content. Email messages to partners go through the normal sending queue with `outbound_messages.partner_message_id`.
+Not verified: a real partner website, live email, a real AI model, Infarate itself. Owner's part: an Infarate test account, and a decision about a web search service.
+
+Next: section 14 step 7: marketplace foundation, user experience and security hardening. Open from earlier steps: memory for each custom agent, reasoning effort, own tools for built-in agents, a deadline for each task.

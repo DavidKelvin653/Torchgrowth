@@ -244,6 +244,12 @@ export async function eraseContact(workspaceId: string, actor: string, id: strin
   const c = await getContact(workspaceId, id);
   await (await import("@/messaging/meta")).eraseMedia(workspaceId, id);
   await q(`UPDATE open_orders SET address=NULL, work_note=NULL WHERE workspace_id=$1 AND contact_id=$2`, [workspaceId, id]);
+  if (c.email) {
+    await q(`UPDATE partner_messages SET sent_to=NULL WHERE workspace_id=$1 AND sent_to=$2`, [workspaceId, c.email]);
+    await q(`UPDATE partner_events SET summary=replace(summary, $2, 'an erased address') WHERE workspace_id=$1 AND position($2 in summary) > 0`, [workspaceId, c.email]);
+    await q(`UPDATE partners SET status_basis=replace(status_basis, $2, 'an erased address') WHERE workspace_id=$1 AND position($2 in status_basis) > 0`, [workspaceId, c.email]);
+  }
+  await q(`UPDATE partners SET contact_name=NULL, contact_email=NULL, contact_from=NULL WHERE workspace_id=$1 AND (contact_id=$2 OR contact_email=$3)`, [workspaceId, id, c.email]);
   await q(`DELETE FROM contacts WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
   await audit({ workspaceId, actor, action: "contact.erase", entityType: "contact", entityId: id, metadata: { hadEmail: Boolean(c.email), hadPhone: Boolean(c.phone) } });
 }

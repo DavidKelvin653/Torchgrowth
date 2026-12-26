@@ -21,7 +21,7 @@ import type { AgentTool } from "./tools";
  * checks as something made by hand, unknown tools are dropped, and nothing exists until a person creates it or runs until a person switches it on.
  */
 export type Need = { what: string; why: string; href: string | null };
-export type Plan = { summary: string; source: "ai" | "template"; agent: { handle: string; name: string; icon: string; color: string; config: AgentConfigT } | null; useAgent: string | null; useName: string | null; workflows: { name: string; definition: DefinitionT }[]; tests: TestInputT[]; needs: Need[]; notes: string[] };
+export type Plan = { summary: string; /** ready: a plan that Torch brings with it, such as the Partnership Agent. */ source: "ai" | "template" | "ready"; agent: { handle: string; name: string; icon: string; color: string; config: AgentConfigT } | null; useAgent: string | null; useName: string | null; workflows: { name: string; definition: DefinitionT }[]; tests: TestInputT[]; needs: Need[]; notes: string[] };
 export type PlanRow = { id: string; workspace_id: string; request: string; workflow_id: string | null; base_version: number | null; status: "writing" | "ready" | "creating" | "created" | "failed" | "discarded"; plan: Plan | null; error: string | null; agent_id: string | null; made: Record<string, string>; user_id: string | null; tokens: number; created_at: Date };
 
 const Design = z.object({
@@ -49,10 +49,10 @@ const toolFull = (t: AgentTool<unknown>) => `${toolLine(t)} Input: ${fieldsOf(t)
 const problem = (e: unknown) => (e instanceof AppError ? e.message : e instanceof z.ZodError ? `${e.issues[0]!.path.join(".")}: ${e.issues[0]!.message}` : null);
 
 /** What the brand still has to connect for these tools. Looked up, never guessed by the model. */
-async function needsFor(ws: string, tools: string[]): Promise<Need[]> {
+export async function needsFor(ws: string, tools: string[]): Promise<Need[]> {
   const out: Need[] = [], has = (re: RegExp) => tools.some((t) => re.test(t)), ch = await q<{ channel: string }>(`SELECT channel FROM messaging_channels WHERE workspace_id=$1 AND status='ready' AND provider <> 'simulated'`, [ws]);
   if (has(/^(wa_|support_(reply|inbox|thread)|customers_waiting|invoice_(send|remind))/) && !ch.some((x) => x.channel === "whatsapp")) out.push({ what: "WhatsApp", why: "Real customer messages need your WhatsApp Business number", href: "/messaging" });
-  if (has(/^mail_/) && !ch.some((x) => x.channel === "email")) out.push({ what: "Email", why: "Sending email needs your email service", href: "/messaging" });
+  if (has(/^(mail_|partner_send)/) && !ch.some((x) => x.channel === "email")) out.push({ what: "Email", why: "Sending email needs your email service", href: "/messaging" });
   if (has(/^(list_accounts|create_post_draft|list_posts|post_performance)/) && !(await q1(`SELECT 1 FROM social_connections WHERE workspace_id=$1 AND status='ACTIVE' AND provider <> 'mock'`, [ws]))) out.push({ what: "A social account", why: "Posts and their results come from a connected account", href: "/connections" });
   if (has(/^seo_/) && !(await q1(`SELECT 1 FROM seo_sites WHERE workspace_id=$1`, [ws]))) out.push({ what: "Your website address", why: "Search work needs to know your site", href: "/seo" });
   if (has(/^(list_products|invoice_draft|order_draft|stock_|sales_by_item)/) && !(await q1(`SELECT 1 FROM products WHERE workspace_id=$1 AND status='ACTIVE'`, [ws]))) out.push({ what: "Your products", why: "Prices and names come from your product list", href: "/library" });
@@ -155,7 +155,7 @@ export async function createPlanned(ws: string, userId: string, id: string, leav
     }
     await q(`UPDATE builder_plans SET status='created', updated_at=now() WHERE id=$1`, [id]); await audit({ workspaceId: ws, actor: `user:${userId}`, action: "builder_plan.created", entityId: id, metadata: { agentId, workflows: Object.values(p.made) } });
     // Trying out is a help, not a condition: whatever cannot start now is shown on the page and can be started there.
-    if (agentId && plan.source === "ai") await startTests(ws, userId, agentId).catch((e) => log("warn", "tests not started", { id, err: (e as Error).message }));
+    if (agentId && plan.source !== "template") await startTests(ws, userId, agentId).catch((e) => log("warn", "tests not started", { id, err: (e as Error).message }));
     for (const w of Object.values(p.made)) await tryOut(ws, userId, w, `plan:${id}:${(await getWorkflow(ws, w)).current_version}`).catch((e) => log("warn", "try-out not started", { id, err: (e as Error).message }));
     return { ok: true };
   } catch (e) { await q(`UPDATE builder_plans SET status='ready', error=$2, updated_at=now() WHERE id=$1 AND status='creating'`, [id, (problem(e) ?? "It could not be created").slice(0, 500)]); throw e; }

@@ -19,6 +19,14 @@ import { Questions } from "../workflows/controls";
 
 export const metadata = { title: "Decisions" };
 
+/** What is approved, in full. A message to a partner is shown as the letter it is. */
+function What({ tool, input }: { tool: string; input: unknown }) {
+  const x = input as { to?: string; subject?: string; body?: string; shares?: string[]; name?: string; website?: string; answers?: string[]; mode?: string };
+  if (tool === "partner_send" && x.body) return <div className="mt-2 space-y-1 text-sm"><p>To {x.to}</p><p className="font-semibold">{x.subject}</p><p className="max-h-80 overflow-y-auto whitespace-pre-wrap break-words">{x.body}</p>{x.shares?.length ? <p><b>It tells them:</b> {x.shares.join(", ")}</p> : null}<p className="text-muted">Costs nothing.</p></div>;
+  if (tool === "infarate_offer" && x.answers) return <div className="mt-2 space-y-1 text-sm"><p>{x.name}, {x.website}{x.mode === "test" ? " (Infarate's test mode)" : ""}</p><ul className="list-disc pl-5">{x.answers.map((a) => <li key={a}>{a}</li>)}</ul><p className="text-muted">Costs nothing.</p></div>;
+  return <code className="mt-1 block break-all text-xs text-muted">{JSON.stringify(input)}</code>;
+}
+
 export default async function ApprovalsPage() {
   const { ws } = await requireWs();
   const all = await listApprovals(ws.id, "all");
@@ -45,7 +53,7 @@ export default async function ApprovalsPage() {
         {pending.length ? <ul className="space-y-2.5">{pending.map((a) => (
           <li key={a.id} className="rounded-[12px] border border-warn/40 bg-warn/5 p-3">
             <p className="flex flex-wrap items-center gap-2 text-sm"><b>{TOOLS[a.tool]?.title ?? own[a.tool] ?? a.tool}</b><span className="text-muted">requested by {agentName(a.agent)} · {fmtDate(a.requested_at, ws.timezone)}</span></p>
-            <code className="mt-1 block break-all text-xs text-muted">{JSON.stringify(a.input)}</code>
+            <What tool={a.tool} input={a.input} />
             {a.conversation_id && <Link href={`/?c=${a.conversation_id}`} className="mt-1 inline-block text-xs text-ember underline">See the conversation</Link>}
             {/\(in the workflow "/.test(a.reason ?? "") && <p className="mt-1 text-sm">{a.reason}</p>}
             <Decide id={a.id} />

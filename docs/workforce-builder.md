@@ -36,9 +36,9 @@ Status words: **planned**, **partly** (some of it works, the rest is named), **i
 | 7 | Team, debate, consultation with depth and token limits | sandbox-tested | |
 | 7 | Departments with shared goal, budget, queue and report | sandbox-tested | `docs/departments.md` |
 | 8 | Proposed improvements compared with a baseline, reviewed, reversible | sandbox-tested | Agents only (`docs/departments.md`). Missing: workflows from measured results |
-| 9 | Partnership Agent, profile, pipeline | planned | Affiliate agent and CRM exist |
-| 9 | Infarate contract | planned | No Infarate API or credentials seen |
-| 10 | Builder sections, department and partnership pages, phone and desktop | partly | `/builder` exists |
+| 9 | Partnership Agent, profile, pipeline | sandbox-tested | `docs/partnerships.md`, `tests/integration/partners.test.ts`, T51. No web search, no live email, no real partner |
+| 9 | Infarate contract | sandbox-tested | `docs/infarate-contract.md`: proposed, simulated Infarate only, not confirmed by Infarate |
+| 10 | Builder sections, department and partnership pages, phone and desktop | implemented | `/builder`, `/departments`, `/partners`; not tried on a real phone |
 | 11 | Templates to share, without private data | partly | Export exists but includes knowledge text |
 | 12 | Tenant isolation, roles, encrypted secrets, audit, approval bound to the exact action | implemented | Guardian hashes the exact input |
 | 13 | Cost per brand, agent, department and mission, hard caps, warnings, calls at once | sandbox-tested | Missing: cached answers, batched requests. Own tools: cost, daily and monthly limits, three calls at once |
