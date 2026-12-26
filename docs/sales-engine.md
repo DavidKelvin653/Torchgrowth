@@ -31,3 +31,6 @@ One engine for any kind of business. An industry is a set of starting values (`s
 - Tested with simulated WhatsApp and a simulated Meta server only. Photo upload and the reminder template were never tried with real WhatsApp.
 
 Tests: `tests/unit/sales-read.test.ts`, `tests/integration/sales-engine.test.ts`, `tests/integration/sales-photos.test.ts`, `tests/unit/sales-list.test.ts`, `tests/integration/sales-list.test.ts`, E2E T54 to T56.
+
+## The weekly briefing for the owner
+`src/domain/week.ts` adds to the weekly briefing (`/briefing`, Monday at the owner's hour, or later that week after downtime; free, no AI): what was sold and fully paid, what customers asked for that nothing fits (or only at a lower price), booked times, and what Torch prepared, did after a yes and did by itself. Practice, tests and simulated messages never count, and no customer is named. Steps waiting for a yes are looked up live. It arrives inside Torch; it is not emailed or sent to a phone. Tests: `tests/integration/weekly-report.test.ts`, E2E T56.

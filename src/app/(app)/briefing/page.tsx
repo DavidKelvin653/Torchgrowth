@@ -6,12 +6,14 @@ import { listApprovals } from "@/agents/guardian";
 import { listProposals } from "@/domain/proposals";
 import { money } from "@/domain/metrics";
 import type { Briefing } from "@/domain/briefing";
+import type { Week } from "@/domain/week";
 import { moneyFinder } from "@/domain/money-finder";
 import { atLeast } from "@/lib/roles";
 import { FinderRow } from "@/components/finder";
 import { proposalView } from "@/lib/proposal-view";
 import { ProposalCard } from "@/components/proposal-card";
 import { OpButton } from "@/components/op-button";
+import { preparedWork } from "@/domain/prepared";
 import { Empty, fmtDate } from "@/components/ui";
 import { BriefingSettings } from "./settings";
 
@@ -23,6 +25,17 @@ function Figure({ label, now, before, text }: { label: string; now: number; befo
     <p className={`mt-1 flex items-center gap-1 text-sm ${now > before ? "text-ok" : now < before ? "text-bad" : "text-muted"}`}><I size={16} aria-hidden />{before === 0 ? (now === 0 ? "No change" : "None in the period before") : `${Math.round(Math.abs((now - before) / before) * 100)}% ${now >= before ? "up" : "down"}`}</p></div>;
 }
 
+const Line = ({ l, r }: { l: string; r: React.ReactNode }) => <li className="flex justify-between gap-4 py-3"><span className="min-w-0 break-words">{l}</span><b className="shrink-0 font-medium">{r}</b></li>;
+function WeekView({ w }: { w: Week }) {
+  const t = w.torch, v = w.visits, did = t.prepared + t.approved + t.alone + t.reminders > 0;
+  return <>
+    {w.sold.length > 0 && <section className="mt-10"><h2 className="text-xl font-semibold">Sold and paid</h2><ul className="mt-2 divide-y divide-line">{w.sold.map((s) => <Line key={s.name} l={s.name} r={s.n} />)}</ul>{w.more > 0 && <p className="pt-2 text-sm text-muted">And {w.more} other {w.more === 1 ? "item" : "items"}</p>}</section>}
+    {w.missing.length > 0 && <section className="mt-10"><h2 className="text-xl font-semibold">Customers asked for this, and nothing fits</h2><ul className="mt-2 divide-y divide-line">{w.missing.map((m) => <Line key={`${m.price}${m.text}`} l={m.price ? `${m.text}, at a lower price than yours` : m.text} r={m.n === 1 ? "1 person" : `${m.n} people`} />)}</ul><p className="pt-2 text-sm text-muted">When you <Link className="text-ember" href="/sales?v=items">add one that fits</Link>, Torch prepares the message to them.</p></section>}
+    {v && <section className="mt-10"><h2 className="text-xl font-semibold">Booked times</h2><ul className="mt-2 divide-y divide-line"><Line l={`${v.word}: newly booked`} r={v.booked} />{v.came + v.missed > 0 && <><Line l="Customer came" r={v.came} /><Line l="Did not come" r={v.missed} /></>}<Line l="In the seven days after" r={v.next} /></ul></section>}
+    {did && <section className="mt-10"><h2 className="text-xl font-semibold">What Torch did for you</h2><ul className="mt-2 divide-y divide-line">{t.prepared > 0 && <Line l="Steps prepared" r={t.prepared} />}{t.approved > 0 && <Line l="Done after your yes" r={t.approved} />}{t.alone > 0 && <Line l="Answered or followed up by itself, as you allowed" r={t.alone} />}{t.reminders > 0 && <Line l="Payment reminders sent" r={t.reminders} />}</ul></section>}
+  </>;
+}
+
 export default async function BriefingPage({ searchParams }: { searchParams: Promise<{ b?: string }> }) {
   const { ws } = await requireWs();
   const sp = await searchParams;
@@ -30,16 +43,18 @@ export default async function BriefingPage({ searchParams }: { searchParams: Pro
   const id = all.find((x) => x.id === sp.b)?.id ?? all[0]?.id;
   const cur = id ? await q1<{ data: Briefing; created_at: Date }>(`SELECT data, created_at FROM briefings WHERE workspace_id=$1 AND id=$2`, [ws.id, id]) : null;
   const settings = await q1<{ daily: boolean; weekly: boolean; hour: number }>(`SELECT daily, weekly, hour FROM briefing_settings WHERE workspace_id=$1`, [ws.id]) ?? { daily: true, weekly: true, hour: 7 };
-  const proposals = (await listProposals(ws.id)).filter((p) => p.status === "pending"), approvals = await listApprovals(ws.id);
-  const d = cur?.data;
+  const proposals = (await listProposals(ws.id)).filter((p) => p.status === "pending"), [approvals, ready] = await Promise.all([listApprovals(ws.id), preparedWork(ws.id)]), steps = ready.length;
+  const d = cur?.data, weekly = all.find((x) => x.period === "weekly");
   // Looked up now, not when the briefing was written, so it can never offer something that is already done.
   const [best] = id && id === all[0]?.id ? await moneyFinder(ws.id, 1) : [];
   const actions = <div className="flex flex-wrap gap-2"><OpButton path="/api/briefing" body={{ op: "now", period: "daily" }}>Update daily</OpButton><OpButton path="/api/briefing" body={{ op: "now", period: "weekly" }}>Update weekly</OpButton></div>;
   if (!d) return <><h1 className="mb-4 text-3xl font-semibold tracking-tight">Briefing</h1><Empty title="Your first briefing is not ready yet">It arrives at {String(settings.hour).padStart(2, "0")}:00, or create one now.<div className="mt-3 flex justify-center">{actions}</div></Empty><div className="mt-8"><BriefingSettings initial={settings} /></div></>;
+  const w = d.week;
   return (
     <div className="mx-auto max-w-4xl">
       <p className="text-sm text-muted">{d.period === "daily" ? "Daily" : "Weekly"} briefing · {d.from === d.to ? d.from : `${d.from} to ${d.to}`}</p>
       <h1 className="mt-1 max-w-2xl text-balance text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{d.headline}</h1>
+      {d.period === "daily" && weekly && <p className="mt-2 text-sm"><Link className="text-ember" href={`/briefing?b=${weekly.id}`}>See the last weekly briefing</Link></p>}
       <div className="mt-8 grid grid-cols-2 gap-6 sm:grid-cols-4">
         <Figure label="Revenue" now={d.revenue.now} before={d.revenue.before} text={money(d.revenue.now, d.currency)} />
         <Figure label="Sales" now={d.sales.now} before={d.sales.before} text={String(d.sales.now)} />
@@ -55,9 +70,10 @@ export default async function BriefingPage({ searchParams }: { searchParams: Pro
           {d.money.review > 0 && <li><Link href="/money" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Payments to check</span><b className="font-medium">{d.money.review}</b></Link></li>}
           {d.money.waiting > 0 && <li><Link href="/messaging?tab=inbox" className="flex justify-between gap-4 py-3 hover:text-ember"><span>Customers waiting for a reply</span><b className="font-medium">{d.money.waiting}</b></Link></li>}
         </ul></section>}
+      {w && <WeekView w={w} />}
       <section className="mt-10" aria-labelledby="decide"><h2 id="decide" className="text-xl font-semibold">Your decisions</h2>
-        {proposals.length || approvals.length ? <>{proposals.slice(0, 3).map((p) => <ProposalCard key={p.id} p={proposalView(p)} />)}
-          {(approvals.length > 0 || proposals.length > 3) && <Link href="/approvals" className="mt-3 inline-block text-sm font-medium text-ember">{approvals.length + Math.max(0, proposals.length - 3)} more waiting in Decisions</Link>}</> : <p className="mt-2 text-muted">Nothing needs you right now.</p>}</section>
+        {steps > 0 && <Link href="/today" className="mt-2 flex justify-between gap-4 border-b border-line py-3 hover:text-ember"><span>Prepared by Torch, ready for your yes</span><b className="font-medium">{steps}</b></Link>}{proposals.length || approvals.length ? <>{proposals.slice(0, 3).map((p) => <ProposalCard key={p.id} p={proposalView(p)} />)}
+          {(approvals.length > 0 || proposals.length > 3) && <Link href="/approvals" className="mt-3 inline-block text-sm font-medium text-ember">{approvals.length + Math.max(0, proposals.length - 3)} more waiting in Decisions</Link>}</> : !steps && <p className="mt-2 text-muted">Nothing needs you right now.</p>}</section>
       <div className="mt-10 grid gap-10 sm:grid-cols-2">
         <section><h2 className="text-xl font-semibold">Risks</h2>{d.risks.length ? <ul className="mt-2 divide-y divide-line">{d.risks.map((r, i) => <li key={i}><Link href={r.href} className="block py-3 hover:text-ember"><b className="font-medium">{r.title}</b><span className="block text-sm text-muted">{r.detail}</span></Link></li>)}</ul> : <p className="mt-2 text-muted">No problems found in the recorded data.</p>}</section>
         <section><h2 className="text-xl font-semibold">Missions</h2>{d.active.length || d.finished.length ? <ul className="mt-2 divide-y divide-line">{d.active.map((m) => <li key={m.id}><Link href={`/missions?m=${m.id}`} className="block py-3"><span className="flex justify-between gap-3"><b className="font-medium">{m.title}</b><span className="shrink-0 text-sm text-muted">{m.done} of {m.total}</span></span><span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-elevated"><span className="block h-full bg-ember" style={{ width: `${m.total ? (m.done / m.total) * 100 : 0}%` }} /></span>{m.blocked && <span className="mt-1 block text-sm text-warn">{m.blocked}</span>}</Link></li>)}

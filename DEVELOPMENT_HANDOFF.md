@@ -178,3 +178,8 @@ Next: details from an imported list, commission and instalments, a People depart
 `src/sales/list.ts`, `src/sales/list-save.ts`, `/sales?v=items`; rules in `docs/sales-engine.md`. No migration. Only made-up lists were tried; real vendors' lists will show which column names are missing.
 
 Next: commission and instalments, a People department once there are real tools for it, a weekly owner report.
+
+## Weekly briefing for the owner (26 Dec 2026)
+`src/domain/week.ts`; rules in `docs/sales-engine.md`. No migration, no AI, no cost. The existing weekly briefing was extended, not doubled.
+
+Next: commission and instalments, a People department once there are real tools for it, the briefing on the owner's phone (needs live email or WhatsApp).

@@ -691,7 +691,7 @@ test("T55: photos of an item, with an offer and in the chat, and the reminder sw
   } finally { await use(o!.ws); await sql(`DELETE FROM workspaces WHERE id=$1`, [b!.id]).catch(() => sql(`UPDATE workspaces SET status='ARCHIVED' WHERE id=$1`, [b!.id])); }
 });
 
-test("T56: a whole list of items with their details, from a file", async ({ page }) => {
+test("T56: a whole list of items with their details, from a file, and the weekly briefing", async ({ page }) => {
   await login(page); await page.setViewportSize({ width: 360, height: 780 });
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0), shot = (n: string) => page.screenshot({ path: `docs/screenshots/${n}.png`, fullPage: true });
   const [o] = await sql<{ id: string; ws: string }>(`SELECT u.id, m.workspace_id ws FROM users u JOIN workspace_members m ON m.user_id=u.id JOIN workspaces w ON w.id=m.workspace_id WHERE u.role='owner' ORDER BY w.created_at LIMIT 1`);
@@ -707,6 +707,11 @@ test("T56: a whole list of items with their details, from a file", async ({ page
     expect(await sql(`SELECT name, price::float8 price, availability, details->>'bedrooms' beds FROM products WHERE workspace_id=$1 ORDER BY name`, [b!.id])).toEqual([{ name: "Admiralty flat", price: 4_500_000, availability: "available", beds: "3" }, { name: "Epe land", price: 12_000_000, availability: "available", beds: null }, { name: "Marina duplex", price: 9_000_000, availability: "sold", beds: "4" }]);
     await page.getByLabel(/Paste your list/).fill(csv); await page.getByRole("button", { name: "Read my list" }).click(); await page.getByRole("button", { name: "Save 2 properties" }).click(); await expect(page.getByText("All of these are in Torch already. Nothing changed.")).toBeVisible(); expect(await sql(`SELECT 1 FROM products WHERE workspace_id=$1`, [b!.id])).toHaveLength(3);
     await page.goto("/import"); await expect(page.getByRole("link", { name: "Bring it in on Sales" })).toBeVisible(); await fits();
+    // The weekly briefing says what sold and what customers asked for in vain.
+    const [c] = await sql<{ id: string }>(`INSERT INTO contacts(workspace_id, name, phone, source) VALUES ($1,'Ada','+2348030009956','whatsapp') RETURNING id`, [b!.id]); await sql(`INSERT INTO sales_wants(workspace_id, contact_id, wish, created_by) VALUES ($1,$2,'{"max":null,"currency":null,"want":{"bedrooms":[2],"area":["yaba"]}}','t')`, [b!.id, c!.id]);
+    await sql(`INSERT INTO commerce_orders(workspace_id, external_ref, status, total, currency, items, source, occurred_at) VALUES ($1,'t56','paid',9000000,'NGN','[{"name":"Marina duplex","quantity":1,"unitPrice":9000000}]','owner_entered',now() - interval '2 days')`, [b!.id]);
+    await sql(`INSERT INTO conversions(workspace_id, occurred_at, revenue, currency, source, external_ref, event_type, attribution_basis) VALUES ($1,now() - interval '2 days',9000000,'NGN','owner_entered','order:t56','purchase','none')`, [b!.id]);
+    await page.goto("/briefing"); await page.getByRole("button", { name: "Update weekly" }).click(); await expect(page.getByRole("heading", { name: "Last week: 1 sale." })).toBeVisible(); await expect(page.getByRole("heading", { name: "Sold and paid" })).toBeVisible(); await expect(page.getByText("Bedrooms: 2, Yaba")).toBeVisible(); await expect(page.getByText("1 person")).toBeVisible(); await fits(); await shot("briefing-weekly-mobile");
   } finally { await use(o!.ws); await sql(`DELETE FROM workspaces WHERE id=$1`, [b!.id]).catch(() => sql(`UPDATE workspaces SET status='ARCHIVED' WHERE id=$1`, [b!.id])); }
 });
 
