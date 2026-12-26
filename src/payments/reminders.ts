@@ -123,9 +123,9 @@ export async function remind(workspaceId: string, invoiceId: string, kind: "sche
     if (i.kind !== "invoice" || !isOpen(i.status) || owed(i) <= 0) return { queued: false, reason: "Nothing is owed" };
     if (i.disputed_at) return { queued: false, reason: "The invoice is disputed" };
     // Once the deposit is in, the rest is only due when the order is finished. Nobody is chased for something the shop still has to make.
-    if (kind === "schedule" && Number(i.received) >= Number(i.deposit) && (await q1(`SELECT 1 FROM open_orders WHERE invoice_id=$1 AND ready_by IS NOT NULL AND status='confirmed'`, [i.id], c)) && Number(i.deposit) > 0) return { queued: false, reason: "The order is not ready yet" };
+    if (kind === "schedule" && !i.plan.length && Number(i.received) >= Number(i.deposit) && (await q1(`SELECT 1 FROM open_orders WHERE invoice_id=$1 AND ready_by IS NOT NULL AND status='confirmed'`, [i.id], c)) && Number(i.deposit) > 0) return { queued: false, reason: "The order is not ready yet" };
     if (await q1(`SELECT 1 FROM invoice_reminders WHERE invoice_id=$1 AND for_date=$2`, [i.id, today], c)) return { queued: false, reason: "A reminder was already handled today" };
-    const r = await send(c, ws, i, "reminder", { amount: show(nextAmount(i), i.currency), due: i.due_on ? when(i.due_on, today) : "now", link: publicUrl(i) }), ok = "outboundId" in r;
+    const r = await send(c, ws, i, "reminder", { amount: show(nextAmount(i, today), i.currency), due: i.due_on ? when(i.due_on, today) : "now", link: publicUrl(i) }), ok = "outboundId" in r;
     if (ok && i.due_on && today > i.due_on) await q(`UPDATE outbound_messages SET follow_up='overdue' WHERE id=$1`, [r.outboundId], c);
     await q(`INSERT INTO invoice_reminders(workspace_id, invoice_id, kind, for_date, status, reason, outbound_id) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [workspaceId, i.id, kind, today, ok ? "queued" : "not_sent", ok ? null : r.reason, ok ? r.outboundId : null], c);
     if (!ok && kind !== "manual") await notify({ workspaceId, severity: "warning", kind: "payments", message: `No reminder was sent for ${i.number}. ${r.reason}.`, entityType: "invoice", entityId: i.id }, c);
@@ -142,7 +142,7 @@ export async function reminderTick(now = new Date()) {
     if (local.hour < 9) continue;
     const due = await q<{ id: string; kind: "schedule" | "promise" }>(`SELECT i.id, CASE WHEN p.d=$2::date THEN 'promise' ELSE 'schedule' END kind FROM invoices i LEFT JOIN LATERAL (SELECT max(promised_on) d FROM payment_promises WHERE invoice_id=i.id AND status='confirmed') p ON true
         WHERE i.workspace_id=$1 AND i.kind='invoice' AND i.status IN ('sent','part_paid') AND i.disputed_at IS NULL AND NOT EXISTS (SELECT 1 FROM invoice_reminders r WHERE r.invoice_id=i.id AND r.for_date=$2::date)
-          AND (p.d=$2::date OR ((p.d IS NULL OR p.d < $2::date) AND i.sent_at < $4::timestamptz - interval '12 hours' AND $2::date - i.due_on = ANY($3::int[]))) LIMIT 200`, [w.id, today, w.days, now]);
+          AND (p.d=$2::date OR ((p.d IS NULL OR p.d < $2::date) AND i.sent_at < $4::timestamptz - interval '12 hours' AND ($2::date - i.due_on = ANY($3::int[]) OR EXISTS (SELECT 1 FROM jsonb_array_elements(i.plan) s WHERE (s->>'upto')::bigint > i.received AND $2::date - (s->>'on')::date = ANY($3::int[]))))) LIMIT 200`, [w.id, today, w.days, now]);
     for (const i of due) try { if ((await remind(w.id, i.id, i.kind, today)).queued) n++; } catch (e) { log("warn", "reminder failed", { invoiceId: i.id, err: (e as Error).message }); }
   }
   return n;

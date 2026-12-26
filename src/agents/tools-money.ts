@@ -2,7 +2,8 @@ import { DateTime } from "luxon";
 import { z } from "zod";
 import { q } from "@/lib/db";
 import { CURRENCIES, show, toMinor } from "@/lib/minor";
-import { createDoc, getDoc, nextAmount, owed } from "@/payments/invoices";
+import { createDoc, getDoc, nextAmount, owed, type ContentT } from "@/payments/invoices";
+import { MAX_PARTS, schedule, splitParts, stepsOf } from "@/lib/instalments";
 import { remind, sendDoc } from "@/payments/reminders";
 import { listDocs, moneySummary, openPromises, toReview, type ListRow } from "@/payments/records";
 import { moneyFinder } from "@/domain/money-finder";
@@ -16,6 +17,8 @@ import { actor, def, Empty, fail, guarded, ok, uuid } from "./tools-kit";
  */
 const customerText = (s: string) => `<<customer text>> ${s.slice(0, 300)} <<end>>`;
 const named = (n: string | null) => n ?? "No name";
+/** In words that change when any date or amount changes, so an approval covers exactly these parts. */
+const partsText = (c: ContentT, currency: string) => (c.plan.length ? stepsOf(c).map((s, n, l) => `${s.on}: ${show(s.upto - (l[n - 1]?.upto ?? 0), currency)}`).join(", ") : "none");
 const row = (i: ListRow) => ({ invoiceId: i.id, number: i.number, kind: i.kind, customer: named(i.customer), contactId: i.contact_id, status: i.status, total: show(i.total, i.currency), owed: i.kind === "invoice" ? show(owed(i), i.currency) : null, due: i.due_on, daysLate: i.days_late && i.days_late > 0 ? i.days_late : null, disputed: Boolean(i.disputed_at), ...(i.test ? { test: "TEST, not real money" } : {}) });
 
 def({
@@ -42,7 +45,7 @@ def({
     const d = await getDoc(ctx.workspaceId, a.invoiceId), i = d.invoice, v = d.versions[0]!;
     const reminders = await q<{ for_date: string; status: string; reason: string | null }>(`SELECT to_char(for_date,'YYYY-MM-DD') for_date, status, reason FROM invoice_reminders WHERE workspace_id=$1 AND invoice_id=$2 ORDER BY for_date DESC LIMIT 10`, [ctx.workspaceId, i.id]);
     const promises = await q<{ promised_on: string; status: string }>(`SELECT to_char(promised_on,'YYYY-MM-DD') promised_on, status FROM payment_promises WHERE workspace_id=$1 AND invoice_id=$2 AND status<>'dismissed' ORDER BY created_at DESC LIMIT 5`, [ctx.workspaceId, i.id]);
-    return ok({ invoiceId: i.id, number: i.number, kind: i.kind, customer: named(i.customer), contactId: i.contact_id, status: i.status, total: show(v.total, i.currency), received: show(i.received, i.currency), owed: show(owed(i), i.currency), nextPayment: show(nextAmount(i), i.currency), due: i.due_on,
+    return ok({ invoiceId: i.id, number: i.number, kind: i.kind, customer: named(i.customer), contactId: i.contact_id, status: i.status, total: show(v.total, i.currency), received: show(i.received, i.currency), owed: show(owed(i), i.currency), nextPayment: show(nextAmount(i, DateTime.now().setZone(ctx.tz).toISODate()!), i.currency), due: i.due_on, instalments: partsText(v.content, i.currency), ...(i.plan.length && i.sent_version ? { parts: schedule(i.plan, Number(i.deposit), Number(i.received), DateTime.now().setZone(ctx.tz).toISODate()!).map((p) => ({ part: p.label, due: p.on, amount: show(p.amount, i.currency), left: show(p.left, i.currency), state: p.state })) } : {}),
       disputed: Boolean(i.disputed_at), changesNotSent: i.sent_version !== null && i.sent_version !== i.current_version, items: v.content.items.map((x) => ({ name: x.name, quantity: x.quantity, unitPrice: show(x.unitPrice, i.currency) })), reminders, promises, ...(i.test ? { test: "TEST, not real money" } : {}), url: `/money/${i.id}` }, `${i.number}: ${i.status}`);
   }),
 });
@@ -63,8 +66,9 @@ def({
 });
 def({
   id: "invoice_draft", title: "Draft an invoice or quote", permission: "draft",
-  description: "Drafts an invoice or quote from products that already have a saved price. You cannot enter a price, discount, tax or delivery fee: the owner adds those before sending. If a product has no saved price, ask the owner to add it.",
-  input: z.object({ kind: z.enum(["quote", "invoice"]), contactId: uuid, items: z.array(z.object({ productId: uuid, quantity: z.number().int().min(1).max(1000) }).strict()).min(1).max(20), dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null), threadId: uuid.nullable().default(null) }).strict(),
+  description: "Drafts an invoice or quote from products that already have a saved price. You cannot enter a price, discount, tax or delivery fee: the owner adds those before sending. If a product has no saved price, ask the owner to add it. Use instalments only when the owner or the customer asked to pay in parts; the parts are equal and have no extra charge.",
+  input: z.object({ kind: z.enum(["quote", "invoice"]), contactId: uuid, items: z.array(z.object({ productId: uuid, quantity: z.number().int().min(1).max(1000) }).strict()).min(1).max(20), dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null), threadId: uuid.nullable().default(null),
+    instalments: z.object({ count: z.number().int().min(2).max(MAX_PARTS), firstOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), every: z.enum(["week", "twoWeeks", "month"]) }).strict().nullable().default(null) }).strict(),
   run: (ctx, i) => guarded(async () => {
     const products = new Map((await q<{ id: string; name: string; price: string | null; currency: string | null }>(`SELECT id, name, price::text, currency FROM products WHERE workspace_id=$1 AND status='ACTIVE' AND id=ANY($2::uuid[])`, [ctx.workspaceId, i.items.map((x) => x.productId)])).map((p) => [p.id, p]));
     const items = [];
@@ -77,19 +81,19 @@ def({
     const currencies = new Set([...products.values()].map((p) => p.currency)), currency = [...currencies][0]!;
     if (currencies.size > 1) return fail("MIXED_CURRENCY", "These products are priced in different currencies. Make one draft for each.");
     if (!(CURRENCIES as readonly string[]).includes(currency)) return fail("CURRENCY", `Invoices support ${CURRENCIES.join(", ")}, not ${currency}`);
-    const r = await createDoc(ctx.workspaceId, actor(ctx), { kind: i.kind, contactId: i.contactId, currency, content: { items, dueOn: i.dueOn }, source: i.threadId ? { type: "thread", id: i.threadId } : null });
+    const r = await createDoc(ctx.workspaceId, actor(ctx), { kind: i.kind, contactId: i.contactId, currency, content: { items, dueOn: i.instalments ? null : i.dueOn, plan: i.instalments ? splitParts(items.reduce((n, x) => n + x.quantity * x.unitPrice, 0), i.instalments.count, i.instalments.firstOn, i.instalments.every) : [] }, source: i.threadId ? { type: "thread", id: i.threadId } : null });
     const d = (await getDoc(ctx.workspaceId, r.id)).invoice;
     return ok({ invoiceId: r.id, number: d.number, customer: named(d.customer), total: show(d.total, d.currency), url: `/money/${r.id}` }, `${d.number} drafted for ${show(d.total, d.currency)}. Nothing was sent.`);
   }),
 });
 def({
   id: "invoice_send", title: "Send an invoice or quote", permission: "control", sensitive: true,
-  input: z.object({ invoiceId: uuid, number: z.string().max(20), customer: z.string().max(200), total: z.string().max(40) }).strict(),
-  description: "Asks the owner to approve sending an invoice or quote to the customer. Copy number, customer and total from invoice_details; if any of them changed before approval, nothing is sent.",
+  input: z.object({ invoiceId: uuid, number: z.string().max(20), customer: z.string().max(200), total: z.string().max(40), instalments: z.string().max(4000).default("none") }).strict(),
+  description: "Asks the owner to approve sending an invoice or quote to the customer. Copy number, customer, total and instalments from invoice_details; if any of them changed before approval, nothing is sent.",
   run: (ctx, i) => guarded(async () => {
     if (!ctx.userId) return fail("NEEDS_PERSON", "A person must approve this");
     const { invoice: d, versions } = await getDoc(ctx.workspaceId, i.invoiceId);
-    if (d.number !== i.number || named(d.customer) !== i.customer || show(versions[0]!.total, d.currency) !== i.total) return fail("CHANGED", "The invoice is not the one that was described. Read it again and ask again.");
+    if (d.number !== i.number || named(d.customer) !== i.customer || show(versions[0]!.total, d.currency) !== i.total || partsText(versions[0]!.content, d.currency) !== i.instalments) return fail("CHANGED", "The invoice is not the one that was described. Read it again and ask again.");
     if (d.sent_version === d.current_version) return fail("ALREADY_SENT", "This version was already sent. Use a reminder instead.");
     const r = await sendDoc(ctx.workspaceId, ctx.userId, i.invoiceId, true);
     return r.sent ? ok({ invoiceId: i.invoiceId }, `${d.number} is queued by ${"via" in r ? r.via : "message"}`) : fail("NOT_SENT", `The link is ready, but no message went out. ${r.reason}. The owner can share the link from Money.`);

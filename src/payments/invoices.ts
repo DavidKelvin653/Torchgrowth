@@ -5,6 +5,7 @@ import { audit, notify } from "@/lib/audit";
 import { randomToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
+import { MAX_PARTS, nextDue, planNow, planProblem, stepsOf, type Step } from "@/lib/instalments";
 import { CURRENCIES } from "@/lib/minor";
 
 /**
@@ -19,13 +20,15 @@ export const Content = z.object({
   /** Hundredths of a percent: 750 is 7.5%. */
   taxRate: z.number().int().min(0).max(5000).default(0),
   deposit: Amount.default(0), dueOn: Day.nullable().default(null), note: z.string().trim().max(1000).nullable().default(null),
+  /** Agreed parts after the deposit. With parts, dueOn is the day of the deposit. */
+  plan: z.array(z.object({ on: Day, amount: Amount.min(1) }).strict()).max(MAX_PARTS).default([]),
 }).strict();
 export type ContentT = z.infer<typeof Content>;
 export const DocInput = z.object({ kind: z.enum(["quote", "invoice"]), contactId: z.string().uuid(), currency: z.enum(CURRENCIES), test: z.boolean().default(false), content: Content,
   source: z.object({ type: z.enum(["thread", "order", "deal"]), id: z.string().uuid() }).strict().nullable().default(null) }).strict();
 
 export type InvoiceStatus = "draft" | "sent" | "part_paid" | "paid" | "cancelled" | "refunded" | "accepted" | "declined";
-export type Invoice = { id: string; workspace_id: string; kind: "quote" | "invoice"; number: string; contact_id: string | null; test: boolean; status: InvoiceStatus; current_version: number; sent_version: number | null; currency: string; total: string; deposit: string; received: string; refunded: string; due_on: string | null; disputed_at: Date | null; source_type: string | null; source_id: string | null; public_token: string; order_state: string | null; created_by: string; created_at: Date; sent_at: Date | null; paid_at: Date | null };
+export type Invoice = { id: string; workspace_id: string; kind: "quote" | "invoice"; number: string; contact_id: string | null; test: boolean; status: InvoiceStatus; current_version: number; sent_version: number | null; currency: string; total: string; deposit: string; received: string; refunded: string; due_on: string | null; plan: Step[]; disputed_at: Date | null; source_type: string | null; source_id: string | null; public_token: string; order_state: string | null; created_by: string; created_at: Date; sent_at: Date | null; paid_at: Date | null };
 /** Dates as text, so a due date never shifts with a time zone. */
 export const COLS = `i.*, to_char(i.due_on,'YYYY-MM-DD') due_on`;
 
@@ -35,11 +38,14 @@ export function totals(c: ContentT) {
   if (c.discount > subtotal) throw new AppError("BAD_DISCOUNT", "The discount is larger than the items", 422);
   const tax = Math.round(((subtotal - c.discount) * c.taxRate) / 10000), total = subtotal - c.discount + tax + c.delivery;
   if (c.deposit > total) throw new AppError("BAD_DEPOSIT", "The deposit is larger than the total", 422);
+  const bad = planProblem(c, total); if (bad) throw new AppError("BAD_PLAN", bad, 422);
   return { subtotal, tax, total };
 }
 export const owed = (i: Pick<Invoice, "total" | "received">) => Math.max(0, Number(i.total) - Number(i.received));
-/** What the next payment should be: the rest of the deposit first, then the balance. */
-export const nextAmount = (i: Pick<Invoice, "total" | "received" | "deposit">) => { const got = Number(i.received), dep = Number(i.deposit); return got < dep ? Math.min(dep - got, owed(i)) : owed(i); };
+/** With agreed parts, the day of the first part that is not paid. */
+const dueOf = (c: ContentT, received = 0) => (c.plan.length ? nextDue(stepsOf(c), received) : c.dueOn);
+/** What the next payment should be: the rest of the deposit first, then the balance. With agreed parts: all that is due by today, and at least the next part. */
+export const nextAmount = (i: Pick<Invoice, "total" | "received" | "deposit" | "plan">, today = new Date().toISOString().slice(0, 10)) => { if (i.plan.length) return Math.min(owed(i), planNow(i.plan, Number(i.received), today)); const got = Number(i.received), dep = Number(i.deposit); return got < dep ? Math.min(dep - got, owed(i)) : owed(i); };
 export const isOpen = (s: string) => s === "sent" || s === "part_paid";
 export const publicUrl = (i: Pick<Invoice, "public_token">) => `${env().APP_BASE_URL.replace(/\/+$/, "")}/i/${i.public_token}`;
 export const token = () => randomToken(24).replace(/[^A-Za-z0-9_-]/g, "");
@@ -51,8 +57,8 @@ async function nextNumber(c: PoolClient, workspaceId: string, kind: "quote" | "i
 }
 export async function insertDoc(c: PoolClient, workspaceId: string, actor: string, d: { kind: "quote" | "invoice"; contactId: string | null; currency: string; test: boolean; content: ContentT; sourceType: string | null; sourceId: string | null; /** Only for example orders, so they never use up a real number. */ number?: string }) {
   const t = totals(d.content);
-  const r = (await q1<{ id: string }>(`INSERT INTO invoices(workspace_id, kind, number, contact_id, test, currency, total, deposit, due_on, source_type, source_id, public_token, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
-    [workspaceId, d.kind, d.number ?? await nextNumber(c, workspaceId, d.kind), d.contactId, d.test, d.currency, t.total, d.content.deposit, d.content.dueOn, d.sourceType, d.sourceId, token(), actor], c))!;
+  const r = (await q1<{ id: string }>(`INSERT INTO invoices(workspace_id, kind, number, contact_id, test, currency, total, deposit, due_on, source_type, source_id, public_token, created_by, plan) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+    [workspaceId, d.kind, d.number ?? await nextNumber(c, workspaceId, d.kind), d.contactId, d.test, d.currency, t.total, d.content.deposit, dueOf(d.content), d.sourceType, d.sourceId, token(), actor, JSON.stringify(stepsOf(d.content))], c))!;
   await q(`INSERT INTO invoice_versions(invoice_id, version, content, subtotal, tax, total, created_by) VALUES ($1,1,$2,$3,$4,$5,$6)`, [r.id, JSON.stringify(d.content), t.subtotal, t.tax, t.total, actor], c);
   await audit({ workspaceId, actor, action: `${d.kind}.create`, entityType: "invoice", entityId: r.id, metadata: { total: t.total, currency: d.currency } }, c);
   return r.id;
@@ -85,7 +91,7 @@ export async function saveDocIn(c: PoolClient, workspaceId: string, actor: strin
     if (t.total < Number(i.received)) throw new AppError("BELOW_PAID", "The new total is less than what was already paid. Record a refund first.", 409);
     if (fresh) await q(`INSERT INTO invoice_versions(invoice_id, version, content, subtotal, tax, total, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id, v, JSON.stringify(content), t.subtotal, t.tax, t.total, actor], c);
     else await q(`UPDATE invoice_versions SET content=$3, subtotal=$4, tax=$5, total=$6, created_by=$7 WHERE invoice_id=$1 AND version=$2`, [id, v, JSON.stringify(content), t.subtotal, t.tax, t.total, actor], c);
-    await q(`UPDATE invoices SET current_version=$2, updated_at=now() ${i.sent_version === null ? ", total=$3, deposit=$4, due_on=$5" : ""} WHERE id=$1`, i.sent_version === null ? [id, v, t.total, content.deposit, content.dueOn] : [id, v], c);
+    await q(`UPDATE invoices SET current_version=$2, updated_at=now() ${i.sent_version === null ? ", total=$3, deposit=$4, due_on=$5, plan=$6" : ""} WHERE id=$1`, i.sent_version === null ? [id, v, t.total, content.deposit, dueOf(content), JSON.stringify(stepsOf(content))] : [id, v], c);
     await audit({ workspaceId, actor, action: `${i.kind}.save`, entityType: "invoice", entityId: id, metadata: { version: v, total: t.total } }, c);
     return { id, version: v };
 }
@@ -100,7 +106,7 @@ export async function markSent(c: PoolClient, workspaceId: string, actor: string
   if (Number(v.total) <= 0) throw new AppError("NOTHING_DUE", "The total is zero", 422);
   if (Number(v.total) < Number(i.received)) throw new AppError("BELOW_PAID", "The new total is less than what was already paid", 409);
   await q(`UPDATE invoice_versions SET sent_at=now() WHERE invoice_id=$1 AND version=$2`, [id, i.current_version], c);
-  const u = (await q1<Invoice>(`UPDATE invoices i SET sent_version=current_version, total=$2, deposit=$3, due_on=$4, sent_at=now(), updated_at=now(), status=CASE WHEN received=0 THEN 'sent' WHEN received < $2 THEN 'part_paid' ELSE 'paid' END WHERE id=$1 RETURNING ${COLS}`, [id, v.total, content.deposit, content.dueOn], c))!;
+  const u = (await q1<Invoice>(`UPDATE invoices i SET sent_version=current_version, total=$2, deposit=$3, due_on=$4, plan=$5, sent_at=now(), updated_at=now(), status=CASE WHEN received=0 THEN 'sent' WHEN received < $2 THEN 'part_paid' ELSE 'paid' END WHERE id=$1 RETURNING ${COLS}`, [id, v.total, content.deposit, dueOf(content, Number(i.received)), JSON.stringify(stepsOf(content))], c))!;
   await audit({ workspaceId, actor, action: `${i.kind}.send`, entityType: "invoice", entityId: id, metadata: { version: i.current_version } }, c);
   return u;
 }
@@ -130,8 +136,8 @@ export async function invoiceFromQuoteIn(c: PoolClient, workspaceId: string, act
     if (i.kind !== "quote" || i.status !== "accepted") throw new AppError("NOT_ACCEPTED", "The customer has not accepted this quote", 409);
     const made = await q1<{ id: string }>(`SELECT id FROM invoices WHERE source_type='quote' AND source_id=$1`, [quoteId], c);
     if (made) return { id: made.id };
-    const v = (await q1<{ content: unknown }>(`SELECT content FROM invoice_versions WHERE invoice_id=$1 AND version=$2`, [quoteId, i.sent_version], c))!;
-    return { id: await insertDoc(c, workspaceId, actor, { kind: "invoice", contactId: i.contact_id, currency: i.currency, test: i.test, content: { ...Content.parse(v.content), dueOn }, sourceType: "quote", sourceId: quoteId, number: i.number.startsWith("SAMPLE-") ? `${i.number}-INV` : undefined }) };
+    const v = (await q1<{ content: unknown }>(`SELECT content FROM invoice_versions WHERE invoice_id=$1 AND version=$2`, [quoteId, i.sent_version], c))!, q0 = Content.parse(v.content);
+    return { id: await insertDoc(c, workspaceId, actor, { kind: "invoice", contactId: i.contact_id, currency: i.currency, test: i.test, content: { ...q0, dueOn: q0.plan.length ? q0.dueOn : dueOn }, sourceType: "quote", sourceId: quoteId, number: i.number.startsWith("SAMPLE-") ? `${i.number}-INV` : undefined }) };
 }
 /** For a sale at the counter, where there may be no customer record. */
 export async function counterInvoice(c: PoolClient, workspaceId: string, actor: string, currency: string, content: ContentT) {
@@ -144,8 +150,8 @@ export async function counterInvoice(c: PoolClient, workspaceId: string, actor: 
 // ---- what the customer sees ------------------------------------------------------------------------
 export async function publicDoc(tokenValue: string) {
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(tokenValue)) return null;
-  const i = await q1<Invoice & { brand: string; customer: string | null; has_email: boolean; content: unknown; subtotal: string; tax: string; pay_details: string | null; can_pay: boolean; order_number: string | null; address: string | null; pay_token: string | null; order_status: string | null; order_step: string | null; ready_by: string | null; courier: string | null; sent_out_at: Date | null }>(
-    `SELECT ${COLS}, w.name brand, c.name customer, c.email IS NOT NULL has_email, v.content, v.subtotal, v.tax, s.pay_details, EXISTS (SELECT 1 FROM payment_accounts a WHERE a.workspace_id=i.workspace_id AND a.status='connected' AND a.mode=CASE WHEN i.test THEN 'test' ELSE 'live' END) can_pay, o.number order_number, o.address, n.public_token pay_token, o.status order_status, o.step order_step, to_char(o.ready_by,'YYYY-MM-DD') ready_by, o.courier, o.sent_out_at
+  const i = await q1<Invoice & { today: string; brand: string; customer: string | null; has_email: boolean; content: unknown; subtotal: string; tax: string; pay_details: string | null; can_pay: boolean; order_number: string | null; address: string | null; pay_token: string | null; order_status: string | null; order_step: string | null; ready_by: string | null; courier: string | null; sent_out_at: Date | null }>(
+    `SELECT ${COLS}, to_char(now() AT TIME ZONE w.timezone,'YYYY-MM-DD') today, w.name brand, c.name customer, c.email IS NOT NULL has_email, v.content, v.subtotal, v.tax, s.pay_details, EXISTS (SELECT 1 FROM payment_accounts a WHERE a.workspace_id=i.workspace_id AND a.status='connected' AND a.mode=CASE WHEN i.test THEN 'test' ELSE 'live' END) can_pay, o.number order_number, o.address, n.public_token pay_token, o.status order_status, o.step order_step, to_char(o.ready_by,'YYYY-MM-DD') ready_by, o.courier, o.sent_out_at
        FROM invoices i JOIN workspaces w ON w.id=i.workspace_id AND w.status='ACTIVE' JOIN invoice_versions v ON v.invoice_id=i.id AND v.version=i.sent_version LEFT JOIN contacts c ON c.id=i.contact_id LEFT JOIN payment_settings s ON s.workspace_id=i.workspace_id LEFT JOIN open_orders o ON (i.kind='quote' AND o.quote_id=i.id) OR (i.kind='invoice' AND o.invoice_id=i.id) LEFT JOIN invoices n ON i.kind='quote' AND n.id=o.invoice_id WHERE i.public_token=$1`, [tokenValue]);
   return i ? { ...i, content: Content.parse(i.content) } : null;
 }

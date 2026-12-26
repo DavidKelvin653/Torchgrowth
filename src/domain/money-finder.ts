@@ -1,7 +1,7 @@
 import { q, q1 } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { show } from "@/lib/minor";
-import type { Invoice } from "@/payments/invoices";
+import { nextAmount, type Invoice } from "@/payments/invoices";
 import { shareText } from "@/payments/reminders";
 import { canMessage } from "./customers";
 import { primaryCurrency } from "./metrics";
@@ -58,7 +58,7 @@ export async function moneyFinder(workspaceId: string, limit = 50): Promise<Find
   for (const d of docs) {
     const who = d.customer ?? "A customer", late = d.days_late, open: FinderAction = { type: "open", href: `/money/${d.id}`, label: `Open ${d.kind}` };
     if (d.kind === "quote") { add(d.currency, Number(d.total), WEIGHT.quote, { key: `quote:${d.id}`, kind: "quote", title: `${who} has not answered your quote`, detail: `${d.number}, sent ${days(Math.floor((Date.now() - d.sent_at!.getTime()) / 86400_000))} ago.`, amount: show(d.total, d.currency), amountLabel: "quoted", action: d.phone ? wa(d.phone, shareText(d, brand, d.customer)) : open }); continue; }
-    const owes = Number(d.total) - Number(d.received), weight = late === null ? WEIGHT.noDate : late <= 30 ? WEIGHT.late30 : late <= 60 ? WEIGHT.late60 : WEIGHT.older;
+    const owes = d.plan.length ? nextAmount(d) : Number(d.total) - Number(d.received), weight = late === null ? WEIGHT.noDate : late <= 30 ? WEIGHT.late30 : late <= 60 ? WEIGHT.late60 : WEIGHT.older;
     const base = { amount: show(owes, d.currency), amountLabel: "owed", detail: `${d.number}, ${late === null ? "no due date" : `${days(late)} late`}.` };
     if (d.promise) add(d.currency, owes, weight, { ...base, key: `promise:${d.id}`, kind: "promise", title: `${who} may have promised a pay date`, action: { type: "open", href: "/money", label: "Confirm the date" } });
     else add(d.currency, owes, weight, { ...base, key: `invoice:${d.id}`, kind: "invoice", title: `${who} has not paid`, detail: d.tried ? `${base.detail} Torch could not send today's reminder.` : base.detail, action: !d.tried ? { type: "remind", invoiceId: d.id } : d.phone ? wa(d.phone, shareText(d, brand, d.customer)) : open });

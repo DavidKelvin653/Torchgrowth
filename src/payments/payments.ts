@@ -51,10 +51,11 @@ export const listAccounts = (workspaceId: string) => q<{ id: string; mode: "test
 const autoOpen = (c: PoolClient, invoiceId: string) => q1(`SELECT 1 FROM payments WHERE invoice_id=$1 AND auto AND status='pending'`, [invoiceId], c);
 /**
  * From the customer's invoice page. The amount is always worked out here, never taken from the browser.
+ * `all` pays the whole rest of an invoice with agreed parts.
  * With `consentId` the payer has just agreed to automatic payments, so they always get a payment of their own: one that somebody
  * else already opened could save the wrong person's card.
  */
-export async function startPayment(publicToken: string, email: string | null, consentId: string | null = null) {
+export async function startPayment(publicToken: string, email: string | null, consentId: string | null = null, all = false) {
   const first = await q1<{ id: string; workspace_id: string }>(`SELECT id, workspace_id FROM invoices WHERE public_token=$1 AND kind='invoice'`, [publicToken]);
   if (!first) throw notFound("Invoice");
   await checkInvoice(first.id); // an earlier payment may have gone through unnoticed
@@ -64,7 +65,7 @@ export async function startPayment(publicToken: string, email: string | null, co
     if (await autoOpen(c, i.id)) throw new AppError("AUTO_PENDING", "An automatic payment for this invoice is being checked. Look again in a few minutes, so you do not pay twice.", 409);
     const a = await q1<Account>(`SELECT * FROM payment_accounts WHERE workspace_id=$1 AND mode=$2 AND status='connected'`, [i.workspace_id, i.test ? "test" : "live"], c);
     if (!a) throw new AppError("NO_ACCOUNT", "Online payment is not available for this invoice", 409);
-    const amount = nextAmount(i);
+    const amount = all ? owed(i) : nextAmount(i, (await q1<{ d: string }>(`SELECT to_char(now() AT TIME ZONE timezone,'YYYY-MM-DD') d FROM workspaces WHERE id=$1`, [i.workspace_id], c))!.d);
     const open = await q1<Payment>(`SELECT * FROM payments WHERE invoice_id=$1 AND status='pending' AND expected=$2 AND pay_url IS NOT NULL AND created_at > now() - interval '30 minutes' ORDER BY created_at DESC LIMIT 1`, [i.id, amount], c);
     if (open && !consentId) return { url: open.pay_url! };
     const to = (await q1<{ email: string | null }>(`SELECT email FROM contacts WHERE id=$1`, [i.contact_id], c))?.email ?? z.string().trim().toLowerCase().email("Enter your email for the Paystack receipt").parse(email ?? "");
@@ -99,7 +100,7 @@ export async function chargeSaved(workspaceId: string, invoiceId: string, consen
   if (!env().ALLOW_LIVE_CHARGES || !(await checkInvoice(invoiceId))) return "wait" as const; // switched off, or an earlier payment is unclear
   const made = await tx(async (c) => {
     const i = await lockInvoice(c, workspaceId, invoiceId), amount = owed(i);
-    if (i.test || !isOpen(i.status) || amount <= 0) return null;
+    if (i.test || !isOpen(i.status) || amount <= 0 || i.plan.length) return null;
     // Someone may be on the payment page now.
     if (await q1(`SELECT 1 FROM payments WHERE invoice_id=$1 AND status='pending' AND (auto OR created_at > now() - interval '1 day')`, [i.id], c)) return null;
     const card = await allowed(c, i);
@@ -134,10 +135,11 @@ async function settle(c: PoolClient, i: Invoice) {
   if (i.status === "cancelled") { await q(`UPDATE invoices SET received=$2, refunded=$3, updated_at=now() WHERE id=$1`, [i.id, got, back], c); return "cancelled"; }
   // A part refund of a paid invoice does not make the customer owe money again.
   const status = got > 0 && back >= got ? "refunded" : got >= total ? "paid" : got > 0 ? "part_paid" : "sent";
-  await q(`UPDATE invoices SET received=$2, refunded=$3, status=$4, paid_at=CASE WHEN $4 IN ('paid','refunded') THEN COALESCE(paid_at, $5) END, updated_at=now() WHERE id=$1`, [i.id, got, back, status, s.last], c);
+  await q(`UPDATE invoices SET received=$2, refunded=$3, status=$4, paid_at=CASE WHEN $4 IN ('paid','refunded') THEN COALESCE(paid_at, $5) END, due_on=COALESCE((SELECT min((s->>'on')::date) FROM jsonb_array_elements(plan) s WHERE (s->>'upto')::bigint > $2), due_on), updated_at=now() WHERE id=$1`, [i.id, got, back, status, s.last], c);
   await (await import("@/orders/orders")).docChanged(c, i, status);
+  // The amount in a waiting reminder is no longer right once money came in.
+  if (got > Number(i.received) || status === "paid" || status === "refunded") await q(`UPDATE outbound_messages SET status='skipped', reason='Paid before it was sent' WHERE invoice_id=$1 AND invoice_kind='reminder' AND status='queued'`, [i.id], c);
   if (status === "paid" || status === "refunded") {
-    await q(`UPDATE outbound_messages SET status='skipped', reason='Paid before it was sent' WHERE invoice_id=$1 AND invoice_kind='reminder' AND status='queued'`, [i.id], c);
     await q(`UPDATE payment_promises SET status='dismissed' WHERE invoice_id=$1 AND status='suggested'`, [i.id], c);
   }
   return status;

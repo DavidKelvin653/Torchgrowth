@@ -156,7 +156,7 @@ export async function setProgress(workspaceId: string, actor: string, id: string
     if (to === "ready" ? !["confirmed", "paid"].includes(o.status) : !["confirmed", "paid", "ready"].includes(o.status)) throw new AppError("WRONG_STEP", `This order is already ${o.status}`, 409);
     if (to === "delivered") await stockTo(c, o, "taken", actor);
     // Finished later than promised: the balance is due from today, not from a day on which there was nothing to collect.
-    if (to === "ready") await q(`UPDATE invoices i SET due_on=(now() AT TIME ZONE w.timezone)::date FROM workspaces w WHERE i.id=$1 AND w.id=i.workspace_id AND i.status IN ('sent','part_paid') AND i.due_on < (now() AT TIME ZONE w.timezone)::date`, [inv.id], c);
+    if (to === "ready") await q(`UPDATE invoices i SET due_on=(now() AT TIME ZONE w.timezone)::date FROM workspaces w WHERE i.id=$1 AND w.id=i.workspace_id AND i.status IN ('sent','part_paid') AND jsonb_array_length(i.plan)=0 AND i.due_on < (now() AT TIME ZONE w.timezone)::date`, [inv.id], c);
     await q(`UPDATE open_orders SET status=$2, ${to}_at=now(), step=NULL WHERE id=$1`, [id, to], c);
     await audit({ workspaceId, actor, action: `order.${to}`, entityType: "open_order", entityId: id, metadata: { invoice: inv.status } }, c);
     return { id };
@@ -172,7 +172,7 @@ export async function setStep(workspaceId: string, actor: string, id: string, st
   return { id };
 }
 export const PlanInput = z.object({ readyBy: Body.readyBy, workNote: Body.workNote }).strict();
-/** After the customer confirmed, the promised date can still move. The date the balance is due moves with it. Prices never do. */
+/** After the customer confirmed, the promised date can still move. The date the balance is due moves with it, unless parts with their own dates were agreed. Prices never do. */
 export async function setPlan(workspaceId: string, actor: string, id: string, raw: unknown) {
   const b = PlanInput.parse(raw), o0 = await plainOrder(workspaceId, id);
   if (!o0.invoice_id) throw new AppError("NOT_CONFIRMED", "The customer has not confirmed this order yet. Use Edit.", 409);
@@ -180,7 +180,7 @@ export async function setPlan(workspaceId: string, actor: string, id: string, ra
     const inv = await lockInvoice(c, workspaceId, o0.invoice_id!), o = (await q1<Order>(`SELECT * FROM open_orders WHERE id=$1 FOR UPDATE`, [id], c))!;
     if (o.status === "delivered" || o.status === "cancelled") throw new AppError("CLOSED", `This order is already ${o.status}`, 409);
     await q(`UPDATE open_orders SET ready_by=$2, work_note=$3 WHERE id=$1`, [id, b.readyBy, b.workNote || null], c);
-    await q(`UPDATE invoices SET due_on=$2, updated_at=now() WHERE id=$1 AND status IN ('sent','part_paid')`, [inv.id, b.readyBy], c);
+    await q(`UPDATE invoices SET due_on=$2, updated_at=now() WHERE id=$1 AND status IN ('sent','part_paid') AND jsonb_array_length(plan)=0`, [inv.id, b.readyBy], c);
     await audit({ workspaceId, actor, action: "order.plan", entityType: "open_order", entityId: id, metadata: { readyBy: b.readyBy } }, c);
     return { id };
   });

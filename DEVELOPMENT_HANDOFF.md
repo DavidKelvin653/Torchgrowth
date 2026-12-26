@@ -179,6 +179,9 @@ Next: details from an imported list, commission and instalments, a People depart
 
 Next: commission and instalments, a People department once there are real tools for it, a weekly owner report.
 
+## Paying in parts (26 Dec 2026)
+Rules in `docs/money-and-whatsapp.md`, "Paying in parts". Migration `052_instalments.sql` (column `invoices.plan`, function `invoice_parts`). Built into the existing invoice, not a second system: `due_on` is always the first uncovered part, so late lists, Today, Money Finder, Radar and reminders keep working. Anything that writes `due_on` must leave invoices with a plan alone; anything that adds up late money must use `invoice_parts`. Interest, late fees and automatic charges are deliberately absent. Tests: `tests/unit/instalments.test.ts`, `tests/integration/instalments.test.ts`, `payments.test.ts`, E2E T57.
+
 ## Weekly briefing for the owner (26 Dec 2026)
 `src/domain/week.ts`; rules in `docs/sales-engine.md`. No migration, no AI, no cost. The existing weekly briefing was extended, not doubled.
 

@@ -715,6 +715,22 @@ test("T56: a whole list of items with their details, from a file, and the weekly
   } finally { await use(o!.ws); await sql(`DELETE FROM workspaces WHERE id=$1`, [b!.id]).catch(() => sql(`UPDATE workspaces SET status='ARCHIVED' WHERE id=$1`, [b!.id])); }
 });
 
+test("T57: an invoice paid in parts, from the form to the second part", async ({ page, browser }) => {
+  await login(page); await page.setViewportSize({ width: 360, height: 780 });
+  const fits = async (p = page) => expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0), shot = (n: string, p = page) => p.screenshot({ path: `docs/screenshots/${n}.png`, fullPage: true });
+  await page.goto("/money/new"); await page.getByLabel(/^Customer/).selectOption("new"); await page.getByLabel("Name", { exact: true }).fill("Tolu Parts"); await page.getByLabel("WhatsApp number").fill("0803 777 5757");
+  await page.getByLabel("Item 1", { exact: true }).fill("Plot in Epe"); await page.getByLabel("Price each").fill("4,000,000"); await page.getByLabel("Deposit to pay first").fill("1,000,000");
+  await page.getByLabel("Let the customer pay in parts").check(); await expect(page.getByLabel("Deposit due")).toHaveValue(/\d{4}-\d\d-\d\d/); await expect(page.getByText("₦1,000,000", { exact: true })).toHaveCount(3); await fits(); await shot("instalments-form-mobile");
+  await page.getByRole("button", { name: "Change an amount or a date" }).click(); await page.getByLabel("Amount of part 3").fill("900,000"); await page.getByRole("button", { name: "Save invoice" }).click(); await expect(page.getByText("The parts do not add up to the total")).toBeVisible();
+  await page.getByLabel("Amount of part 2").fill("1,100,000"); await fits(); await page.getByRole("button", { name: "Save invoice" }).click(); await expect(page.getByRole("heading", { name: "Paid in parts" })).toBeVisible(); await fits();
+  await page.getByRole("button", { name: "Get a link to share" }).click(); await expect(page.getByRole("button", { name: "Record cash or transfer" })).toBeVisible();
+  const [i] = await sql<{ id: string; public_token: string }>(`SELECT id, public_token FROM invoices ORDER BY created_at DESC LIMIT 1`), guest = await (await browser.newContext({ viewport: { width: 360, height: 780 } })).newPage(), link = new URL(`/i/${i!.public_token}`, page.url()).href;
+  await guest.goto(link); await expect(guest.getByRole("heading", { name: "Your payments" })).toBeVisible(); await expect(guest.getByText("Part 2")).toBeVisible();
+  await page.getByRole("button", { name: "Record cash or transfer" }).click(); await page.getByLabel("Amount", { exact: true }).fill("1,500,000"); await page.getByRole("button", { name: "Record under my name" }).click(); await expect(page.getByText("₦500,000 left")).toBeVisible(); await expect(page.getByRole("link", { name: "Switch on reminders" })).toBeVisible(); await fits(); await shot("instalments-invoice-mobile");
+  await guest.reload(); await expect(guest.getByText("₦500,000 left")).toBeVisible(); await expect(guest.getByText("₦1,500,000 paid, ₦2,500,000 left")).toBeVisible(); await fits(guest); await shot("instalments-customer-mobile", guest); await guest.context().close();
+  await page.goto(`/money/${i!.id}?edit=1`); await expect(page.getByLabel("Amount of part 2")).toHaveValue("1100000"); await sql(`UPDATE invoices SET test=true WHERE id=$1`, [i!.id]);
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

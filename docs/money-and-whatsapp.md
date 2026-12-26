@@ -21,6 +21,16 @@ Stages 1 and 2 of `docs/full-fit-spec.md` (parts 1.1, 1.3, 1.6 and 2). **Everyth
 ### To confirm with a Paystack test account
 Signature header format, the `refund` list filter by transaction, refund event field names, `domain` in the verify answer. They come from Paystack's documentation found through search; the site itself was not reachable from the build environment.
 
+## Paying in parts
+- An invoice or quote can hold agreed parts: dates and amounts after an optional deposit (`plan` in the version's content, `src/lib/instalments.ts`). Torch fills in equal parts from a number, a first date and "every week, two weeks or month"; the owner can change any of them. The deposit and the parts must add up to the total. There is no interest, no late fee and no extra charge anywhere.
+- The parts are locked with the sent version and change only when a corrected version is sent. An accepted quote carries them to its invoice.
+- `invoices.plan` holds running totals: by this day, this much must have been paid. So a payment of any size covers the earliest parts first, and nobody ticks parts off by hand. `settle` moves `due_on` to the first part not covered yet, also backwards when a wrong record is taken out.
+- The customer's page lists every part as paid, late or coming. It asks for all that is due by today and at least the next part, or lets them pay everything. The server works the amount out.
+- Reminder days count for each part. A reminder names only what is due by then, and one that is waiting is stopped as soon as money comes in, because its amount is no longer right.
+- Late money counts late parts only (`invoice_parts` in the database). Counted as a sale only when fully paid, like every invoice.
+- Agents may draft equal parts with `invoice_draft` when someone asked for them. `invoice_send` names every date and amount in its approval. No agent changes parts that were sent.
+- Not built: interest, credit checks, automatic card charges for parts, and holding goods or papers back until the last part.
+
 ## Reminders and promises
 Off until the owner switches them on. Days before, on, and after the due date can be changed. Paystack is asked first, and the invoice is checked again at the moment of sending. Paid, cancelled, disputed and STOP all end reminders. "I'll pay on Friday" is found by fixed rules (`src/lib/promise-date.ts`), and only suggests a date until a person confirms it.
 Outside WhatsApp's 24-hour window, the templates `invoice_sent`, `invoice_reminder` and `payment_receipt` must be approved. Messages, Templates adds them as drafts.

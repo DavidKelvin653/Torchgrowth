@@ -98,6 +98,12 @@ describe("paying through Paystack", () => {
     expect(await q(`SELECT total::float total, status, contact_id FROM commerce_orders WHERE workspace_id=$1`, [ws])).toEqual([{ total: 25001, status: "paid", contact_id: contact }]);
     await expect(startPayment(i.public_token, null)).rejects.toThrow(/already paid/);
   });
+  it("asks for the next agreed part, or for the whole rest when the customer wants that", async () => {
+    const d = (n: number) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10), i = await sent({ plan: [{ on: d(5), amount: 1_000_000 }, { on: d(35), amount: 1_500_100 }] }), r1 = await pay(i.public_token); expect(txs.get(r1)!.amount).toBe(1_000_000);
+    expect(await checkPayment(await pid(r1))).toBe("confirmed"); expect(await st(i.id)).toEqual(["part_paid", 1_000_000]);
+    const j = await sent({ plan: [{ on: d(5), amount: 1_000_000 }, { on: d(35), amount: 1_500_100 }] }), ref = (await startPayment(j.public_token, null, null, true)).url!.split("/").pop()!; expect(txs.get(ref)!.amount).toBe(2_500_100);
+    Object.assign(txs.get(ref)!, { status: "success", paid_at: new Date().toISOString() }); await checkPayment(await pid(ref)); expect(await st(j.id)).toEqual(["paid", 2_500_100]);
+  });
   it("sends a wrong amount, currency, mode or a second payment to review and never counts it", async () => {
     for (const [change, why] of [[{ amount: 100 }, /Paid ₦1/], [{ currency: "USD" }, /USD/], [{ domain: "test" }, /test payment/i]] as const) {
       const i = await sent(), ref = await pay(i.public_token, change);
