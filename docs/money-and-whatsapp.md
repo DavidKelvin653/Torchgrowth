@@ -47,6 +47,19 @@ Signature header format, the `refund` list filter by transaction, refund event f
 - Only the owner sets people, rates, teams, goals and the waiting days. A manager cannot approve, change or write down their own.
 - Not built: tax on commission, rates that rise with volume, sending money.
 
+## Payroll
+`src/payments/payroll.ts`, the sums in `src/lib/payroll.ts`, migration `054_payroll.sql`, Money, Payroll. Messages to sellers and staff share `src/payments/private-messages.ts`.
+- **Torch pays nobody and works out no tax or pension.** The owner adds what an adviser tells them as a deduction. "Kept back to pay on" marks money for someone else, such as a pension, and lists it for each month; paying it on is a normal expense.
+- **Torch prepares every pay by itself**, by month or by week (Monday to Sunday): salary, allowances, deductions, then advances. Someone who starts or leaves inside the period gets their calendar days of it. An undecided pay stays on the list, up to twelve periods back; nothing is asked from before the person was added.
+- **A yes is bound to the exact lines on the screen.** If a salary, a deduction or an advance changed, nothing is approved. Deductions above the pay are refused. "No pay" skips a period. An approved payslip never changes (the database refuses); it is taken back and prepared again.
+- **Advances** are an expense on the day they were given and come off each pay, never below zero.
+- **"I have paid them"** writes one payment down for the chosen people, as one expense "Salaries" without names. A payslip can be paid once only. Taking a payment out removes its expense.
+- **Expenses are what really left the business**: advances when given, salaries as paid out, and kept-back money when it is paid on. So nothing counts twice.
+- **Pay is private.** Only the owner sees or changes it; a manager cannot. Staff who use Torch see their own payslips (`/mine`, or Money, Payroll). The team can see the total in Expenses, so with one person on the payroll their pay can be guessed. `payroll_overview`, the pay day notice and the history hold no names or amounts.
+- **Messages** in fixed words (`salary_paid`), only when the owner leaves "Tell them" ticked, only to people who agreed, checked again before they leave.
+- Bank account and identity numbers are not stored on purpose.
+- Not built: tax tables, pension or bank files, leave and attendance, overtime by the hour, commission inside a payslip (it has its own payment, so it is never counted twice), sending money.
+
 ## Reminders and promises
 Off until the owner switches them on. Days before, on, and after the due date can be changed. Paystack is asked first, and the invoice is checked again at the moment of sending. Paid, cancelled, disputed and STOP all end reminders. "I'll pay on Friday" is found by fixed rules (`src/lib/promise-date.ts`), and only suggests a date until a person confirms it.
 Outside WhatsApp's 24-hour window, the templates `invoice_sent`, `invoice_reminder` and `payment_receipt` must be approved. Messages, Templates adds them as drafts.

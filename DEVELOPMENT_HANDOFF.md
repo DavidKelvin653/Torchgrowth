@@ -179,10 +179,15 @@ Next: details from an imported list, commission and instalments, a People depart
 
 Next: commission and instalments, a People department once there are real tools for it, a weekly owner report.
 
+## Payroll (27 Dec 2026)
+Rules in `docs/money-and-whatsapp.md`, "Payroll". Drafts are never stored: `drafts` works them out each time and a yes carries their fingerprint. Payslips are written only by `approvePay`, payments only by `recordPay`. Never put a name or an amount into a tool result, notice or audit line. Tests: `tests/unit/payroll.test.ts`, `tests/integration/payroll.test.ts`, E2E T59.
+
+Next (owner's order): expenses, profit analytics, automated financial reporting.
+
 ## Commission (27 Dec 2026)
 Rules in `docs/money-and-whatsapp.md`, "Commission". `settle`, `markSent` and `cancelDocIn` call `moneyChanged` or `syncSale` with the invoice locked; anything new that changes confirmed money must do the same. Never write to `commission_entries` except through `reconcile`, `decide` and the payouts. Never put a seller's name or amount into a tool result, notice or briefing: those are read by the whole business. Tests: `tests/unit/commission.test.ts`, `tests/integration/commission.test.ts`, E2E T58.
 
-Next (owner's order): payroll, expenses, profit analytics, automated financial reporting, so an owner sees what was sold, collected, owed and earned.
+Next (owner's order): payroll (done), expenses, profit analytics, automated financial reporting, so an owner sees what was sold, collected, owed and earned.
 
 ## Paying in parts (26 Dec 2026)
 Rules in `docs/money-and-whatsapp.md`, "Paying in parts". Migration `052_instalments.sql` (column `invoices.plan`, function `invoice_parts`). Built into the existing invoice, not a second system: `due_on` is always the first uncovered part, so late lists, Today, Money Finder, Radar and reminders keep working. Anything that writes `due_on` must leave invoices with a plan alone; anything that adds up late money must use `invoice_parts`. Interest, late fees and automatic charges are deliberately absent. Tests: `tests/unit/instalments.test.ts`, `tests/integration/instalments.test.ts`, `payments.test.ts`, E2E T57.

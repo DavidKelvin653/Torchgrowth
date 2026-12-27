@@ -129,7 +129,7 @@ async function TicketsTab({ wsId, tz }: { wsId: string; tz: string }) {
 
 async function SimulatorTab({ wsId, tz }: { wsId: string; tz: string }) {
   const out = await q<{ id: string; channel: string; address: string; subject: string | null; body: string; status: string; reason: string | null; token: string; links: string[]; purpose: string; sent_at: Date | null; queued_at: Date }>(
-    `SELECT id, channel, address, subject, body, status, reason, token, links, purpose, sent_at, queued_at FROM outbound_messages WHERE workspace_id=$1 AND simulated AND seller_id IS NULL ORDER BY queued_at DESC LIMIT 40`, [wsId]);
+    `SELECT id, channel, address, subject, body, status, reason, token, links, purpose, sent_at, queued_at FROM outbound_messages WHERE workspace_id=$1 AND simulated AND seller_id IS NULL AND staff_id IS NULL ORDER BY queued_at DESC LIMIT 40`, [wsId]);
   return <div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
     <Card><CardTitle title="Simulate a customer message" subtitle="Stands in for someone writing to you. Type STOP on WhatsApp to test opt-out." /><SimulateInbound /><NewTicket /></Card>
     <Card><CardTitle title="Simulated outbox" subtitle="What recipients would have received. Links and unsubscribe here are real tracked actions." />

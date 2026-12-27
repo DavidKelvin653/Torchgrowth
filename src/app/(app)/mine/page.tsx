@@ -8,8 +8,8 @@ import { MyActions, MyReply } from "./ui";
 
 export const metadata = { title: "My customers" };
 const say = (s: string) => s.replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase());
-export default async function Mine({ searchParams }: { searchParams: Promise<{ t?: string; month?: string }> }) {
-  const { ws, user } = await requireWs({ staff: true }), { t, month } = await searchParams;
+export default async function Mine({ searchParams }: { searchParams: Promise<{ t?: string; month?: string; slip?: string }> }) {
+  const { ws, user } = await requireWs({ staff: true }), { t, month, slip } = await searchParams;
   const chat = isUuid(t) ? await myChat(ws.id, user.id, t).catch(() => null) : null;
   if (chat) {
     const { thread: h, messages, orders, invoices } = chat, open = h.channel === "email" || (h.last_inbound_at && Date.now() - +h.last_inbound_at < 24 * 3600_000);
@@ -22,7 +22,7 @@ export default async function Mine({ searchParams }: { searchParams: Promise<{ t
       {orders.length > 0 && <section className="mt-10"><h2 className="text-lg font-semibold">Orders</h2><ul className="mt-2 divide-y divide-line">{orders.map((o) => <li key={o.number} className="flex justify-between gap-3 py-3"><span>{o.number}</span><span className="text-muted">{o.step ?? say(o.status)}{o.ready_by ? `, promised for ${o.ready_by}` : ""}</span></li>)}</ul></section>}
       {invoices.length > 0 && <section className="mt-10"><h2 className="text-lg font-semibold">Invoices</h2><ul className="mt-2 divide-y divide-line">{invoices.map((i) => <li key={i.number} className="flex flex-wrap justify-between gap-x-3 py-3"><a className="underline underline-offset-2" href={i.url} target="_blank" rel="noreferrer">{i.number}</a><span className="tabular-nums">{show(i.total, i.currency)}<span className="text-muted">, {say(i.status).toLowerCase()}</span></span></li>)}</ul></section>}</div>;
   }
-  const { MyCommission } = await import("../money/commission"), list = await myThreads(ws.id, user.id);
+  const { MyCommission } = await import("../money/commission"), { MyPay } = await import("../money/payroll"), list = await myThreads(ws.id, user.id);
   return <div className="max-w-3xl"><PageHeader title="My customers" subtitle={`Chats that ${ws.name} gave to you`} />
-    {list.length ? <ul className="mt-6 divide-y divide-line">{list.map((x) => <li key={x.id}><Link href={`/mine?t=${x.id}`} className="block min-h-16 py-3 hover:bg-elevated/50 sm:px-2"><span className="flex justify-between gap-3"><b className="min-w-0 truncate font-medium">{x.name ?? x.phone ?? x.email}</b>{x.status === "closed" ? <span className="text-sm text-muted">Done</span> : x.waiting_since && <span className="shrink-0 text-sm text-warn">Waiting since {fmtDate(x.waiting_since, ws.timezone)}</span>}</span><span className="block truncate text-sm text-muted">{x.last}</span></Link></li>)}</ul> : <p className="mt-6 text-muted">No customers yet. When a manager gives you a chat, it appears here.</p>}<div className="mt-10"><MyCommission ws={ws} userId={user.id} quiet month={month} /></div></div>;
+    {list.length ? <ul className="mt-6 divide-y divide-line">{list.map((x) => <li key={x.id}><Link href={`/mine?t=${x.id}`} className="block min-h-16 py-3 hover:bg-elevated/50 sm:px-2"><span className="flex justify-between gap-3"><b className="min-w-0 truncate font-medium">{x.name ?? x.phone ?? x.email}</b>{x.status === "closed" ? <span className="text-sm text-muted">Done</span> : x.waiting_since && <span className="shrink-0 text-sm text-warn">Waiting since {fmtDate(x.waiting_since, ws.timezone)}</span>}</span><span className="block truncate text-sm text-muted">{x.last}</span></Link></li>)}</ul> : <p className="mt-6 text-muted">No customers yet. When a manager gives you a chat, it appears here.</p>}<div className="mt-10"><MyCommission ws={ws} userId={user.id} quiet month={month} /><MyPay ws={ws} userId={user.id} quiet slip={slip} /></div></div>;
 }

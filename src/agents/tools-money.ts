@@ -7,6 +7,7 @@ import { MAX_PARTS, schedule, splitParts, stepsOf } from "@/lib/instalments";
 import { remind, sendDoc } from "@/payments/reminders";
 import { listDocs, moneySummary, openPromises, toReview, type ListRow } from "@/payments/records";
 import { groups, balances, listSellers, withoutSeller } from "@/payments/commission";
+import { drafts, listSlips, listStaff } from "@/payments/payroll";
 import { moneyFinder } from "@/domain/money-finder";
 import { FOLLOW_UP, recovered } from "@/domain/recovery";
 import { costSummary, inboxSettings, openMinutes } from "@/messaging/service";
@@ -72,6 +73,14 @@ def({
   run: (ctx) => guarded(async () => {
     const [people, approvals, all, missed] = await Promise.all([listSellers(ctx.workspaceId), groups(ctx.workspaceId, { status: ["pending"] }), balances(ctx.workspaceId), withoutSeller(ctx.workspaceId)]), waiting = new Set(all.filter((b) => Number(b.payable) > 0).map((b) => b.seller_id)).size;
     return ok({ earnCommission: people.filter((p) => p.active).length, approvalsWaiting: approvals.length, peopleWaiting: waiting, paidSalesWithoutSeller: missed.length, url: "/money?view=commission" }, `${waiting} waiting to be paid`);
+  }),
+});
+def({
+  id: "payroll_overview", title: "Payroll", permission: "read", input: Empty,
+  description: "How many people are on the payroll, how many pays wait for the owner's approval, and how many approved pays are not paid yet. Names and amounts are private: send the owner to Money, Payroll. You cannot change salaries, approve or pay anyone, or advise on tax.",
+  run: (ctx) => guarded(async () => {
+    const [people, waiting, slips] = await Promise.all([listStaff(ctx.workspaceId), drafts(ctx.workspaceId), listSlips(ctx.workspaceId, { limit: 500 })]), unpaid = slips.filter((s) => !s.skipped && !s.payment_id && Number(s.net) > 0).length;
+    return ok({ people: people.filter((p) => !p.ends_on).length, waitingForApproval: waiting.length, approvedNotPaid: unpaid, url: "/money?view=payroll" }, `${waiting.length} waiting for approval, ${unpaid} to be paid`);
   }),
 });
 def({
