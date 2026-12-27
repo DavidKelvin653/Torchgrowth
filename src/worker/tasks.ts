@@ -44,13 +44,13 @@ export const taskList: TaskList = {
     if (r.collected) log("info", "metrics collected", r);
   },
   partner_tick: async () => { const r = await (await import("@/partners/service")).partnerTick(); if (r.reminders || r.renewals || r.infarate) log("info", "partners", r); },
+  commission_tick: async () => { await (await import("@/payments/commission")).commissionTick(); },
   daily_ops: async () => {
     const checks = await checkConnections();
     const warnings = await tokenExpiryWarnings();
     const cleaned = await cleanup();
     await (await import("@/workflows/service")).forgetRuns();
     await (await import("@/agents/own-memory")).forgetOld();
-    await (await import("@/payments/commission")).commissionTick();
     log("info", "daily ops", { connectionsChecked: checks.length, failedChecks: checks.filter((c) => c.ok === false).length, warnings, cleaned });
   },
   bot_dispatch: async () => {
@@ -209,6 +209,7 @@ export const crontab = [
   "27 * * * * template_sync ?max=1&jobKey=template_sync&jobKeyMode=replace",
   "* * * * * payment_checks ?max=1&jobKey=payment_checks&jobKeyMode=replace",
   "*/15 * * * * invoice_reminders ?max=1&jobKey=invoice_reminders&jobKeyMode=replace",
+  "*/10 * * * * commission_tick ?max=1&jobKey=commission_tick&jobKeyMode=replace",
   "19 * * * * hosting_usage ?max=1&jobKey=hosting_usage&jobKeyMode=replace",
   "47 * * * * domain_checks ?max=1&jobKey=domain_checks&jobKeyMode=replace",
   "33 * * * * page_tests ?max=1&jobKey=page_tests&jobKeyMode=replace",

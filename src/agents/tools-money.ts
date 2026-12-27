@@ -6,7 +6,7 @@ import { createDoc, getDoc, nextAmount, owed, type ContentT } from "@/payments/i
 import { MAX_PARTS, schedule, splitParts, stepsOf } from "@/lib/instalments";
 import { remind, sendDoc } from "@/payments/reminders";
 import { listDocs, moneySummary, openPromises, toReview, type ListRow } from "@/payments/records";
-import { balances, listSellers, withoutSeller } from "@/payments/commission";
+import { groups, balances, listSellers, withoutSeller } from "@/payments/commission";
 import { moneyFinder } from "@/domain/money-finder";
 import { FOLLOW_UP, recovered } from "@/domain/recovery";
 import { costSummary, inboxSettings, openMinutes } from "@/messaging/service";
@@ -68,10 +68,10 @@ def({
 def({
   id: "commission_overview", title: "Commission", permission: "read", input: Empty,
   // Everyone in the brand can read agent chats and missions, so what a person earns is never put into them.
-  description: "How many people earn commission, how many are waiting to be paid, and how many paid sales have no seller. Amounts and names are private: send the person to Money, Commission to see them. You cannot change percentages or sales, or pay anyone.",
+  description: "How many people earn commission, how many approvals wait, how many people are waiting to be paid, and how many paid sales have no seller. Amounts and names are private: send the person to Money, Commission to see them. You cannot change rates, teams, goals or sales, approve anything, or pay anyone.",
   run: (ctx) => guarded(async () => {
-    const [people, all, missed] = await Promise.all([listSellers(ctx.workspaceId), balances(ctx.workspaceId), withoutSeller(ctx.workspaceId)]), waiting = new Set(all.filter((b) => Number(b.owed) > 0).map((b) => b.seller_id)).size;
-    return ok({ earnCommission: people.filter((p) => p.active).length, peopleWaiting: waiting, paidSalesWithoutSeller: missed.length, url: "/money?view=commission" }, `${waiting} waiting to be paid`);
+    const [people, approvals, all, missed] = await Promise.all([listSellers(ctx.workspaceId), groups(ctx.workspaceId, { status: ["pending"] }), balances(ctx.workspaceId), withoutSeller(ctx.workspaceId)]), waiting = new Set(all.filter((b) => Number(b.payable) > 0).map((b) => b.seller_id)).size;
+    return ok({ earnCommission: people.filter((p) => p.active).length, approvalsWaiting: approvals.length, peopleWaiting: waiting, paidSalesWithoutSeller: missed.length, url: "/money?view=commission" }, `${waiting} waiting to be paid`);
   }),
 });
 def({

@@ -259,7 +259,7 @@ export async function startDueCampaigns(at?: Date) {
 
 async function secretOf(ch: ChannelRow) { return ch.credentials_ciphertext ? decryptSecret(ch.credentials_ciphertext, `messaging_channel:${ch.id}`) : null; }
 
-type Due = { id: string; workspace_id: string; channel: Ch; contact_id: string | null; campaign_id: string | null; sequence_id: string | null; template_id: string | null; thread_id: string | null; purpose: "marketing" | "service"; address: string; subject: string | null; body: string; auto: boolean; token: string; invoice_id: string | null; invoice_kind: string | null; params: Record<string, string> | null; partner_message_id: string | null; booking_id: string | null; photo_asset_id: string | null; photo_for: string | null };
+type Due = { id: string; workspace_id: string; channel: Ch; contact_id: string | null; campaign_id: string | null; sequence_id: string | null; template_id: string | null; thread_id: string | null; purpose: "marketing" | "service"; address: string; subject: string | null; body: string; auto: boolean; token: string; invoice_id: string | null; invoice_kind: string | null; params: Record<string, string> | null; partner_message_id: string | null; seller_id: string | null; booking_id: string | null; photo_asset_id: string | null; photo_for: string | null };
 /** A reply that did not go out means the customer is still waiting. */
 const stillWaiting = (c: PoolClient, m: Pick<Due, "thread_id" | "invoice_kind" | "booking_id" | "photo_for">) => (m.thread_id && !m.invoice_kind && !m.booking_id && !m.photo_for ? q(`UPDATE inbox_threads SET waiting_since=COALESCE(waiting_since, last_inbound_at), status='open', updated_at=now() WHERE id=$1`, [m.thread_id], c) : Promise.resolve([]));
 
@@ -271,7 +271,7 @@ async function claimMessage(c: PoolClient, id: string, now: Date): Promise<Claim
   const ch = await q1<ChannelRow>(`SELECT * FROM messaging_channels WHERE workspace_id=$1 AND channel=$2`, [m.workspace_id, m.channel], c);
   if (!ch || ch.status !== "ready") return block("Channel not ready or paused");
   if (m.campaign_id) { const camp = await q1<{ status: string }>(`SELECT status FROM message_campaigns WHERE id=$1`, [m.campaign_id], c); if (camp?.status !== "sending") return block(`Campaign ${camp?.status ?? "missing"}`); }
-  if (!m.contact_id) return block("Contact erased");
+  if (!m.contact_id && !m.seller_id) return block("Contact erased");
   if (m.invoice_kind) { const { mayStillSend } = await import("@/payments/reminders"); const no = m.invoice_id ? await mayStillSend(c, { ...m, invoice_id: m.invoice_id }) : "The invoice was deleted"; if (no) return block(no); }
   if (m.booking_id) { const no = await (await import("@/sales/reminders")).mayStillRemind(c, m, now); if (no) return block(no); }
   let photo: { storage_key: string } | null = null;
@@ -284,9 +284,11 @@ async function claimMessage(c: PoolClient, id: string, now: Date): Promise<Claim
   if (m.auto) { const no = await (await import("./auto-reply")).mayStillAnswer(c, m, now); if (no) return block(no); }
   // A message to a business partner: a person approved exactly this text for this address, and it is checked again here.
   if (m.partner_message_id) { const no = await (await import("@/partners/service")).mayStillSendPartner(c, m.workspace_id, m.partner_message_id, m.address); if (no) return block(no); }
+  // A message to a seller about their commission: a manager asked for it with their decision, and it is checked again here.
+  if (m.seller_id) { const no = await (await import("@/payments/commission-messages")).mayStillTell(c, m); if (no) return block(no); }
   // Replies inside an open conversation are service messages answering the person; everything else needs consent.
   const isReply = Boolean(m.thread_id) && m.purpose === "service";
-  const gate = isReply || m.partner_message_id ? null : await canMessage(m.workspace_id, m.contact_id, m.channel, m.purpose, c);
+  const gate = isReply || m.partner_message_id || m.seller_id ? null : await canMessage(m.workspace_id, m.contact_id!, m.channel, m.purpose, c);
   if (gate && !gate.ok) return block(gate.reason);
   if (isReply && m.channel === "whatsapp") {
     const th = await q1<{ last_inbound_at: Date | null }>(`SELECT last_inbound_at FROM inbox_threads WHERE id=$1`, [m.thread_id], c);
@@ -299,14 +301,14 @@ async function claimMessage(c: PoolClient, id: string, now: Date): Promise<Claim
   const today = await q1<{ n: number }>(`SELECT count(*)::int n FROM outbound_messages WHERE workspace_id=$1 AND channel=$2 AND sent_at > $3::timestamptz - interval '1 day'`, [m.workspace_id, m.channel, now], c);
   if ((today?.n ?? 0) >= ch.daily_limit) { await q(`UPDATE outbound_messages SET not_before=$2::timestamptz + interval '1 hour' WHERE id=$1`, [id, now], c); return "deferred" as const; }
   const ws = (await q1<{ id: string; name: string; timezone: string }>(`SELECT id, name, timezone FROM workspaces WHERE id=$1`, [m.workspace_id], c))!;
-  const contact = (await q1<{ name: string | null; company: string | null }>(`SELECT name, company FROM contacts WHERE id=$1`, [m.contact_id], c))!;
+  const contact = (await q1<{ name: string | null; company: string | null }>(`SELECT name, company FROM contacts WHERE id=$1`, [m.contact_id], c)) ?? { name: null, company: null };
   const t = m.template_id ? await q1<{ name: string; language: string; category: string; subject: string | null; body: string; variables: string[] }>(`SELECT name, language, category, subject, body, variables FROM message_templates WHERE id=$1`, [m.template_id], c) : null;
   const live = ch.provider !== "simulated";
   if (live) try { assertLive(ch); } catch (e) { return block((e as Error).message); }
   let cost: number | null = null, category: Category | null = null, go: () => Promise<{ providerMessageId: string; simulated: boolean }>;
   const secret = await secretOf(ch);
   if (m.channel === "email") {
-    const consent = (await consentState(m.contact_id, c)).find((x) => x.channel === "email" && x.purpose === m.purpose);
+    const consent = (m.contact_id ? await consentState(m.contact_id, c) : []).find((x) => x.channel === "email" && x.purpose === m.purpose);
     const rendered = t ? renderEmail({ body: t.body, subject: t.subject ?? "", values: values(contact, ws.name), base: appBase(), token: m.token, marketing: m.purpose === "marketing", brand: ws.name, postalAddress: ch.postal_address, consentSource: consent?.source ?? null })
       : { subject: m.subject ?? "", text: m.body, html: `<p>${m.body.replace(/[&<>]/g, (x) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[x]!)}</p>`, headers: {} };
     go = () => sendEmail(ch, { to: m.address, fromName: ch.display_name, fromEmail: ch.from_email!, replyTo: ch.reply_to, subject: rendered.subject, text: rendered.text, html: rendered.html, headers: rendered.headers, tag: m.campaign_id ?? m.sequence_id ?? "reply" }, secret, m.purpose);
@@ -356,7 +358,7 @@ export async function dispatchQueue(at?: Date, batch = 50) {
     await tx(async (c) => {
       await q(`UPDATE outbound_messages SET status='sent', provider_message_id=$2, simulated=$3 WHERE id=$1`, [id, r.providerMessageId, r.simulated], c);
       await q(`INSERT INTO message_events(message_id, type, simulated) VALUES ($1,'sent',$2)`, [id, r.simulated], c);
-      await logInteraction(m.workspace_id, m.contact_id!, m.channel === "email" ? "email_sent" : "wa_sent", `${r.simulated ? "[SIMULATED] " : ""}${m.channel === "email" ? `Email "${m.subject ?? ""}"` : "WhatsApp message"} sent`, { refType: "outbound_message", refId: id }, c);
+      if (m.contact_id) await logInteraction(m.workspace_id, m.contact_id, m.channel === "email" ? "email_sent" : "wa_sent", `${r.simulated ? "[SIMULATED] " : ""}${m.channel === "email" ? `Email "${m.subject ?? ""}"` : "WhatsApp message"} sent`, { refType: "outbound_message", refId: id }, c);
       if (m.thread_id) await q(`INSERT INTO inbox_messages(thread_id, direction, body, author, outbound_id, simulated) VALUES ($1,'out',$2,'system',$3,$4)`, [m.thread_id, m.body.slice(0, 5000), id, r.simulated], c);
     });
     sent++;

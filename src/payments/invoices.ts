@@ -108,6 +108,7 @@ export async function markSent(c: PoolClient, workspaceId: string, actor: string
   await q(`UPDATE invoice_versions SET sent_at=now() WHERE invoice_id=$1 AND version=$2`, [id, i.current_version], c);
   const u = (await q1<Invoice>(`UPDATE invoices i SET sent_version=current_version, total=$2, deposit=$3, due_on=$4, plan=$5, sent_at=now(), updated_at=now(), status=CASE WHEN received=0 THEN 'sent' WHEN received < $2 THEN 'part_paid' ELSE 'paid' END WHERE id=$1 RETURNING ${COLS}`, [id, v.total, content.deposit, dueOf(content, Number(i.received)), JSON.stringify(stepsOf(content))], c))!;
   await audit({ workspaceId, actor, action: `${i.kind}.send`, entityType: "invoice", entityId: id, metadata: { version: i.current_version } }, c);
+  await (await import("./commission")).syncSale(c, id);
   return u;
 }
 export async function cancelDoc(workspaceId: string, actor: string, id: string) {
@@ -120,6 +121,7 @@ export async function cancelDocIn(c: PoolClient, workspaceId: string, actor: str
     await q(`UPDATE invoices SET status='cancelled', updated_at=now() WHERE id=$1`, [id], c);
     await audit({ workspaceId, actor, action: `${i.kind}.cancel`, entityType: "invoice", entityId: id }, c);
     await (await import("@/orders/orders")).docChanged(c, i, "cancelled", actor);
+    await (await import("./commission")).syncSale(c, id);
 }
 /** A dispute stops reminders until a person clears it. */
 export async function setDisputed(workspaceId: string, actor: string, id: string, on: boolean) {

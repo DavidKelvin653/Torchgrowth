@@ -128,3 +128,13 @@ html[data-theme="system"] .chip { border-color: var(--color-line); background: v
 html[data-theme="system"] .chip-on { border-color: var(--color-ember); background: rgba(194,65,12,.10); color: var(--color-ember); }
 html[data-theme="system"] .text-white { color: #fff; }
 }
+/* A statement on paper: dark text on white, without menus and buttons. */
+@media print {
+html[data-theme] { color-scheme: light; --color-bg: #ffffff; --color-surface: #ffffff; --color-elevated: #ffffff; --color-fg: #17181b; --color-muted: #5a606a; --color-line: #dedbd6; }
+html[data-theme] body { background: #ffffff; }
+nav, header, aside, button, .sidebar, .no-print { display: none !important; }
+/* Only the statement: the page around it shows what the business earns. */
+body:has(.paper) * { visibility: hidden; }
+body:has(.paper) .paper, body:has(.paper) .paper * { visibility: visible; }
+.paper { position: absolute; top: 0; left: 0; width: 100%; margin: 0; }
+}
