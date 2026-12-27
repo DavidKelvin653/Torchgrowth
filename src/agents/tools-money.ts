@@ -5,6 +5,7 @@ import { CURRENCIES, show, toMinor } from "@/lib/minor";
 import { createDoc, getDoc, nextAmount, owed, type ContentT } from "@/payments/invoices";
 import { MAX_PARTS, schedule, splitParts, stepsOf } from "@/lib/instalments";
 import { remind, sendDoc } from "@/payments/reminders";
+import { listRepeats, openBills } from "@/payments/bills";
 import { listDocs, moneySummary, openPromises, toReview, type ListRow } from "@/payments/records";
 import { groups, balances, listSellers, withoutSeller } from "@/payments/commission";
 import { drafts, listSlips, listStaff } from "@/payments/payroll";
@@ -73,6 +74,14 @@ def({
   run: (ctx) => guarded(async () => {
     const [people, approvals, all, missed] = await Promise.all([listSellers(ctx.workspaceId), groups(ctx.workspaceId, { status: ["pending"] }), balances(ctx.workspaceId), withoutSeller(ctx.workspaceId)]), waiting = new Set(all.filter((b) => Number(b.payable) > 0).map((b) => b.seller_id)).size;
     return ok({ earnCommission: people.filter((p) => p.active).length, approvalsWaiting: approvals.length, peopleWaiting: waiting, paidSalesWithoutSeller: missed.length, url: "/money?view=commission" }, `${waiting} waiting to be paid`);
+  }),
+});
+def({
+  id: "bills_overview", title: "Bills to pay", permission: "read", input: Empty,
+  description: "Bills the business has not paid yet: who, what for, amount left, due date and days late, and bills that repeat. Say which one to pay first. You cannot pay a bill or write one down. What the business earned is private to the owner: send them to Money, Report.",
+  run: (ctx) => guarded(async () => {
+    const [bills, repeats] = await Promise.all([openBills(ctx.workspaceId), listRepeats(ctx.workspaceId)]), late = bills.filter((b) => b.days_late > 0).length;
+    return ok({ toPay: bills.slice(0, 40).map((b) => ({ to: b.supplier, for: b.category, left: show(Number(b.amount) - Number(b.paid), b.currency), due: b.due_on, daysLate: b.days_late > 0 ? b.days_late : null })), repeating: repeats.slice(0, 40).map((r) => ({ to: r.supplier, for: r.category, amount: show(r.amount, r.currency), every: r.every })), url: "/money?view=expenses", reportUrl: "/money?view=report" }, `${bills.length} to pay, ${late} late`);
   }),
 });
 def({

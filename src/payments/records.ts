@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { q, q1 } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { notFound } from "@/lib/errors";
+import { AppError, notFound } from "@/lib/errors";
 import { CURRENCIES, plain } from "@/lib/minor";
 import { COLS, type Invoice } from "./invoices";
 import type { Payment } from "./payments";
@@ -31,11 +31,15 @@ export async function addExpense(workspaceId: string, userId: string, raw: unkno
   await audit({ workspaceId, actor: `user:${userId}`, action: "expense.add", entityType: "expense", entityId: r.id, metadata: { amount: b.amount, currency: b.currency } });
   return r;
 }
+// Pay and commission keep their own record of a payment. Taking out only the expense would leave them paid and the month too good.
+const OWN = `CASE WHEN EXISTS (SELECT 1 FROM payroll_payments p WHERE p.expense_id=e.id AND p.voided_at IS NULL) OR EXISTS (SELECT 1 FROM staff_advances a WHERE a.expense_id=e.id AND a.voided_at IS NULL) THEN 'Payroll' WHEN EXISTS (SELECT 1 FROM commission_payouts p WHERE p.expense_id=e.id AND p.voided_at IS NULL) THEN 'Commission' END`;
 export async function removeExpense(workspaceId: string, userId: string, id: string) {
+  const own = await q1<{ own: string | null }>(`SELECT ${OWN} own FROM expenses e WHERE workspace_id=$1 AND id=$2 AND removed_at IS NULL`, [workspaceId, id]);
+  if (own?.own) throw new AppError("OWN_RECORD", `Take this payment back in Money, ${own.own}`, 409);
   if (!(await q1(`UPDATE expenses SET removed_at=now() WHERE workspace_id=$1 AND id=$2 AND removed_at IS NULL RETURNING id`, [workspaceId, id]))) throw notFound("Expense");
   await audit({ workspaceId, actor: `user:${userId}`, action: "expense.remove", entityType: "expense", entityId: id });
 }
-export const listExpenses = (workspaceId: string) => q<{ id: string; spent_on: string; amount: string; currency: string; category: string; note: string | null }>(`SELECT id, to_char(spent_on,'YYYY-MM-DD') spent_on, amount, currency, category, note FROM expenses WHERE workspace_id=$1 AND removed_at IS NULL ORDER BY spent_on DESC, created_at DESC LIMIT 200`, [workspaceId]);
+export const listExpenses = (workspaceId: string) => q<{ id: string; spent_on: string; amount: string; currency: string; category: string; note: string | null; own: string | null }>(`SELECT id, to_char(spent_on,'YYYY-MM-DD') spent_on, amount, currency, category, note, ${OWN} own FROM expenses e WHERE workspace_id=$1 AND removed_at IS NULL ORDER BY spent_on DESC, created_at DESC LIMIT 200`, [workspaceId]);
 
 export const SettingsInput = z.object({ remindersOn: z.boolean(), receiptsOn: z.boolean(), reminderDays: z.array(z.number().int().min(-30).max(90)).min(1).max(6), payDetails: z.string().trim().max(500).nullable() }).strict();
 export async function saveSettings(workspaceId: string, userId: string, raw: unknown) {

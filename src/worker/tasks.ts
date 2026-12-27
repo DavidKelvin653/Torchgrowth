@@ -46,6 +46,8 @@ export const taskList: TaskList = {
   partner_tick: async () => { const r = await (await import("@/partners/service")).partnerTick(); if (r.reminders || r.renewals || r.infarate) log("info", "partners", r); },
   commission_tick: async () => { await (await import("@/payments/commission")).commissionTick(); },
   payroll_tick: async () => { await (await import("@/payments/payroll")).payrollTick(); },
+  bills_tick: async () => { await (await import("@/payments/bills")).billsTick(); },
+  report_tick: async () => { await (await import("@/payments/report")).reportTick(); },
   daily_ops: async () => {
     const checks = await checkConnections();
     const warnings = await tokenExpiryWarnings();
@@ -212,6 +214,8 @@ export const crontab = [
   "*/15 * * * * invoice_reminders ?max=1&jobKey=invoice_reminders&jobKeyMode=replace",
   "*/10 * * * * commission_tick ?max=1&jobKey=commission_tick&jobKeyMode=replace",
   "21 * * * * payroll_tick ?max=1&jobKey=payroll_tick&jobKeyMode=replace",
+  "36 * * * * bills_tick ?max=1&jobKey=bills_tick&jobKeyMode=replace",
+  "41 * * * * report_tick ?max=1&jobKey=report_tick&jobKeyMode=replace",
   "19 * * * * hosting_usage ?max=1&jobKey=hosting_usage&jobKeyMode=replace",
   "47 * * * * domain_checks ?max=1&jobKey=domain_checks&jobKeyMode=replace",
   "33 * * * * page_tests ?max=1&jobKey=page_tests&jobKeyMode=replace",

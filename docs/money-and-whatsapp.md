@@ -60,6 +60,20 @@ Signature header format, the `refund` list filter by transaction, refund event f
 - Bank account and identity numbers are not stored on purpose.
 - Not built: tax tables, pension or bank files, leave and attendance, overtime by the hour, commission inside a payslip (it has its own payment, so it is never counted twice), sending money.
 
+## Bills and the monthly report
+`src/payments/bills.ts`, `src/payments/report.ts`, the sums in `src/lib/profit.ts`, migration `055_bills_reports.sql`. Money, Expenses and Money, Report.
+- **Bills** can repeat (week, month, 3 months, year). Torch makes each one a week before it is due and tells once when it is two days away or late. A person pays and taps "I paid it today", or writes a part. A payment is a normal expense that belongs to the bill; the paid amount is always the sum of those, so removing the expense opens the bill again. More than what is left is refused. The next repeating bill starts from the last amount. Torch pays nobody.
+- **Sold** is every invoice in the month it was first sent, less refunds, plus shop sales that have no invoice. Drafts, quotes, tests and cancelled sales do not count, except money kept from a cancelled one. **Collected** is confirmed money less refunds, in the month of the payment (a refund lowers the month of its payment).
+- **Earned** = sold, less tax written on invoices, less what the sold goods cost, less costs. A bill is a cost when it arrives, not again when it is paid; one for 3 or 12 months is shared over them. Salaries and commission are costs when paid.
+- **Goods are never counted twice.** If any item in Stock has a cost, goods are a cost when sold and an expense whose name starts with stock, goods, restock or inventory is only shown. If none has, buying them is the cost. An old sale without a cost uses the one in Stock now. Sales without any cost are named on the page.
+- **"Owner took out"** (any name starting with owner or drawings) leaves the business but is not a cost.
+- **You owe** = bills left, approved pay and approved commission not paid yet, as they stood at the end of that month.
+- Currencies are never added together. Finished months are compared with the one before, with the biggest reason. A month that is not over is never compared.
+- **The report makes itself** from 7 in the morning on the 1st. `month_reports` keeps what it said; the page always works it out again and says so when the result changed later.
+- **Only the owner sees it**, also as a file: it holds what goods cost and unpaid pay. The notice holds no figure. Agents get `bills_overview` (bills, no profit).
+- An expense that belongs to payroll or commission is taken back there, not in Expenses.
+- Not built: lost or damaged stock, loans, wear of equipment, income tax, bank statements, kept-back pay still to be passed on (listed in Payroll), sending the report by email or WhatsApp.
+
 ## Reminders and promises
 Off until the owner switches them on. Days before, on, and after the due date can be changed. Paystack is asked first, and the invoice is checked again at the moment of sending. Paid, cancelled, disputed and STOP all end reminders. "I'll pay on Friday" is found by fixed rules (`src/lib/promise-date.ts`), and only suggests a date until a person confirms it.
 Outside WhatsApp's 24-hour window, the templates `invoice_sent`, `invoice_reminder` and `payment_receipt` must be approved. Messages, Templates adds them as drafts.

@@ -93,6 +93,8 @@ export const QUICK_ACTIONS: NavPage[] = [
   { href: "/pages#new", label: "Create a website, page or form", hint: "Workspace" },
   { href: "/money/new", label: "Create an invoice or quote", hint: "Workspace" },
   { href: "/money?view=commission", label: "Commission", hint: "What sellers earned from paid sales" },
+  { href: "/money?view=report", label: "Money report", hint: "What you sold, collected, owe and earned each month" },
+  { href: "/money?view=expenses", label: "Bills and expenses", hint: "What you paid and what you still have to pay" },
   { href: "/money?view=payroll", label: "Payroll", hint: "Salaries, advances and payslips" },
   { href: "/orders/new", label: "Make an order", hint: "Workspace" },
   { href: "/orders/sell", label: "Sell at the counter", hint: "Workspace" },

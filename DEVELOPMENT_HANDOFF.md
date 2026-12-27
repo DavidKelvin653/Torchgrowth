@@ -179,10 +179,13 @@ Next: details from an imported list, commission and instalments, a People depart
 
 Next: commission and instalments, a People department once there are real tools for it, a weekly owner report.
 
+## Bills, profit and the monthly report (27 Dec 2026)
+Rules in `docs/money-and-whatsapp.md`, "Bills and the monthly report". Two workers: `bills_tick`, `report_tick`. A new kind of cost or sale must be added to `monthReport`, and must count once: expenses with a `bill_id` are left out of costs because the bill already counts. Never put profit into a tool result, notice or briefing. Tests: `tests/unit/profit.test.ts`, `tests/integration/report.test.ts`, E2E T60.
+
 ## Payroll (27 Dec 2026)
 Rules in `docs/money-and-whatsapp.md`, "Payroll". Drafts are never stored: `drafts` works them out each time and a yes carries their fingerprint. Payslips are written only by `approvePay`, payments only by `recordPay`. Never put a name or an amount into a tool result, notice or audit line. Tests: `tests/unit/payroll.test.ts`, `tests/integration/payroll.test.ts`, E2E T59.
 
-Next (owner's order): expenses, profit analytics, automated financial reporting.
+Next (owner's order): expenses, profit analytics, automated financial reporting (all done).
 
 ## Commission (27 Dec 2026)
 Rules in `docs/money-and-whatsapp.md`, "Commission". `settle`, `markSent` and `cancelDocIn` call `moneyChanged` or `syncSale` with the invoice locked; anything new that changes confirmed money must do the same. Never write to `commission_entries` except through `reconcile`, `decide` and the payouts. Never put a seller's name or amount into a tool result, notice or briefing: those are read by the whole business. Tests: `tests/unit/commission.test.ts`, `tests/integration/commission.test.ts`, E2E T58.
