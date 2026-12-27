@@ -731,6 +731,21 @@ test("T57: an invoice paid in parts, from the form to the second part", async ({
   await page.goto(`/money/${i!.id}?edit=1`); await expect(page.getByLabel("Amount of part 2")).toHaveValue("1100000"); await sql(`UPDATE invoices SET test=true WHERE id=$1`, [i!.id]);
 });
 
+test("T58: commission from a paid invoice to a payment written down, on a phone", async ({ page }) => {
+  await login(page); await page.setViewportSize({ width: 360, height: 780 });
+  const fits = async () => { for (const w of [320, 360]) { await page.setViewportSize({ width: w, height: 780 }); expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0); } }, shot = (n: string) => page.screenshot({ path: `docs/screenshots/${n}.png`, fullPage: true });
+  await page.goto("/money?view=commission"); await page.getByLabel(/^Person/).selectOption(""); await page.getByLabel("Name", { exact: true }).fill("Bello Properties"); await page.getByLabel("Percentage").fill("abc"); await page.getByRole("button", { name: "Add", exact: true }).click(); await expect(page.getByText("Write a percentage such as 5 or 2.5")).toBeVisible();
+  await page.getByLabel("Percentage").fill("2.5"); await page.getByRole("button", { name: "Add", exact: true }).click(); const card = page.getByRole("article", { name: "Bello Properties" }); await expect(card.getByText("Nothing earned yet.")).toBeVisible(); await fits();
+  await page.goto("/money/new"); await page.getByLabel(/^Customer/).selectOption("new"); await page.getByLabel("Name", { exact: true }).fill("Ngozi Plot"); await page.getByLabel("WhatsApp number").fill("0803 777 5858"); await page.getByLabel("Item 1", { exact: true }).fill("Plot in Epe"); await page.getByLabel("Price each").fill("4,000,000"); await page.getByRole("button", { name: "Save invoice" }).click();
+  await page.getByLabel(/^Sold by/).selectOption({ label: "Bello Properties" }); await expect(page.getByLabel("Percentage")).toHaveValue("2.5"); await page.getByLabel("Percentage").fill("5"); await page.getByRole("button", { name: "Save", exact: true }).click(); await expect(page.getByRole("button", { name: "Save", exact: true })).toBeHidden(); await fits();
+  await page.getByRole("button", { name: "Get a link to share" }).click(); await page.getByRole("button", { name: "Record cash or transfer" }).click(); await page.getByRole("button", { name: "Record under my name" }).click(); await expect(page.getByText("Paid", { exact: true }).first()).toBeVisible();
+  await page.goto("/money?view=commission"); await expect(card.getByText("₦200,000", { exact: true }).first()).toBeVisible(); await fits();
+  await card.getByRole("button", { name: "I have paid Bello" }).click(); await fits(); await page.getByLabel("Amount paid").fill("150,000"); await card.getByRole("button", { name: "Save", exact: true }).click(); await expect(card.getByText("₦50,000", { exact: true })).toBeVisible();
+  await card.getByText("Sales and payments").click(); await expect(card.getByRole("button", { name: "Take out ₦150,000" })).toBeVisible(); expect(await card.getByRole("link", { name: "Send a summary" }).getAttribute("href")).toContain(encodeURIComponent("to be paid ₦50,000")); await fits(); await shot("commission-mobile");
+  await page.goto("/money?view=expenses"); await expect(page.getByText("Commission", { exact: true }).last()).toBeVisible();
+  await sql(`UPDATE invoices SET test=true WHERE id IN (SELECT invoice_id FROM commission_sales)`); await sql(`UPDATE expenses SET removed_at=now() WHERE category='Commission'`);
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

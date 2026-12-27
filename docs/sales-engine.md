@@ -26,7 +26,7 @@ One engine for any kind of business. An industry is a set of starting values (`s
 - Agents may find items, see free times, write down a wish and prepare a booking (`src/agents/tools-selling.ts`). They do not book, write to customers, mark items sold or change prices.
 
 ## Not done
-- Hotel nights, several staff calendars, calendar sync, videos, photos by email, negotiation, commission and instalments.
+- Hotel nights, several staff calendars, calendar sync, videos, photos by email, negotiation.
 - English and some Pidgin only. A sentence that is not in the word list needs the owner to choose the kind of business.
 - Tested with simulated WhatsApp and a simulated Meta server only. Photo upload and the reminder template were never tried with real WhatsApp.
 

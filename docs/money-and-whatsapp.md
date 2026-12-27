@@ -31,6 +31,17 @@ Signature header format, the `refund` list filter by transaction, refund event f
 - Agents may draft equal parts with `invoice_draft` when someone asked for them. `invoice_send` names every date and amount in its approval. No agent changes parts that were sent.
 - Not built: interest, credit checks, automatic card charges for parts, and holding goods or papers back until the last part.
 
+## Commission
+`src/payments/commission.ts`, migration `053_commission.sql`, Money, Commission.
+- The owner adds who earns commission (someone from the team, or a person who does not use Torch) and a percentage. Nothing else is needed: Torch finds who made each sale.
+- **Who sold it**, first match that earns commission: what a person said on the quote, the seller on the order, the person who has the customer's chat, whoever made the quote, whoever made the invoice. A manager can change it on the invoice, also the percentage of that one sale.
+- Seller, percentage and the moment it counts are copied to the sale with its first money. A new percentage, a chat given to someone else or a changed setting never touches older sales. Sales paid before a person was added earn nothing unless someone says so.
+- **Earned** = percentage of the goods after discount, without tax and delivery, for confirmed money less refunds. It counts when all is paid, or with each payment if the owner chose that. Everything is worked out from the payments each time, so a refund lowers it by itself, also below zero after a payout.
+- **Torch pays nobody.** "I have paid" writes a payout down, never above what is owed, and adds an expense without a name. It can be taken out again, with its expense.
+- **Pay is private.** Managers see everyone, anyone else only themselves (`/money?view=commission`, `/mine`). Agent chats, missions and notices are read by the whole business, so `commission_overview` and the monthly notice hold no names or amounts. The expense entry does show the amount.
+- Only the owner sets people and percentages. A manager cannot change their own sales or write down their own pay.
+- Not built: levels, targets, splitting one sale between people, tax on commission, bank transfers.
+
 ## Reminders and promises
 Off until the owner switches them on. Days before, on, and after the due date can be changed. Paystack is asked first, and the invoice is checked again at the moment of sending. Paid, cancelled, disputed and STOP all end reminders. "I'll pay on Friday" is found by fixed rules (`src/lib/promise-date.ts`), and only suggests a date until a person confirms it.
 Outside WhatsApp's 24-hour window, the templates `invoice_sent`, `invoice_reminder` and `payment_receipt` must be approved. Messages, Templates adds them as drafts.

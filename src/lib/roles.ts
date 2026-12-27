@@ -45,6 +45,7 @@ export const RULES: Rule[] = [
   { path: at("messaging/(auto-replies|voice)"), need: "owner" }, { path: at("payments/account"), need: "owner" },
   { path: at("payments"), need: "editor", ops: ["doc.create", "doc.save", "quote.invoice", "payment.check", "finder.hide"] },
   { path: at("orders"), need: "editor", ops: ["create", "change", "confirm", "progress", "sell", "step", "plan", "out"] },
+  { path: at("commission"), need: "owner", ops: ["seller.save", "counts"] },
   { path: at("packs"), need: "editor", ops: ["sizes"] },
   { path: at("sales"), need: "editor", ops: ["item.save", "photo.add", "photo.remove", "photo.first", "want.close", "book", "booking.status"] },
   { path: at("stock"), need: "editor", ops: ["change", "count"] },

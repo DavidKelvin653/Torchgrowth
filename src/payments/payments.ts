@@ -136,6 +136,7 @@ async function settle(c: PoolClient, i: Invoice) {
   // A part refund of a paid invoice does not make the customer owe money again.
   const status = got > 0 && back >= got ? "refunded" : got >= total ? "paid" : got > 0 ? "part_paid" : "sent";
   await q(`UPDATE invoices SET received=$2, refunded=$3, status=$4, paid_at=CASE WHEN $4 IN ('paid','refunded') THEN COALESCE(paid_at, $5) END, due_on=COALESCE((SELECT min((s->>'on')::date) FROM jsonb_array_elements(plan) s WHERE (s->>'upto')::bigint > $2), due_on), updated_at=now() WHERE id=$1`, [i.id, got, back, status, s.last], c);
+  if (got > Number(i.received)) await (await import("./commission")).firstMoney(c, i);
   await (await import("@/orders/orders")).docChanged(c, i, status);
   // The amount in a waiting reminder is no longer right once money came in.
   if (got > Number(i.received) || status === "paid" || status === "refunded") await q(`UPDATE outbound_messages SET status='skipped', reason='Paid before it was sent' WHERE invoice_id=$1 AND invoice_kind='reminder' AND status='queued'`, [i.id], c);

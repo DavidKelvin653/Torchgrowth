@@ -92,6 +92,7 @@ export const QUICK_ACTIONS: NavPage[] = [
   { href: "/simulator", label: "Simulate a decision", hint: "Growth" },
   { href: "/pages#new", label: "Create a website, page or form", hint: "Workspace" },
   { href: "/money/new", label: "Create an invoice or quote", hint: "Workspace" },
+  { href: "/money?view=commission", label: "Commission", hint: "What sellers earned from paid sales" },
   { href: "/orders/new", label: "Make an order", hint: "Workspace" },
   { href: "/orders/sell", label: "Sell at the counter", hint: "Workspace" },
   { href: "/approvals", label: "Review decisions", hint: "Arena" },

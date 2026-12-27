@@ -50,6 +50,7 @@ export const taskList: TaskList = {
     const cleaned = await cleanup();
     await (await import("@/workflows/service")).forgetRuns();
     await (await import("@/agents/own-memory")).forgetOld();
+    await (await import("@/payments/commission")).commissionTick();
     log("info", "daily ops", { connectionsChecked: checks.length, failedChecks: checks.filter((c) => c.ok === false).length, warnings, cleaned });
   },
   bot_dispatch: async () => {
