@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { SESSION_COOKIE, sessionFromToken } from "@/lib/auth";
 import { q1 } from "@/lib/db";
+import { SupportLine } from "@/components/support-line";
 import { LoginForm } from "./login-form";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export default async function LoginPage() {
           </div>
         </div>
         {owner?.n ? (
-          <LoginForm />
+          <><LoginForm /><SupportLine /></>
         ) : (
           <div className="text-sm text-muted">
             <p className="mb-2 font-semibold text-fg">No owner account yet.</p>

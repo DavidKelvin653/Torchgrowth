@@ -322,9 +322,10 @@ const at = (p: string) => new RegExp(`^/api/${p}$`), id = "[^/]+";
  * customers, turning things off and deleting always work. Messages and payments that come in are never affected.
  */
 const STILL: { path: RegExp; ops?: string[] }[] = [
-  { path: at("plan") }, { path: at("mine") }, { path: at("work") }, { path: at(`workspaces/${id}`) }, { path: at("notifications/read") }, { path: at("payments/account") }, { path: at("messaging/auto-replies") }, { path: at(`crm/contacts/${id}`) },
+  { path: at("plan") }, { path: at("mine") }, { path: at("help") }, { path: at("work") }, { path: at(`workspaces/${id}`) }, { path: at("notifications/read") }, { path: at("payments/account") }, { path: at("messaging/auto-replies") }, { path: at(`crm/contacts/${id}`) },
   { path: at(`.+/(cancel|pause|stop|disconnect|revoke|reconcile)`) },
-  { path: at("payments"), ops: ["doc.cancel", "doc.dispute", "remind", "payment.record", "payment.refund", "payment.void", "payment.check", "payment.review", "promise.decide", "expense.add", "expense.remove", "settings"] },
+  { path: at("payments"), ops: ["doc.cancel", "doc.dispute", "remind", "payment.record", "payment.refund", "payment.void", "payment.check", "payment.review", "promise.decide", "expense.add", "expense.remove", "bill.pay", "bill.remove", "bill.stop", "settings"] },
+  { path: at("payroll"), ops: ["paid", "paid.undo", "slip.cancel", "item.stop", "advance.undo"] }, { path: at("commission"), ops: ["paid", "paid.undo", "team.stop", "goal.stop"] },
   { path: at("sales"), ops: ["want.close", "booking.status"] },
   { path: at("orders"), ops: ["confirm", "progress", "step", "plan", "out", "tell", "cancel"] },
   { path: at("messaging"), ops: ["channel.action", "campaign.pause", "campaign.cancel", "sequence.status", "inbox.reply", "inbox.handover", "inbox.status", "ticket.create", "ticket.update"] },

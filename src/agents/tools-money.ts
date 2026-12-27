@@ -5,6 +5,7 @@ import { CURRENCIES, show, toMinor } from "@/lib/minor";
 import { createDoc, getDoc, nextAmount, owed, type ContentT } from "@/payments/invoices";
 import { MAX_PARTS, schedule, splitParts, stepsOf } from "@/lib/instalments";
 import { remind, sendDoc } from "@/payments/reminders";
+import { findHelp, plainStep } from "@/lib/help";
 import { listRepeats, openBills } from "@/payments/bills";
 import { listDocs, moneySummary, openPromises, toReview, type ListRow } from "@/payments/records";
 import { groups, balances, listSellers, withoutSeller } from "@/payments/commission";
@@ -75,6 +76,11 @@ def({
     const [people, approvals, all, missed] = await Promise.all([listSellers(ctx.workspaceId), groups(ctx.workspaceId, { status: ["pending"] }), balances(ctx.workspaceId), withoutSeller(ctx.workspaceId)]), waiting = new Set(all.filter((b) => Number(b.payable) > 0).map((b) => b.seller_id)).size;
     return ok({ earnCommission: people.filter((p) => p.active).length, approvalsWaiting: approvals.length, peopleWaiting: waiting, paidSalesWithoutSeller: missed.length, url: "/money?view=commission" }, `${waiting} waiting to be paid`);
   }),
+});
+def({
+  id: "help_guide", title: "Help guide", permission: "read", input: z.object({ question: z.string().trim().min(2).max(300) }).strict(),
+  description: "Steps from Torch's own help guide, for a question about how to do something in Torch. Give these steps as they are and never invent a button. When nothing fits, say so and send the person to Help, where they can ask a person.",
+  run: (_ctx, i) => guarded(async () => { const l = findHelp(i.question, { max: 3 }); return ok({ answers: l.map((a) => ({ title: a.title, steps: a.steps.map(plainStep), goodToKnow: (a.good ?? []).map(plainStep), url: `/help?a=${a.id}` })), askAPerson: "/help" }, l.length ? l.map((a) => a.title).join(", ") : "Nothing in the guide fits"); }),
 });
 def({
   id: "bills_overview", title: "Bills to pay", permission: "read", input: Empty,

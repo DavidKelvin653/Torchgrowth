@@ -4,7 +4,7 @@ import { formatUptime, pageContext, setupChecklist, workerStatus } from "@/lib/p
 import { InstallButton } from "@/components/pwa";
 import { q1 } from "@/lib/db";
 import { AppProvider } from "@/components/client";
-import { AreaTabs, BottomNav, CommandPalette, ProfileMenu, SearchTrigger, SideNav, WorkspaceSwitcher } from "@/components/nav";
+import { AreaTabs, BottomNav, CommandPalette, HelpLink, ProfileMenu, SearchTrigger, SideNav, WorkspaceSwitcher } from "@/components/nav";
 import { Badge } from "@/components/ui";
 import { Tour } from "@/components/tour";
 import { ROLE_INFO } from "@/lib/roles";
@@ -34,7 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Only their own customers: no menus, search, alerts or counts, because those speak about everyone.
   if (ws?.role === "staff") return (
     <AppProvider value={{ user: user.id, csrf: user.csrfToken, workspaceId: ws.id, tz: ws.timezone }}>
-      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-white/[.06] bg-bg/85 px-4 py-2.5 backdrop-blur sm:px-6"><Logo compact />{workspaces.length > 1 ? <WorkspaceSwitcher workspaces={workspaces} current={ws.id} /> : <b className="min-w-0 truncate font-semibold">{ws.name}</b>}<div className="ml-auto flex items-center gap-2"><InstallButton /><LogoutButton /></div></header>
+      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-white/[.06] bg-bg/85 px-4 py-2.5 backdrop-blur sm:px-6"><Logo compact />{workspaces.length > 1 ? <WorkspaceSwitcher workspaces={workspaces} current={ws.id} /> : <b className="min-w-0 truncate font-semibold">{ws.name}</b>}<div className="ml-auto flex items-center gap-2"><InstallButton /><HelpLink always /><LogoutButton /></div></header>
       <Connection />
       <main className="mx-auto max-w-[1280px] px-4 pb-16 pt-6 sm:px-6">{children}</main>
     </AppProvider>
@@ -99,6 +99,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <Bell size={20} />
                 {!!unread?.n && <span className="absolute right-2 top-2 grid min-w-4 place-items-center rounded-full bg-ember px-1 text-[10px] font-bold text-black">{unread.n > 9 ? "9+" : unread.n}</span>}
               </Link>
+              <HelpLink />
               <ProfileMenu email={user.email} role={ws ? ROLE_INFO[ws.role].label : "Owner"} />
             </div>
           </header>

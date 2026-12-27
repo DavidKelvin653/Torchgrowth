@@ -4,6 +4,7 @@ Last updated: 17 Dec 2026 (session 8: MVP 4 Phases A–D, Facebook Pages + TikTo
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
+Branch business-builder, help guide and support contact (27 Dec 2026): unit+integration 926/926 PASS, E2E 48/48 PASS, lint, types and build PASS; no real business has used it, no support number is entered yet; KI-1 and KI-2 still open; Yes tests NOT PASSED
 Branch business-builder, bills, profit and the monthly report (27 Dec 2026): unit+integration 913/913 PASS, E2E 47/47 PASS, lint, types and build PASS; made-up figures only, not checked by an accountant and not tried with a real business; KI-1 and KI-2 still open; Yes tests NOT PASSED
 Branch business-builder, payroll (27 Dec 2026): unit+integration 894/894 PASS, E2E 46/46 PASS (T59 again after a column was renamed), lint, types and build PASS; test data and simulated messages only, nobody was paid and no code can pay anyone; no tax rules, not reviewed by a payroll adviser; KI-1 and KI-2 still open; Yes tests NOT PASSED
 Branch business-builder, commission management (27 Dec 2026): unit+integration 880/880 PASS, E2E 45/45 PASS, lint, types and build PASS; test data, simulated payments and simulated messages only, nobody was paid and no code can pay anyone; KI-1 and KI-2 still open; Yes tests NOT PASSED

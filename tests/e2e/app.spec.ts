@@ -783,6 +783,27 @@ test("T60: a bill from added to paid, and the owner's monthly report on a phone"
   await sql(`UPDATE expenses SET removed_at=now() WHERE bill_id IS NOT NULL`); await sql(`UPDATE bills SET removed_at=now()`); await sql(`UPDATE bill_repeats SET stopped_at=now()`);
 });
 
+test("T61: a new business finds help, asks a person, and support answers, on a phone", async ({ page, browser }) => {
+  test.setTimeout(180_000); await login(page); await page.setViewportSize({ width: 360, height: 780 });
+  const fits = async (p = page) => { for (const w of [320, 360]) { await p.setViewportSize({ width: w, height: 780 }); expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0); } }, shot = (n: string) => page.screenshot({ path: `docs/screenshots/${n}.png`, fullPage: true });
+  await page.goto("/money?view=late"); await page.getByRole("button", { name: "Account menu" }).click(); await page.getByRole("menuitem", { name: /^Help/ }).click(); await expect(page.getByRole("heading", { name: "About Money" })).toBeVisible(); await fits(); await shot("help-mobile");
+  await page.getByRole("link", { name: "Record that a customer paid" }).first().click(); await expect(page.getByRole("heading", { name: "Record that a customer paid" })).toBeVisible(); await expect(page.getByText("A screenshot is not proof.")).toBeVisible(); await fits(); await shot("help-article-mobile"); await page.getByRole("link", { name: "Open Money" }).click(); await expect(page).toHaveURL(/\/money$/);
+  await page.goto("/help"); await page.getByRole("searchbox", { name: "What do you want to do?" }).fill("pay salary"); await page.getByRole("button", { name: "Search", exact: true }).click(); await expect(page.getByRole("region", { name: "Results" }).getByRole("link", { name: "Pay your staff and your sellers" })).toBeVisible();
+  // Nothing is promised, and nobody outside sees a number, before the owner saved one.
+  const out = await browser.newContext({ viewport: { width: 360, height: 780 } }), guest = await out.newPage(); await guest.goto("/login"); await expect(guest.getByRole("button", { name: "Sign in" })).toBeVisible(); await expect(guest.getByText("Message us on WhatsApp")).toHaveCount(0);
+  await page.goto("/help/desk"); const contact = page.getByRole("region", { name: "Support contact" }); await contact.getByLabel("Support number on WhatsApp").fill("12"); await contact.getByRole("button", { name: "Save support contact" }).click(); await expect(contact.getByText(/Check the WhatsApp number/)).toBeVisible();
+  await contact.getByLabel("Support number on WhatsApp").fill("0803 111 2222"); await contact.getByLabel("Answer within (open hours)").fill("4"); await contact.getByRole("button", { name: "Save support contact" }).click(); await expect(contact.getByText("We answer within 4 hours while we are open: Monday to Friday, 09:00 to 17:00.")).toBeVisible(); await fits();
+  await guest.reload(); await expect(guest.getByRole("link", { name: "Message us on WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/2348031112222\?text=/); await fits(guest);
+  await page.goto("/help?from=%2Fmoney"); const person = page.getByRole("region", { name: "Ask a person" }); await expect(person.getByRole("link", { name: "Message us on WhatsApp" })).toHaveAttribute("href", /Page%3A%20Money/);
+  await person.getByLabel("Your question").fill("How do I send an invoice to a customer abroad?"); await expect(person.getByRole("link", { name: "Send an invoice" })).toBeVisible(); await person.getByRole("button", { name: "Send question" }).click(); await expect(person.getByText("Sent. The answer comes to this page.")).toBeVisible();
+  const mine = page.getByRole("region", { name: "Your questions" }); await expect(mine.getByText(/^Answer by/)).toBeVisible(); await fits();
+  await page.goto("/help/desk"); const row = page.getByRole("article", { name: /^Question from/ }).first(); await expect(row.getByText("How do I send an invoice to a customer abroad?")).toBeVisible(); await expect(row.getByText(/on Money/)).toBeVisible(); await fits(); await shot("support-desk-mobile"); await row.getByLabel("Your answer").fill("Make the invoice as usual and send the link."); await row.getByRole("button", { name: "Send answer" }).click(); await expect(page.getByText("Nobody is waiting for you.")).toBeVisible(); await expect(page.getByText("In the last 30 days you answered 1 of 1 in the promised time.")).toBeVisible();
+  await page.goto("/help"); await expect(mine.getByText("Make the invoice as usual and send the link.")).toBeVisible(); await expect(mine.getByText("Answered")).toBeVisible(); await mine.getByRole("button", { name: "This is solved" }).click(); await expect(page.getByText("Solved (1)")).toBeVisible();
+  // The desk belongs to the owner of this installation. Anyone else, also the owner of a business, gets nothing.
+  await sql(`UPDATE users SET role='member' WHERE email='owner@e2e.test'`); await page.goto("/help"); await expect(page.getByRole("link", { name: /^Questions from businesses/ })).toHaveCount(0); expect((await page.goto("/help/desk"))!.status()).toBe(404); await sql(`UPDATE users SET role='owner' WHERE email='owner@e2e.test'`);
+  await sql(`DELETE FROM system_settings WHERE key='support'`); await sql(`DELETE FROM support_questions`); await out.close();
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

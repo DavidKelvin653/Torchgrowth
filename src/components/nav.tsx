@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ChartNoAxesCombined, ChevronDown, Flame, LayoutGrid, LogOut, Monitor, Moon, Pin, PinOff, Rocket, Search, Sun } from "lucide-react";
+import { Bot, ChartNoAxesCombined, ChevronDown, CircleHelp, Flame, LayoutGrid, LogOut, Monitor, Moon, Pin, PinOff, Rocket, Search, Sun } from "lucide-react";
 import { ACCOUNT_PAGES, ALL_PAGES, AREAS, QUICK_ACTIONS, areaOf, isActive, type Area } from "@/lib/nav-map";
 import { cn } from "./ui";
 import { useApi } from "./client";
@@ -14,6 +14,11 @@ const OPEN_PALETTE = "torch:palette";
 const PINS_CHANGED = "torch:pins";
 export const openPalette = () => window.dispatchEvent(new Event(OPEN_PALETTE));
 
+const helpHref = (path: string) => (path.startsWith("/help") ? "/help" : `/help?from=${encodeURIComponent(path)}`);
+/** Help about the page you are on. On a phone it is in the account menu, except for people without that menu. */
+export function HelpLink({ always = false }: { always?: boolean }) {
+  return <Link href={helpHref(usePathname())} aria-label="Help" className={cn("size-11 place-items-center rounded-full text-muted hover:bg-elevated hover:text-fg", always ? "grid" : "hidden sm:grid")}><CircleHelp size={20} aria-hidden /></Link>;
+}
 /** Desktop and tablet: five destinations, then the owner's pins. */
 export function SideNav({ pins, decisions }: { pins: string[]; decisions: number }) {
   const path = usePathname();
@@ -149,7 +154,8 @@ export function CommandPalette() {
     const has = (...x: string[]) => !t || x.some((v) => v.toLowerCase().includes(t));
     const actions = QUICK_ACTIONS.filter((a) => has(a.label)).map((a) => ({ key: `a:${a.label}`, label: a.label, detail: a.hint, href: a.href, group: "Actions" }));
     const pages = ALL_PAGES.filter((p) => has(p.label, p.hint, p.area)).map((p) => ({ key: `p:${p.href}`, label: p.label, detail: t ? p.hint : p.area, href: p.href, group: "Go to" }));
-    return [...actions, ...(t.length >= 2 ? hits : []), ...pages].slice(0, 40);
+    const help = t.length >= 3 ? [{ key: "help", label: `Help with “${term.trim()}”`, detail: "Help guide", href: `/help?q=${encodeURIComponent(term.trim())}`, group: "Help" }] : [];
+    return [...actions, ...(t.length >= 2 ? hits : []), ...pages].slice(0, 39).concat(help);
   }, [term, hits]);
   if (!open) return null;
   const go = (r?: Row) => { if (!r) return; close(); router.push(r.href); };
@@ -233,7 +239,7 @@ export function ProfileMenu({ email, role }: { email: string; role: string }) {
       {open && (
         <div role="menu" className="card absolute right-0 top-12 z-50 w-64 p-2">
           <p className="truncate px-3 py-2 text-xs text-muted" title={email}>Signed in as<br /><span className="text-sm text-fg">{email}</span></p>
-          {ACCOUNT_PAGES.map((p) => <Link key={p.href} role="menuitem" href={p.href} aria-current={isActive(path, p.href) ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-10 items-center rounded-[10px] px-3 text-sm hover:bg-elevated aria-[current]:text-ember">{p.label}</Link>)}
+          {ACCOUNT_PAGES.map((p) => <Link key={p.href} role="menuitem" href={p.href === "/help" ? helpHref(path) : p.href} aria-current={isActive(path, p.href) ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-10 items-center rounded-[10px] px-3 text-sm hover:bg-elevated aria-[current]:text-ember">{p.label}</Link>)}
           <button role="menuitem" onClick={() => { setOpen(false); startTour(); }} className="flex min-h-10 w-full items-center rounded-[10px] px-3 text-left text-sm hover:bg-elevated">Walkthrough</button>
           <ThemePicker />
           <button role="menuitem" className="flex min-h-11 w-full items-center gap-2 rounded-[10px] px-3 text-left text-sm text-ember hover:bg-elevated"

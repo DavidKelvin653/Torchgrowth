@@ -28,7 +28,7 @@ describe("the Own customers role", () => {
   });
   it("only routes on this list open the door to it", () => {
     const open: string[] = [], walk = (d: string) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/\.tsx?$/.test(f.name) && /undefined, true\)|staff: true/.test(fs.readFileSync(p, "utf8"))) open.push(p); } }; walk("src/app");
-    expect(open.sort()).toEqual(["src/app/(app)/layout.tsx", "src/app/(app)/mine/page.tsx", "src/app/api/messaging/media/[id]/route.ts", "src/app/api/mine/route.ts", "src/app/api/workspaces/select/route.ts"]);
+    expect(open.sort()).toEqual(["src/app/(app)/help/page.tsx", "src/app/(app)/layout.tsx", "src/app/(app)/mine/page.tsx", "src/app/api/help/route.ts", "src/app/api/messaging/media/[id]/route.ts", "src/app/api/mine/route.ts", "src/app/api/workspaces/select/route.ts"]);
     // Membership read in any other way would go around the door. Each of these leaves the role out or only counts people.
     const direct: string[] = [], scan = (d: string) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) scan(p); else if (/\.tsx?$/.test(f.name) && /(FROM|JOIN) workspace_members/.test(fs.readFileSync(p, "utf8"))) direct.push(p); } }; scan("src");
     for (const p of direct) expect(["src/agents/mentions.ts", "src/app/(app)/messaging/page.tsx", "src/app/api/assets/[id]/file/route.ts", "src/domain/brands.ts", "src/domain/connections.ts", "src/domain/export-all.ts", "src/domain/plan-limits.ts", "src/domain/team.ts", "src/lib/api.ts", "src/lib/workspace.ts", "src/market/service.ts", "src/messaging/auto-reply.ts", "src/messaging/inbox.ts"], p).toContain(p);

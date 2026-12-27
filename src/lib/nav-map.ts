@@ -73,6 +73,7 @@ export const AREAS: Area[] = [
 
 /** Account menu: configuration, not daily work. */
 export const ACCOUNT_PAGES: NavPage[] = [
+  { href: "/help", label: "Help", hint: "How to do things in Torch, and how to ask a person" },
   { href: "/settings", label: "Settings", hint: "Account, workspace and emergency stop" },
   { href: "/people", label: "People", hint: "Invite your team and set roles" },
   { href: "/connections", label: "Connected accounts", hint: "Social accounts and permissions" },

@@ -179,6 +179,11 @@ Next: details from an imported list, commission and instalments, a People depart
 
 Next: commission and instalments, a People department once there are real tools for it, a weekly owner report.
 
+## Help guide and support (27 Dec 2026)
+Rules in `docs/help-and-support.md`. Migration `056_support.sql`, worker `support_tick`, tool `help_guide` (Commander). Tests: `tests/unit/help.test.ts`, `tests/integration/support.test.ts`, E2E T61. Bills, payroll and commission that were already agreed can now also be recorded as paid after a plan ended (`src/domain/plans.ts`).
+
+Next: rest of spec Part 6 (privacy notice, reliability, real AI testing).
+
 ## Bills, profit and the monthly report (27 Dec 2026)
 Rules in `docs/money-and-whatsapp.md`, "Bills and the monthly report". Two workers: `bills_tick`, `report_tick`. A new kind of cost or sale must be added to `monthReport`, and must count once: expenses with a `bill_id` are left out of costs because the bill already counts. Never put profit into a tool result, notice or briefing. Tests: `tests/unit/profit.test.ts`, `tests/integration/report.test.ts`, E2E T60.
 

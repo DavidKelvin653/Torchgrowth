@@ -225,7 +225,7 @@ Leave clinics until later, because they bring sensitive health records and stric
 - [ ] **Assigned chats:** some staff should see only their own customers. Built: the "Own customers" role, enforced on the server (`docs/access-and-export.md`).
 - [ ] **Data protection:** (full download built) privacy notice, export, deletion, retention rules and a review against Nigerian law by a qualified adviser.
 - [ ] **Reliability:** tested backups that include uploaded files, monitoring, error alerts and a status page.
-- [ ] **Support:** a help guide, WhatsApp support line and a clear response time.
+- [ ] **Support:** (built; the owner still has to enter the number and answer time) a help guide, WhatsApp support line and a clear response time.
 - [ ] **Real AI testing:** measure quality, speed and cost with a live model. Agents have only been tested with simulated ones.
 
 **Yes test:** a new business owner sets up and sends an invoice in under one hour without your help.
