@@ -15,7 +15,8 @@ tar -C "$WORK" -xf "$WORK/bundle.tar"
 if [ "$(psql "$DATABASE_URL" -tAc "select count(*) from information_schema.tables where table_schema='public'")" != "0" ]; then
   echo "Refusing to restore into a non-empty database" >&2; exit 1
 fi
-pg_restore --no-owner --no-privileges --exit-on-error -d "$DATABASE_URL" "$WORK/db.dump"
+# As SQL, because a newer pg_restore sets transaction_timeout, which a database before version 17 refuses.
+pg_restore --no-owner --no-privileges -f - "$WORK/db.dump" | sed '1,60{/^SET transaction_timeout = 0;$/d}' | psql "$DATABASE_URL" -Xq -v ON_ERROR_STOP=1 -o /dev/null
 mkdir -p "$ASSET_ROOT"
 if [ -f "$WORK/assets.tar" ]; then tar -C "$ASSET_ROOT" -xf "$WORK/assets.tar"; elif [ -d "$WORK/files" ]; then cp -a "$WORK/files/." "$ASSET_ROOT/"; fi
 psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 <<'SQL'

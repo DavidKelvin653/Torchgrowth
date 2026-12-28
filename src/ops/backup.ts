@@ -120,7 +120,8 @@ async function rehearse(id: string, dump: string, want: Print): Promise<{ ok: bo
   try { await pool().query(`CREATE DATABASE ${name} TEMPLATE template0`); } catch (e) { if ((e as { code?: string }).code === "42501") return { ok: false, note: "The database account may not create a test database, so putting it back was not tried" }; throw e; }
   try {
     await q(`UPDATE backups SET scratch_db=$2 WHERE id=$1`, [id, name]);
-    await run(await tool("pg_restore"), ["--no-owner", "--no-privileges", "--exit-on-error", "-d", name, dump], pgEnv(url, name));
+    // As SQL, because a newer pg_restore sets transaction_timeout, which a database before version 17 refuses. Same as scripts/restore.sh.
+    await run("bash", ["-c", `set -o pipefail; "$1" --no-owner --no-privileges -f - "$3" | sed '1,60{/^SET transaction_timeout = 0;$/d}' | "$2" -Xq -v ON_ERROR_STOP=1 -o /dev/null`, "restore", await tool("pg_restore"), await tool("psql"), dump], pgEnv(url, name));
     const u = new URL(url); u.pathname = `/${name}`; const c = new pg.Client({ connectionString: u.toString() }); await c.connect();
     try { const bad = differs(want, await fingerprint(c as unknown as Queryable)); if (bad.length) throw new Error(`Put back into an empty database, ${bad.length} tables were different: ${bad.slice(0, 5).join(", ")}`); } finally { await c.end(); }
     return { ok: true, note: null };

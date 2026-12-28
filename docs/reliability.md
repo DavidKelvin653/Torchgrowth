@@ -13,7 +13,7 @@ Everything here is about the installation, so only its owner sees it: Settings >
 - **Two disks:** the website and the worker must share `ASSET_ROOT`. Some hosts, Railway among them, attach a volume to one service only. Torch notices (`src/ops/storage.ts`), alerts the owner, and then the website makes the backups because the uploads are there. Files that only the worker has are then counted as missing. The cure is one service that runs both, or shared storage.
 
 ## Putting a backup back
-`DATABASE_URL=<empty database> ASSET_ROOT=<folder> BACKUP_PASSPHRASE=<recovery key> scripts/restore.sh <file>`. It refuses a database that is not empty. In the restored copy sending is stopped and backups are paused, so a test copy cannot write to customers or replace the real copies. When it is the real Torch: resume sending on the dashboard and tap "This is my real Torch. Start backups".
+`DATABASE_URL=<empty database> ASSET_ROOT=<folder> BACKUP_PASSPHRASE=<recovery key> scripts/restore.sh <file>`. It refuses a database that is not empty. The PostgreSQL programs may be newer than the database, not older. In the restored copy sending is stopped and backups are paused, so a test copy cannot write to customers or replace the real copies. When it is the real Torch: resume sending on the dashboard and tap "This is my real Torch. Start backups".
 
 ## Alerts (`src/ops/alerts.ts`, `errors.ts`, `push.ts`)
 - One notice when something starts, one when it is over, and again after a day (a week for slow matters) while it goes on. In Torch, and on every phone where the owner turned alerts on (Web Push, free, no outside account).
