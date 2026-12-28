@@ -6,6 +6,15 @@
 - A new feature gets an article, or a step in one. Write nothing Torch does not do.
 - `staff: true` marks articles for someone who sees only their own customers. They see no others.
 
+## Learn by doing
+Guided lessons on the real pages: `src/lib/lessons.ts` (the steps), `src/components/tour.tsx` (the light and the words), `user_prefs.lessons` (the ticks). They start from `/help`, from a guide article with the same id, and from `/start`.
+- A lesson never taps, types, saves or sends anything. It waits for the person, and moves on when they did it.
+- What is on the page decides the step, not a counter: `pick` skips what is already done and returns to a button whose save was refused.
+- The dim layer lets every tap through. Closing is one tap or Escape. A reload keeps the place.
+- Lessons that make something practise with the "test" tick of that form. Where the result is real (first invoice, expense), the step says so.
+- Buttons are found by their words. A renamed button fails `tests/unit/help.test.ts`, and T62 and T63 go through the lessons on the real pages.
+- A tick means the person finished the lesson. No points or prizes that stand for nothing.
+
 ## Asking a person
 - The owner of the installation saves a WhatsApp number, opening hours and an answer time on `/help/desk` (`system_settings`, key `support`). Until then no number and no answer time is shown anywhere.
 - The number appears on `/help` and, for people who cannot sign in, on the sign-in, sign-up and new-password pages. The WhatsApp text holds the business name and page name only. The person sends it.

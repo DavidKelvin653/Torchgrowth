@@ -16,7 +16,7 @@ function Step({ w, manage }: { w: Work; manage: boolean }) {
   if (gone) return null;
   if (done) return <li className="py-4"><p role="status">{done.sent ? "Done." : `Saved, but Torch did not send it. ${done.reason ?? ""}`}{done.href && <> <Link className="underline" href={done.href}>Open</Link></>}</p>{done.share && <Button asChild className="mt-2"><a target="_blank" rel="noreferrer" href={share(done.share)}>Send from your own WhatsApp</a></Button>}</li>;
   const ok = async () => { const r = await op("approve", { id: w.id, ...(text !== null ? { text } : {}), photos }, false); if (r) setDone(r as unknown as Done); };
-  return <li className="grid gap-2 py-4">
+  return <li className="grid grid-cols-[minmax(0,1fr)] gap-2 py-4">
     <h3 className="font-medium">{say(w)}{w.practice && <Badge className="ml-2">Practice</Badge>}</h3>
     {w.said && <p className="line-clamp-4 whitespace-pre-line break-words text-sm text-muted">“{w.said}”</p>}
     {w.items && <p className="whitespace-pre-line break-words">{w.items}</p>}

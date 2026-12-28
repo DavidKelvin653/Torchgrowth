@@ -2,12 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ARTICLES, GROUPS, findHelp, helpFor } from "@/lib/help";
+import { LESSONS, isOn, pick } from "@/lib/lessons";
 import { ALL_PAGES } from "@/lib/nav-map";
 import { answerBy, daysText, promiseText } from "@/lib/support-time";
 
 const app = (() => { const out: string[] = [], walk = (d: string) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { if (!p.includes("/help")) walk(p); } else if (/\.tsx?$/.test(f.name)) out.push(fs.readFileSync(p, "utf8")); } }; walk("src/app"); walk("src/components"); out.push(fs.readFileSync("src/lib/roles.ts", "utf8")); return out.join("\n").replace(/&apos;/g, "'"); })();
+/** Buttons whose words are put together in the code. */
+const BUILT: Record<string, string> = { "Save invoice": "`Save ${kind}`" };
 /** The text of a button, tab, title or field: whole, between the marks that end a text in the code. */
-const shown = (l: string) => new RegExp(`[>"}\`]\\s*${l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[<"{\`]`).test(app);
+const shown = (l: string) => (BUILT[l] ? app.includes(BUILT[l]) : false) || new RegExp(`[>"}\`]\\s*${l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[<"{\`]`).test(app);
 
 describe("the help guide", () => {
   it("names only buttons, tabs and fields that are really in the app", () => {
@@ -26,6 +29,17 @@ describe("the help guide", () => {
   });
   it("shows help for the page someone came from, and nothing for a strange address", () => {
     expect(helpFor("/money/abc-1?x=1").map((a) => a.id)).toContain("paid"); expect(helpFor("/").map((a) => a.id)).toEqual(["agents"]); expect(helpFor("https://evil.test/money")).toEqual([]); expect(helpFor(undefined)).toEqual([]); expect(helpFor("/moneybag")).toEqual([]);
+  });
+});
+describe("guided lessons", () => {
+  const step = (on: string) => ({ on, title: "", text: "" }), there = (...l: number[]) => (n: number) => l.includes(n), five = [0, 1, 2, 3, 4].map(() => step("/a"));
+  it("light only things that are in the app, on real pages", () => {
+    for (const l of LESSONS) for (const s of l.steps) { const p = s.on.replace("/*", "/[id]").replace("/money/new", "/money/[id]"); expect(fs.existsSync(`src/app/(app)${p}/page.tsx`), s.on).toBe(true); if (typeof s.find?.text === "string") expect(shown(s.find.text) || app.includes(`"${s.find.text}"`) || app.includes(s.find.text.replace(/ \d$/, " {n + 1}")) || app.includes(s.find.text.replace(/ \d$/, " ${n + 1}")) || app.includes(s.find.text), `${l.id}: ${s.find.text}`).toBe(true); }
+    expect(new Set(LESSONS.map((l) => l.id)).size).toBe(LESSONS.length);
+  });
+  it("follow the page: skip what is done, go back when a save was refused, and wait first", () => {
+    expect(pick(five, 1, there(1, 3), false)).toBe(1); expect(pick(five, 1, there(3), false)).toBeNull(); expect(pick(five, 1, there(3, 4), true)).toBe(3); expect(pick(five, 3, there(0, 2), true)).toBe(2); expect(pick(five, 3, there(), true)).toBeNull();
+    expect([isOn("/money", "/money"), isOn("/money/x", "/money"), isOn("/money/x", "/money/*"), isOn("/money/", "/money/*"), isOn("/moneybag", "/money/*")]).toEqual([true, false, true, false, false]);
   });
 });
 describe("the promised time", () => {

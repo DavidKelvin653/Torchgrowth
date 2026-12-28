@@ -128,6 +128,12 @@ html[data-theme="system"] .chip { border-color: var(--color-line); background: v
 html[data-theme="system"] .chip-on { border-color: var(--color-ember); background: rgba(194,65,12,.10); color: var(--color-ember); }
 html[data-theme="system"] .text-white { color: #fff; }
 }
+/* Guided lessons: everything but the lit part is dim. */
+.lesson-light { box-shadow: 0 0 0 3px var(--color-ember), 0 0 0 9999px rgba(0,0,0,.62); animation: lesson-pulse 1.4s ease-in-out infinite; }
+.lesson-hand { animation: lesson-tap 1s ease-in-out infinite; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6)); }
+@keyframes lesson-pulse { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--color-ember) 65%, transparent), 0 0 0 9999px rgba(0,0,0,.62); } }
+@keyframes lesson-tap { 50% { transform: translateY(8px) scale(.92); } }
+@media (prefers-reduced-motion: reduce) { .lesson-light, .lesson-hand { animation: none; } }
 /* A statement on paper: dark text on white, without menus and buttons. */
 @media print {
 html[data-theme] { color-scheme: light; --color-bg: #ffffff; --color-surface: #ffffff; --color-elevated: #ffffff; --color-fg: #17181b; --color-muted: #5a606a; --color-line: #dedbd6; }

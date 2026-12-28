@@ -4,6 +4,7 @@ import { q } from "@/lib/db";
 import { requireWs } from "@/lib/page";
 import { atLeast } from "@/lib/roles";
 import { setupOf, shareOf, steps } from "@/domain/setup";
+import { ShowMe } from "@/components/tour";
 import { PageHeader } from "@/components/ui";
 import { ItemsImport } from "../import/ui";
 import { FactsForm, FirstInvoice, PayForm, Share } from "./ui";
@@ -23,6 +24,7 @@ export default async function Start() {
   ];
   return <>
     <PageHeader title={at < 0 ? "You are ready" : `Welcome, ${ws.name}`} subtitle={at < 0 ? "Your day starts on the Today page. Everything below can wait." : "Three steps, and you can be paid. You can stop and continue any time."} />
+    {at >= 0 && manage && <div className="mt-5"><ShowMe id="start">Show me, step by step</ShowMe></div>}
     <ol className="mt-8 max-w-3xl">{list.map((x, n) => <li key={x.label} className="border-t border-line py-5" aria-current={n === at ? "step" : undefined}>
       <div className="flex items-center gap-3"><span aria-hidden className={`grid size-8 shrink-0 place-items-center rounded-full text-sm font-semibold ${x.done ? "bg-ok/15 text-ok" : n === at ? "bg-ember text-black" : "border border-line text-muted"}`}>{x.done ? <Check size={16} /> : n + 1}</span><h2 className={`text-lg font-semibold ${!x.done && n !== at ? "text-muted" : ""}`}>{x.label}</h2>{x.done && <span className="ml-auto min-w-0 truncate text-sm text-muted">{about[n]}</span>}</div>
       {n === at && (manage ? <div className="mt-5 sm:pl-11">{body[n]}</div> : <p className="mt-3 text-muted sm:pl-11">A manager can do this step.</p>)}

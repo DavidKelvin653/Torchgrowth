@@ -45,7 +45,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // A business that joined by itself gets its own three steps, not the set-up of this installation.
   const guest = ws ? await setupOf(ws.id) : null, own = Boolean(guest?.signedUp), plan = own ? await planOf(ws!.id) : null, notice = planNotice(plan), checklist = ws ? (own ? steps(guest!) : await setupChecklist(ws.id)) : [];
   const done = checklist.filter((c) => c.done).length;
-  const prefs = await q1<{ pins: string[]; tour_done: boolean }>(`SELECT pins, tour_done FROM user_prefs WHERE user_id=$1`, [user.id]);
+  const prefs = await q1<{ pins: string[]; tour_done: boolean; lessons: string[] }>(`SELECT pins, tour_done, lessons FROM user_prefs WHERE user_id=$1`, [user.id]);
   const pins = prefs?.pins ?? [];
   const decisions = ws ? (await q1<{ n: number }>(`SELECT ((SELECT count(*) FROM agent_approvals WHERE workspace_id=$1 AND status='pending' AND expires_at > now()) + (SELECT count(*) FROM proposals WHERE workspace_id=$1 AND status='pending' AND expires_at > now()))::int n`, [ws.id]))!.n : 0;
   const project = ws ? await q1<{ id: string; name: string; launch_at: Date; published: boolean; status: string; product: string }>(
@@ -108,7 +108,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </div>
       <CommandPalette />
-      {ws && <Tour done={prefs?.tour_done ?? own} />}
+      {ws && <Tour offer={!(prefs?.tour_done ?? own)} done={prefs?.lessons ?? []} role={ws.role} />}
       <BottomNav decisions={decisions} />
     </AppProvider>
   );

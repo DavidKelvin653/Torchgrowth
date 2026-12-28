@@ -179,6 +179,9 @@ Next: details from an imported list, commission and instalments, a People depart
 
 Next: commission and instalments, a People department once there are real tools for it, a weekly owner report.
 
+## Guided lessons (27 Dec 2026)
+Rules in `docs/help-and-support.md`, "Learn by doing". Migration `057_lessons.sql`. The old five-stop walkthrough is now the lesson "Meet your agents". Tests: T62, T63 and `tests/unit/help.test.ts`.
+
 ## Help guide and support (27 Dec 2026)
 Rules in `docs/help-and-support.md`. Migration `056_support.sql`, worker `support_tick`, tool `help_guide` (Commander). Tests: `tests/unit/help.test.ts`, `tests/integration/support.test.ts`, E2E T61. Bills, payroll and commission that were already agreed can now also be recorded as paid after a plan ended (`src/domain/plans.ts`).
 

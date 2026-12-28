@@ -12,7 +12,7 @@ let owner: string, home: string, ws: string, kemi: string;
 const person = async (email: string) => (await q1<{ id: string }>(`INSERT INTO users(email, password_hash, role) VALUES ($1,'x','member') RETURNING id`, [email]))!.id;
 const hours = { whatsapp: "0803 111 2222", days: [1, 2, 3, 4, 5, 6, 7], opens: "00:00", closes: "23:59", replyHours: 4 };
 const send = async (body = "How do I add my price list?", page: string | null = "/money/7f?customer=0803") => { const id = randomUUID(); await ask(ws, kemi, { id, body, page }); return id; };
-const notices = async (w: string) => (await q<{ message: string }>(`SELECT message FROM notifications WHERE workspace_id=$1 AND kind='support' ORDER BY id`, [w])).map((n) => n.message);
+const notices = async (w: string) => (await q<{ message: string }>(`SELECT message FROM notifications WHERE workspace_id=$1 AND kind='support' ORDER BY created_at`, [w])).map((n) => n.message);
 beforeEach(async () => { await resetDb(); owner = await seedOwner(); home = await seedWorkspace(owner, "Torch home", "Africa/Lagos"); kemi = await person("kemi@x.test"); ws = await seedWorkspace(kemi, "Kemi Styles", "Africa/Lagos"); });
 
 describe("the support contact", () => {
