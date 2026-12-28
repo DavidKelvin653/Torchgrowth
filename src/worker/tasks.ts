@@ -47,6 +47,10 @@ export const taskList: TaskList = {
   commission_tick: async () => { await (await import("@/payments/commission")).commissionTick(); },
   payroll_tick: async () => { await (await import("@/payments/payroll")).payrollTick(); },
   bills_tick: async () => { await (await import("@/payments/bills")).billsTick(); },
+  // On a developer's machine backups and checks would only be noise; there a person starts them by hand.
+  backup_tick: async () => { if (process.env.NODE_ENV !== "production") return; const r = await (await import("@/ops/storage")).workerNight(); if (r) log("info", "backup", { result: r }); },
+  backup_now: async () => { await (await import("@/ops/storage")).workerNow(); },
+  health_tick: async () => { if (process.env.NODE_ENV !== "production") return; await (await import("@/ops/health")).sample(); },
   report_tick: async () => { await (await import("@/payments/report")).reportTick(); },
   support_tick: async () => { await (await import("@/domain/support")).supportTick(); },
   daily_ops: async () => {
@@ -218,6 +222,8 @@ export const crontab = [
   "36 * * * * bills_tick ?max=1&jobKey=bills_tick&jobKeyMode=replace",
   "41 * * * * report_tick ?max=1&jobKey=report_tick&jobKeyMode=replace",
   "*/10 * * * * support_tick ?max=1&jobKey=support_tick&jobKeyMode=replace",
+  "*/30 * * * * backup_tick ?max=1&jobKey=backup_tick&jobKeyMode=replace",
+  "*/5 * * * * health_tick ?max=1&jobKey=health_tick&jobKeyMode=replace",
   "19 * * * * hosting_usage ?max=1&jobKey=hosting_usage&jobKeyMode=replace",
   "47 * * * * domain_checks ?max=1&jobKey=domain_checks&jobKeyMode=replace",
   "33 * * * * page_tests ?max=1&jobKey=page_tests&jobKeyMode=replace",

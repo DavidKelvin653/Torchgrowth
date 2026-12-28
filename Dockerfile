@@ -1,8 +1,11 @@
 # One image runs either the web app or the worker (see docker-compose.yml).
 FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NEXT_TELEMETRY_DISABLED=1
+# Backups need the client of the same version as the database; Debian 12 has only 15, which refuses newer servers.
 RUN corepack enable && apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg postgresql-client openssl ca-certificates tini \
+ && apt-get install -y --no-install-recommends ffmpeg openssl ca-certificates tini postgresql-common \
+ && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+ && apt-get install -y --no-install-recommends postgresql-client-16 postgresql-client-17 postgresql-client-18 \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 

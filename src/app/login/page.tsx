@@ -21,7 +21,7 @@ export default async function LoginPage() {
           </div>
         </div>
         {owner?.n ? (
-          <><LoginForm /><SupportLine /></>
+          <><LoginForm /><SupportLine /><p className="mt-2 text-sm text-muted"><a className="inline-flex min-h-11 items-center underline underline-offset-2" href="/status">Does Torch work right now?</a></p></>
         ) : (
           <div className="text-sm text-muted">
             <p className="mb-2 font-semibold text-fg">No owner account yet.</p>

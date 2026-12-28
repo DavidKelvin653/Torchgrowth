@@ -1,6 +1,14 @@
 name: CI
 on: [push, pull_request]
 jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The server image has every program that backups need
+        run: |
+          docker build --target base -t torch-base .
+          docker run --rm torch-base sh -c 'set -e; for v in 16 17 18; do /usr/lib/postgresql/$v/bin/pg_dump --version; /usr/lib/postgresql/$v/bin/pg_restore --version; done; tar --version | head -1; openssl version; ffmpeg -version | head -1'
   test:
     runs-on: ubuntu-latest
     services:

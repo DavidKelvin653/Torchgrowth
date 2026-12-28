@@ -30,13 +30,16 @@ Dashboard → **Emergency stop** holds every future send across all workspaces i
 If the worker was down, overdue posts older than `SCHEDULE_GRACE_MINUTES` (default 60) are marked `MISSED` with a notification. They are never caught up automatically, to avoid a burst of posts.
 
 ## Backup and restore
+Torch makes, tests and keeps a backup every night by itself: `docs/reliability.md`. By hand:
 - Backup: `BACKUP_PASSPHRASE=… DATABASE_URL=… ASSET_ROOT=… scripts/backup.sh ./backups` writes an AES-256 encrypted bundle (pg_dump + assets) and a SHA-256 checksum. Copy backups off the server. The passphrase and `TOKEN_ENCRYPTION_KEY` are **not** in the backup: keep them in your password manager.
 - Restore (into an EMPTY database): `scripts/restore.sh <file>.tar.enc`. The restored instance has publishing **stopped** until you resume it, so a restore or test copy can never post.
-- Tested 14 Dec 2026: restore into an isolated DB reproduced all posts, campaigns, occurrences and asset files; refused a non-empty target and a wrong passphrase.
+- `BACKUP_PASSPHRASE` is the recovery key for a backup that Torch made. Backups are paused in the restored copy; resume them under Settings > Backups and alerts.
+- Tested on every run of the tests (`tests/integration/reliability.test.ts`): backup, restore with this script, compare. Tested 14 Dec 2026: restore into an isolated DB reproduced all posts, campaigns, occurrences and asset files; refused a non-empty target and a wrong passphrase.
 
 ## When something breaks
 | What happened | What Torch does by itself | What you do |
 |---|---|---|
+| Something is wrong and you do not know what | Alerts you, in Torch and on your phone | Settings > Backups and alerts. Tell people on the status page if it lasts |
 | The worker or server restarted | Workflows, missions, tests and plans go on or say "Torch was restarted". A change step that was cut off is never repeated: it asks you | Open Decisions and answer what is unclear |
 | An agent behaves badly | Its limits and the approvals hold | Move it to draft in Agent Builder, or go back to an earlier version |
 | A shared template is dangerous | Nothing, a person decides | `/templates?v=review`: block it and tick "switch off every copy" |

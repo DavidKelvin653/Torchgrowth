@@ -852,6 +852,24 @@ test("T64: a long message, name or link never makes a page wider than the phone"
   await sql(`UPDATE inbox_threads SET status='closed', waiting_since=NULL WHERE id='${t!.id}'`);
 });
 
+test("T65: backup with one tap, the recovery key, a problem, and the status page without signing in", async ({ page, browser }) => {
+  test.setTimeout(150_000); await login(page); page.setDefaultTimeout(15000); await page.setViewportSize({ width: 390, height: 844 }); await sql(`TRUNCATE backups, incidents, app_errors, alerts, health_days`);
+  const wide = async (p: Page) => expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.goto("/settings"); await page.getByRole("link", { name: "Open backups and alerts" }).click(); await expect(page.getByRole("heading", { name: "Backups and alerts", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Make a backup now" }).click(); const backups = page.getByRole("region", { name: "Backups" }); await expect(backups.getByText("everything was the same")).toBeVisible({ timeout: 60_000 }); await expect(backups.getByText("Tested", { exact: true })).toBeVisible();
+  const [file] = await Promise.all([page.waitForEvent("download"), backups.getByRole("link", { name: "Download" }).click()]); expect(file.suggestedFilename()).toMatch(/^torch-backup-.*\.tar\.enc$/); expect(fs.readFileSync((await file.path())!).subarray(0, 8).toString()).toBe("Salted__");
+  await page.getByRole("button", { name: "Show the recovery key" }).click(); const pass = page.getByLabel("Your Torch password"); await pass.fill("not-the-password"); await page.getByRole("button", { name: "Show", exact: true }).click(); await expect(page.getByText("That password is not right")).toBeVisible();
+  await pass.fill(OWNER.password); await page.getByRole("button", { name: "Show", exact: true }).click(); await expect(page.locator('p[aria-label="Recovery key"]')).toHaveText(/^([A-Z2-9]{4}-){7}[A-Z2-9]{4}$/); await wide(page); await page.getByRole("button", { name: "I saved it" }).click(); await expect(page.getByText("You said that you saved it.")).toBeVisible();
+  await sql(`INSERT INTO app_errors(id, place, message) VALUES ('${"a".repeat(24)}', 'page /money/[id]', 'Something broke')`); await sql(`INSERT INTO health_days(day, part, ok, bad) SELECT (now() AT TIME ZONE 'UTC')::date - g, p, CASE WHEN g=4 THEN 260 ELSE 288 END, CASE WHEN g=4 THEN 28 ELSE 0 END FROM generate_series(1,29) g, unnest(ARRAY['app','work','files']) p`);
+  await sql(`INSERT INTO system_settings(key, value) VALUES ('health', '{"bad":[]}') ON CONFLICT (key) DO UPDATE SET value='{"bad":[]}', updated_at=now()`);
+  await page.reload(); await expect(page.getByText("Page /money/[id]")).toBeVisible(); await page.getByRole("button", { name: "This is fixed" }).click(); await expect(page.getByText("None in the last 14 days.")).toBeVisible();
+  await page.getByLabel("Tell everyone about a problem").fill(`Payments are slow today, see https://torch.test/${"a1b2".repeat(20)}`); await page.getByRole("button", { name: "Show on the status page" }).click(); await expect(page.getByText(/Shown since/)).toBeVisible(); await wide(page); await page.screenshot({ path: "docs/screenshots/backups-mobile.png", fullPage: true });
+  const out = await browser.newContext({ viewport: { width: 390, height: 844 } }), p = await out.newPage(); await p.goto("/login"); await p.getByRole("link", { name: "Does Torch work right now?" }).click(); await expect(p.getByRole("heading", { name: "Torch works, with a known problem" })).toBeVisible(); await expect(p.getByText("Payments are slow today")).toBeVisible(); await expect(p.getByText(/Money Mechanics/)).toHaveCount(0); await wide(p); await p.screenshot({ path: "docs/screenshots/status-mobile.png", fullPage: true });
+  expect((await p.request.get("/api/health/monitor")).status()).toBe(200); expect((await p.request.post("/api/system/backup", { data: { op: "key" } })).status()).toBe(401); expect((await p.request.get("/api/system/backup?id=00000000-0000-4000-8000-000000000000")).status()).toBe(401);
+  await page.getByLabel("What happened (optional)").fill("The bank fixed it"); await page.getByRole("button", { name: "Solved" }).click(); await expect(page.getByText(/Shown since/)).toHaveCount(0); await p.reload(); await expect(p.getByRole("heading", { name: "Everything works" })).toBeVisible(); await expect(p.getByText("The bank fixed it")).toBeVisible(); await out.close();
+  await sql(`TRUNCATE incidents, health_days`);
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

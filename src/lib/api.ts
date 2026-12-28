@@ -9,6 +9,7 @@ import { isAppHost, unavailable } from "./domain-routing";
 import { log } from "./log";
 import { safeEqual } from "./crypto";
 import { q1 } from "./db";
+import { remember } from "@/ops/errors";
 import { assertPlan } from "@/domain/plans";
 import { once } from "./once";
 import { isOnce } from "./once-paths";
@@ -21,7 +22,7 @@ export function json(data: unknown, status = 200, requestId?: string) {
   return NextResponse.json(data, { status, headers: requestId ? { "x-request-id": requestId } : undefined });
 }
 
-function errorResponse(e: unknown, requestId: string) {
+function errorResponse(e: unknown, requestId: string, at?: string) {
   if (e instanceof AppError) return json({ error: { code: e.code, message: e.message, requestId } }, e.status, requestId);
   if (e instanceof ZodError)
     return json(
@@ -30,6 +31,7 @@ function errorResponse(e: unknown, requestId: string) {
       requestId,
     );
   log("error", "unhandled api error", { requestId, err: (e as Error)?.message });
+  void remember(at ?? "api", e);
   return json({ error: { code: "INTERNAL_ERROR", message: "Unexpected error. Check server logs with the request ID.", requestId } }, 500, requestId);
 }
 
@@ -85,7 +87,7 @@ export function authed<P = Record<string, string>>(fn: (ctx: Ctx<P>) => Promise<
       }
       return json(out ?? { ok: true }, 200, requestId);
     } catch (e) {
-      return errorResponse(e, requestId);
+      return errorResponse(e, requestId, `${req.method} ${req.nextUrl.pathname}`);
     }
   };
 }

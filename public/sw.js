@@ -32,3 +32,15 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+/* Alerts for the owner. The text comes encrypted from this server and holds no customer data. */
+self.addEventListener("push", (event) => {
+  let m = {};
+  try { m = event.data.json(); } catch { /* an empty message still has to show something */ }
+  event.waitUntil(self.registration.showNotification(m.title || "Torch Growth", { body: m.body || "Open Torch", icon: "/icons/icon-192.png", badge: "/icons/icon-192.png", data: { url: m.url } }));
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const to = String((event.notification.data || {}).url || "/"), url = to.startsWith("/") && !to.startsWith("//") ? to : "/";
+  event.waitUntil(self.clients.openWindow(url));
+});

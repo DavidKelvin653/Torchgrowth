@@ -45,7 +45,8 @@ describe("download everything", () => {
     const all: string[] = []; for await (const e of exportEntries(ws, owner)) for await (const p of e.data) all.push(String(p)); expect(all.join("")).not.toContain("PLANTED"); expect(all.join("")).toContain("x@y.test");
   });
   it("gives its database connection back when the download is stopped half-way", async () => {
-    for (let i = 0; i < 25; i++) { const z = zipStream(exportEntries(ws, owner)); await z.next(); await z.return(undefined); }
+    // More often than the pool has connections (10), so a single one that is kept would block the next.
+    for (let i = 0; i < 12; i++) { const z = zipStream(exportEntries(ws, owner)); await z.next(); await z.return(undefined); }
     expect(await q1(`SELECT 1 one`)).toEqual({ one: 1 });
     const a = zipStream(exportEntries(ws, owner)), b = zipStream(exportEntries(ws, owner)); await a.next(); assertExportFree(); await b.next(); expect(() => assertExportFree()).toThrow(/Another download/); await a.return(undefined); await b.return(undefined); assertExportFree();
   });

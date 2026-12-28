@@ -5,6 +5,7 @@ import { pool, q, closePool } from "@/lib/db";
 import { migrate } from "@/lib/migrate";
 import { log } from "@/lib/log";
 import { crontab, taskList } from "./tasks";
+import { remember } from "@/ops/errors";
 
 const VERSION = process.env.APP_VERSION ?? "0.1.0";
 const HEARTBEAT_MS = 30_000;
@@ -47,6 +48,8 @@ async function main() {
     taskList,
     parsedCronItems: parseCrontab(crontab),
   });
+  // "work" gave up and is told at once. "job" will be tried again, so it is told only if it keeps failing.
+  runner.events.on("job:error", ({ job, error }) => void remember(`${job.attempts >= job.max_attempts ? "work" : "job"} ${job.task_identifier}`, error));
   await beat({ state: "running" });
   log("info", "worker running", { workerId, concurrency: e.WORKER_CONCURRENCY });
 

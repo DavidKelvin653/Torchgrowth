@@ -224,7 +224,7 @@ Leave clinics until later, because they bring sensitive health records and stric
 - [ ] **Weak networks and small phones:** usable at 360 px wide and on slow 3G. Drafts survive a lost connection. Built and measured on simulated slow 3G only (`docs/weak-networks.md`).
 - [ ] **Assigned chats:** some staff should see only their own customers. Built: the "Own customers" role, enforced on the server (`docs/access-and-export.md`).
 - [ ] **Data protection:** (full download built) privacy notice, export, deletion, retention rules and a review against Nigerian law by a qualified adviser.
-- [ ] **Reliability:** tested backups that include uploaded files, monitoring, error alerts and a status page.
+- [ ] **Reliability:** tested backups that include uploaded files, monitoring, error alerts and a status page. (built, `docs/reliability.md`; open: outside storage and an outside monitor set up by the owner, a first real night in production, alerts on a real phone)
 - [ ] **Support:** (built; the owner still has to enter the number and answer time) a help guide, WhatsApp support line and a clear response time.
 - [ ] **Real AI testing:** measure quality, speed and cost with a live model. Agents have only been tested with simulated ones.
 

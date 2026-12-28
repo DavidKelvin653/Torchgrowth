@@ -22,6 +22,7 @@ export default async function Help({ searchParams }: { searchParams: Promise<{ q
   return <div className="max-w-3xl">
     <PageHeader title="Help" subtitle="Short answers, one job at a time" />
     {user.role === "owner" && <p><Link className="inline-flex min-h-11 items-center underline underline-offset-2" href="/help/desk">Questions from businesses, and your support contact</Link></p>}
+    <p><a className="inline-flex min-h-11 items-center underline underline-offset-2" href="/status">Does Torch work right now?</a></p>
     <form role="search" action="/help" className="mt-3 flex gap-2">{page && <input type="hidden" name="from" value={sp.from} />}<input name="q" type="search" defaultValue={term} maxLength={200} aria-label="What do you want to do?" placeholder="What do you want to do?" className="input min-w-0 flex-1" /><Button>Search</Button></form>
     {one ? <article className="mt-8"><Link href={`/help${from.replace("&", "?")}`} className="inline-flex min-h-11 items-center text-sm underline underline-offset-2">All help</Link><h2 className="mt-1 text-2xl font-semibold">{one.title}</h2>
         {lesson && <div className="mt-3"><ShowMe id={lesson.id} variant="primary">Show me on the page</ShowMe></div>}

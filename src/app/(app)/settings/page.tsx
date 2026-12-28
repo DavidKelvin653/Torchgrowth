@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { pageContext } from "@/lib/page";
 import { q } from "@/lib/db";
 import { env, linkedinConfigured, mockProviderAllowed } from "@/lib/env";
@@ -31,6 +32,7 @@ export default async function SettingsPage() {
           </Card>
         </div>
         <div className="space-y-4">
+          {runs && <Card><CardTitle title="Backups and alerts" /><p className="text-sm text-muted">Nightly copies of everything, problems, alerts on your phone and the public status page.</p><Link className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-line px-4 text-sm font-medium hover:bg-elevated" href="/settings/health">Open backups and alerts</Link></Card>}
           {runs && <Card>
             <CardTitle title="Publishing safety" />
             <ul className="space-y-2 text-sm">

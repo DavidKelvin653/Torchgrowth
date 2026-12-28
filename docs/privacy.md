@@ -12,4 +12,4 @@
 - Delete a whole workspace: **Settings → Danger zone**, type the workspace name. This revokes its LinkedIn tokens (best effort), and deletes its accounts, products, media files, posts, campaigns, receipts and notifications. The audit entry recording the deletion is kept without the workspace link.
 - **Deleting anything in Torch Growth never deletes a post on LinkedIn.** Delete those on LinkedIn itself.
 
-**Backups** contain the same data, encrypted with your passphrase. Apply the same retention to them.
+**Backups** contain the same data, encrypted with your recovery key or passphrase. Information that was erased stays in older backups until they are replaced: about a week on the server, about two weeks in outside storage. Apply the same retention to them.

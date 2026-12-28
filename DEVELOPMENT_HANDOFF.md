@@ -182,6 +182,9 @@ Next: commission and instalments, a People department once there are real tools 
 ## Guided lessons (27 Dec 2026)
 Rules in `docs/help-and-support.md`, "Learn by doing". Migration `057_lessons.sql`. The old five-stop walkthrough is now the lesson "Meet your agents". Tests: T62, T63 and `tests/unit/help.test.ts`.
 
+## Backups, alerts and the status page (28 Dec 2026)
+Rules in `docs/reliability.md`. Migration `058_reliability.sql`, code in `src/ops`, worker `backup_tick`, `backup_now`, `health_tick` (the ticks do nothing in development), a one-minute timer in `src/instrumentation.ts` that watches the worker. Pages `/settings/health` (installation owner) and `/status` (public). Tests: `tests/unit/push.test.ts`, `tests/integration/reliability.test.ts`, E2E T65; GitHub also builds the base image and checks the PostgreSQL clients. Fixed on the way: the image had a PostgreSQL 15 client, which refuses newer databases; `restore.sh` did not stop sending when the setting was missing. Open for the owner: save the recovery key, outside storage, an outside monitor on `/api/health/monitor`, shared files for website and worker on Railway.
+
 ## Help guide and support (27 Dec 2026)
 Rules in `docs/help-and-support.md`. Migration `056_support.sql`, worker `support_tick`, tool `help_guide` (Commander). Tests: `tests/unit/help.test.ts`, `tests/integration/support.test.ts`, E2E T61. Bills, payroll and commission that were already agreed can now also be recorded as paid after a plan ended (`src/domain/plans.ts`).
 
