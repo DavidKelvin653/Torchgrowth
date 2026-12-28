@@ -63,13 +63,15 @@ async function products(workspaceId: string): Promise<Product[]> {
     .map((p) => ({ name: p.name, about: (p.about ?? "").trim().slice(0, 200), price: p.price && p.currency ? `${p.currency} ${Number(p.price).toLocaleString("en-GB")}` : null }));
 }
 
+/** A new website starts with the business's own privacy page, if it has one. */
+const ownNotice = async (ws: string) => { const p = await import("./privacy"), u = p.noticeUrl(ws); return u.startsWith("https://") && (await p.current(ws)) ? u : null; };
 export async function createSite(workspaceId: string, actor: string, raw: unknown) {
   const b = z.object({ name: z.string().trim().min(2).max(80), slug: Slug, template: z.enum(keys(SITE_TEMPLATES)), pages: z.array(z.object({ path: z.union([z.literal(""), Path]), title: Title, content: PageContent }).strict()).min(1).max(12).optional() }).strict().parse(raw);
   await assertCanAddSite(workspaceId);
   const drafts = b.pages ?? SITE_TEMPLATES[b.template]!.build(b.name, await products(workspaceId));
   if (drafts.filter((d) => d.path === "").length !== 1 || new Set(drafts.map((d) => d.path)).size !== drafts.length) throw new AppError("BAD_PAGES", "A website needs one home page and different addresses for the others", 422);
   const brand = (await q1<{ brand_settings: { accentColor?: string } }>(`SELECT brand_settings FROM workspaces WHERE id=$1`, [workspaceId]))?.brand_settings;
-  const settings: SettingsT = { look: { ...DEFAULT_LOOK, ...(/^#[0-9a-fA-F]{6}$/.test(brand?.accentColor ?? "") ? { accent: brand!.accentColor! } : {}) }, footer: null, privacyUrl: null, logo: null };
+  const settings: SettingsT = { look: { ...DEFAULT_LOOK, ...(/^#[0-9a-fA-F]{6}$/.test(brand?.accentColor ?? "") ? { accent: brand!.accentColor! } : {}) }, footer: null, privacyUrl: await ownNotice(workspaceId), logo: null };
   return tx(async (k) => {
     const r = await q1<{ id: string }>(`INSERT INTO sites(workspace_id, slug, name, settings, created_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (slug) DO NOTHING RETURNING id`, [workspaceId, b.slug, b.name, JSON.stringify(settings), actor], k);
     if (!r) throw new AppError("SLUG_TAKEN", "That address is taken. Choose another.", 409);

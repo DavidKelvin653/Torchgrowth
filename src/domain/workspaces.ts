@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { q, q1, tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { audit } from "@/lib/audit";
+import { log } from "@/lib/log";
 import { requireWorkspace } from "@/lib/workspace";
 import { assetPath } from "@/media/storage";
 import { disconnectConnection } from "./connections";
@@ -37,6 +38,7 @@ export async function deleteWorkspace(userId: string, workspaceId: string, confi
     await audit({ workspaceId: null, actor: `user:${userId}`, action: "workspace.delete", entityType: "workspace", entityId: ws.id, metadata: { posts: posts.length, publications: pubs.length, files: files.length, revokedTokens: revoked } }, c);
     return { posts: posts.length, publications: pubs.length };
   });
+  await (await import("./forget")).forgetInboxFiles(ws.id).catch((e: Error) => log("error", "chat files not removed", { workspaceId: ws.id, err: e.message }));
   let removed = 0;
   for (const f of files) {
     try {

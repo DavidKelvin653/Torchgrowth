@@ -25,6 +25,7 @@ export default async function SettingsPage() {
           ) : <Card><p>{runs ? "Create your first workspace to begin." : "You have no business here. Ask the person who gave you access for a new link."}</p></Card>}
           {runs && <NewWorkspace defaultTz={e.APP_DEFAULT_TIMEZONE} />}
           {ws?.role === "owner" && <Card><CardTitle title="Your information" /><p className="text-sm text-muted">Download everything Torch holds for {ws.name}: customers, chats, orders, invoices, payments, content and files. It works whatever plan you have. The file holds customers&apos; details, so keep it safe.</p><p className="mt-3"><a className="inline-flex min-h-11 items-center rounded-xl border border-line px-4 text-sm font-medium hover:bg-elevated" href={`/api/export?ws=${ws.id}`} download>Download everything</a></p></Card>}
+          {ws?.role === "owner" && <Card><CardTitle title="Customer information" /><p className="text-sm text-muted">How long you keep chats and pictures, and the privacy page for your customers.</p><Link className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-line px-4 text-sm font-medium hover:bg-elevated" href="/settings/data">Open customer information</Link></Card>}
           {ws && <DeleteWorkspace id={ws.id} name={ws.name} />}
           <Card>
             <CardTitle title="Audit log" subtitle="Recent security-relevant actions (redacted)." />

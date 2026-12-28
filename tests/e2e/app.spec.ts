@@ -870,6 +870,23 @@ test("T65: backup with one tap, the recovery key, a problem, and the status page
   await sql(`TRUNCATE incidents, health_days`);
 });
 
+test("T66: clean-up of old chats, and the privacy page a customer sees", async ({ page, browser }) => {
+  test.setTimeout(120_000); await login(page); page.setDefaultTimeout(15000); await page.setViewportSize({ width: 390, height: 844 }); page.on("dialog", (d) => void d.accept());
+  const wide = async (p: Page) => expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.goto("/settings"); await page.getByRole("link", { name: "Open customer information" }).click(); await expect(page.getByRole("heading", { name: "Customer information", level: 1 })).toBeVisible(); await wide(page);
+  const clean = page.getByRole("region", { name: "Clean-up" }), notice = page.getByRole("region", { name: "Privacy page" }), ws = (await page.context().cookies()).find((c) => /ws/i.test(c.name))?.value;
+  await clean.getByLabel("Old messages").selectOption("12"); await clean.getByLabel("People who never bought").selectOption({ label: "Keep" }); await expect(clean.getByText("Nothing is removed.")).toBeVisible();
+  await clean.getByRole("button", { name: "Switch on clean-up" }).click(); await expect(clean.getByText(/The first clean-up is on/)).toBeVisible();
+  await notice.getByLabel("Where people can reach you").fill("0803 000 0000"); const text = notice.getByRole("textbox", { name: "Text", exact: true }); await expect(text).toHaveValue(/Chats: 1 year[\s\S]*, 0803 000 0000$/);
+  await notice.getByRole("checkbox").check(); await notice.getByRole("button", { name: "Publish", exact: true }).click(); await expect(notice.getByText(/Published on/)).toBeVisible(); await wide(page);
+  const url = await notice.getByRole("link", { name: "Open it" }).getAttribute("href"); expect(url, String(ws)).toMatch(/\/privacy\/[0-9a-f-]{36}$/);
+  const out = await browser.newContext({ viewport: { width: 390, height: 844 } }), p = await out.newPage(), at = new URL(url!).pathname; await p.goto(at); await expect(p.getByRole("heading", { name: "How long" })).toBeVisible(); await expect(p.getByText("Chats: 1 year after each message")).toBeVisible(); await wide(p);
+  expect((await p.goto("/privacy/00000000-0000-0000-0000-000000000000"))!.status()).toBe(404); await p.goto("/privacy"); await expect(p.getByText("not published yet")).toBeVisible(); expect((await p.request.post("/api/privacy", { data: { op: "withdraw" } })).status()).toBe(401); expect((await p.request.post("/api/system/privacy", { data: { op: "withdraw" } })).status()).toBe(401);
+  const torch = page.getByRole("region", { name: "Torch's own notice" }); await torch.getByText("Prepare a draft for your adviser").click(); await torch.getByLabel("Who runs Torch (company or person)").fill("TorchCo"); await torch.getByLabel("Where people can reach you").first().fill("privacy@torch.test"); await torch.getByLabel("Whose servers it runs on, and where").fill("Railway, United States"); await torch.getByRole("button", { name: "Write the draft" }).click(); await expect(torch.getByLabel("Draft, not checked by an adviser yet")).toHaveValue(/TorchCo runs it/); await wide(page);
+  await clean.getByRole("button", { name: "Switch off" }).click(); await expect(clean.getByRole("button", { name: "Switch on clean-up" })).toBeVisible(); await page.reload(); await expect(notice.getByText(/has changed since then/)).toBeVisible();
+  await notice.getByRole("button", { name: "Take it down" }).click(); await expect(notice.getByText(/Torch wrote a first text/)).toBeVisible(); expect((await p.goto(at))!.status()).toBe(404); await out.close();
+});
+
 test("T29: command palette, theme and pins", async ({ page }) => {
   await login(page);
   await page.goto("/impact");

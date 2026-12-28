@@ -68,7 +68,7 @@ describe("one brand and another", () => {
     const out: string[] = [], walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (e.name === "route.ts") { const s = fs.readFileSync(f, "utf8"); if (/\bauthed\b/.test(s) && !/wsOf|requireWorkspace|requireWs\b/.test(s)) out.push(f.slice("src/app/api/".length, -"/route.ts".length)); } } };
     walk("src/app/api");
     // About the person, about the whole installation (its owner only), or with the membership inside the query. Look before adding one here.
-    expect(out.sort()).toEqual(["assets/[id]/file", "auth/logout", "connections/select", "errors", "hosting", "plans", "portfolio", "prefs", "signup", "system/backup", "system/health", "system/stop", "team/accept", "templates/review", "workspaces"]);
+    expect(out.sort()).toEqual(["assets/[id]/file", "auth/logout", "connections/select", "errors", "hosting", "plans", "portfolio", "prefs", "signup", "system/backup", "system/health", "system/privacy", "system/stop", "team/accept", "templates/review", "workspaces"]);
   });
 });
 

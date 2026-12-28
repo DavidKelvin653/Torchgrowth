@@ -236,7 +236,12 @@ export async function importLaunchSignups(workspaceId: string, actor: string) {
 export async function exportContact(workspaceId: string, id: string) {
   const c = await getContact(workspaceId, id);
   return { contact: c, consents: await q(`SELECT channel, purpose, status, source, evidence, recorded_by, recorded_at FROM consents WHERE contact_id=$1 ORDER BY recorded_at`, [id]),
-    interactions: await timeline(workspaceId, id, 1000), measurements: await q(`SELECT unit, sizes, note, updated_at FROM customer_measurements WHERE contact_id=$1`, [id]), deals: await q(`SELECT title, value, currency, stage, created_at, closed_at FROM deals WHERE contact_id=$1`, [id]) };
+    interactions: await timeline(workspaceId, id, 1000), measurements: await q(`SELECT unit, sizes, note, updated_at FROM customer_measurements WHERE contact_id=$1`, [id]), deals: await q(`SELECT title, value, currency, stage, created_at, closed_at FROM deals WHERE contact_id=$1`, [id]),
+    chats: await q(`SELECT t.channel, m.direction, m.at, m.body, m.media_kind, m.transcript FROM inbox_messages m JOIN inbox_threads t ON t.id=m.thread_id WHERE t.contact_id=$1 ORDER BY m.at`, [id]),
+    sent: await q(`SELECT channel, purpose, address, subject, body, status, queued_at, sent_at FROM outbound_messages WHERE contact_id=$1 ORDER BY queued_at`, [id]),
+    orders: await q(`SELECT o.number, o.status, o.currency, o.subtotal::text, o.discount::text, o.address, o.created_at, (SELECT json_agg(json_build_object('name', i.name, 'quantity', i.quantity)) FROM open_order_items i WHERE i.order_id=o.id) items FROM open_orders o WHERE o.contact_id=$1 AND NOT o.test ORDER BY o.created_at`, [id]),
+    invoices: await q(`SELECT i.kind, i.number, i.status, i.currency, i.total::text, i.received::text, i.refunded::text, i.sent_at, i.paid_at, v.content->'items' items FROM invoices i LEFT JOIN invoice_versions v ON v.invoice_id=i.id AND v.version=i.sent_version WHERE i.contact_id=$1 AND NOT i.test AND i.sent_at IS NOT NULL ORDER BY i.created_at`, [id]),
+    bookings: await q(`SELECT starts_at, ends_at, status FROM bookings WHERE contact_id=$1 ORDER BY starts_at`, [id]), forms: await q(`SELECT answers, created_at FROM site_submissions WHERE contact_id=$1 ORDER BY created_at`, [id]) };
 }
 
 /** Erasure: deletes the person and their history. Unsubscribes/STOPs stay on the suppression list (needed to honour them). */
@@ -250,6 +255,7 @@ export async function eraseContact(workspaceId: string, actor: string, id: strin
     await q(`UPDATE partners SET status_basis=replace(status_basis, $2, 'an erased address') WHERE workspace_id=$1 AND position($2 in status_basis) > 0`, [workspaceId, c.email]);
   }
   await q(`UPDATE partners SET contact_name=NULL, contact_email=NULL, contact_from=NULL WHERE workspace_id=$1 AND (contact_id=$2 OR contact_email=$3)`, [workspaceId, id, c.email]);
+  await (await import("./forget")).forgetTraces(workspaceId, c);
   await q(`DELETE FROM contacts WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
   const agents = await (await import("@/agents/own-memory")).forgetPerson(workspaceId, c);
   await audit({ workspaceId, actor, action: "contact.erase", entityType: "contact", entityId: id, metadata: { agents, hadEmail: Boolean(c.email), hadPhone: Boolean(c.phone) } });

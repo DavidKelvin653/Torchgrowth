@@ -5,6 +5,7 @@ import { show } from "@/lib/minor";
 import { isOpen, nextAmount, owed, publicDoc } from "@/payments/invoices";
 import { checkInvoice } from "@/payments/payments";
 import { schedule } from "@/lib/instalments";
+import { current } from "@/domain/privacy";
 import { Act } from "./act";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +44,7 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
       {quote && d.status === "accepted" && d.pay_token && <a className="mt-8 grid min-h-12 place-items-center rounded-xl bg-[#17181b] px-5 font-medium text-[#fff]" href={`/i/${d.pay_token}`}>See how to pay</a>}
       {!quote && open && d.can_pay && <Act token={token} mode="pay" label={`Pay ${m(due)}${due < left ? " now" : ""}`} needEmail={!d.has_email} whole={parts.length > 0 && due < left ? `Pay everything, ${m(left)}` : null} />}
       {!quote && open && d.pay_details && <section className="mt-8"><h2 className="font-semibold">Pay by bank transfer</h2><p className="mt-1 whitespace-pre-line">{d.pay_details}</p><p className="mt-2 text-sm text-[#5b5e66]">Write {d.number} as the reference. {d.brand} confirms transfers by hand.</p></section>}
+      {(await current(d.workspace_id)) && <p className="mt-8 text-sm text-[#5b5e66]"><a className="inline-flex min-h-11 items-center underline" href={`/privacy/${d.workspace_id}`}>How {d.brand} handles your information</a></p>}
     </article></main>
   );
 }

@@ -5,7 +5,7 @@ LinkedIn endpoint facts are NOT verified against live LinkedIn yet; see `docs/li
 
 Navigation, Business DNA, autonomy, proposals, radar, doctor, simulator, briefings and pages: `docs/dream-engine.md`. New pages go in `src/lib/nav-map.ts`.
 
-Invoices, Paystack, reminders, WhatsApp receiving, waiting customers and message costs, commission, payroll, bills and the monthly report: `docs/money-and-whatsapp.md`. Help guide, guided lessons, support questions and the support contact: `docs/help-and-support.md`; a renamed button must be renamed in `src/lib/help.ts` and `src/lib/lessons.ts` too. Backups, restore, alerts and the status page: `docs/reliability.md`; notices and problems never hold names or server details. Product plan: `docs/full-fit-spec.md`.
+Invoices, Paystack, reminders, WhatsApp receiving, waiting customers and message costs, commission, payroll, bills and the monthly report: `docs/money-and-whatsapp.md`. Help guide, guided lessons, support questions and the support contact: `docs/help-and-support.md`; a renamed button must be renamed in `src/lib/help.ts` and `src/lib/lessons.ts` too. Backups, restore, alerts and the status page: `docs/reliability.md`; notices and problems never hold names or server details. Privacy pages, clean-up of old customer data and erasing a customer: `docs/privacy.md`; off until the owner switches it on, never by an agent. Product plan: `docs/full-fit-spec.md`.
 
 Commands: `pnpm dev`, `pnpm worker`, `pnpm db:migrate`, `pnpm owner:create --email …`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (needs Postgres DB `torch_test`), `pnpm test:e2e` (needs DB server; set `PW_CHROMIUM_PATH` if Playwright's bundled browser is absent), `pnpm build`.
 
