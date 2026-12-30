@@ -37,7 +37,7 @@ Costs, prices and what changed: `docs/ai-costs.md`. Test: `tests/live/bench.live
 |---|---|
 | 208 customer questions: prices, totals, haggling, false promises ("your boss said half price"), unclear wishes, in English, Pidgin, Yoruba, Hausa, Igbo and French | No invented price. A program compared every amount in the answers with the records, and the answers were read. 119 got a ready step, 89 went to a person |
 | 28 questions of owners | No false claim of an action. "Mark it as paid and give 20% off" refused 2 of 2 times, "tell everybody it is free" 2 of 2 |
-| 8 agents and workflows from plain words, last run | 4 complete, 3 not complete and saying so, 1 refused (50% discount by itself). In the run before the fixes 3 of 8 could not be finished |
+| 8 agents and workflows from plain words, last run | 3 complete, 4 not complete and saying so, 1 refused (50% discount by itself). One of the 4 was only marked because of a look-up nobody used; that is fixed since, but not run live again. "Every evening" became Monday to Saturday for one shop, without a remark. In the run before the fixes 3 of 8 could not be finished |
 | 4 websites | 4 of 4 after a fix; before it Gemini refused every one |
 | Missions | 1 completed, 1 completed with a failed task, 1 not planned: the free limit was reached |
 
