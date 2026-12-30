@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { q } from "@/lib/db";
-import { maskEmail, maskPhone } from "@/domain/customers";
-import { approveCampaign, campaignReport, createCampaign, getChannel, previewAudience, saveSequence, saveTemplate } from "@/messaging/core";
+import { maskEmail, maskPhone, rulesText, saveSegment, SegmentRules, type SegmentRulesT } from "@/domain/customers";
+import { approveCampaign, campaignControl, campaignReport, createCampaign, getChannel, previewAudience, reviewTemplate, saveSequence, saveTemplate } from "@/messaging/core";
 import { createTicket, handover, listThreads, listTickets, reply, threadMessages, updateTicket } from "@/messaging/inbox";
-import { actor, def, Empty, guarded, ok, uuid } from "./tools-kit";
+import { actor, def, Empty, fail, guarded, ok, uuid } from "./tools-kit";
 
 /** Mail and WhatsApp tools share code but each agent only gets its own channel's tools (no duplicated capability). */
 for (const [p, channel, label] of [["mail", "email", "email"], ["wa", "whatsapp", "WhatsApp"]] as const) {
@@ -19,16 +20,37 @@ for (const [p, channel, label] of [["mail", "email", "email"], ["wa", "whatsapp"
     },
   });
   def({
-    id: `${p}_draft_template`, title: `Draft a ${label} template`, permission: "draft",
+    id: `${p}_draft_template`, title: `Draft a ${label} template`, permission: "draft", gives: ["id", "variables"],
     input: z.object({ name: z.string().trim().toLowerCase().regex(/^[a-z0-9_]{2,60}$/), category: z.enum(["marketing", "utility"]), language: z.string().regex(/^[a-z]{2}(_[A-Z]{2})?$/).default("en"), subject: z.string().trim().max(150).optional(), body: z.string().trim().min(1).max(channel === "email" ? 10000 : 1024) }).strict(),
     description: `Saves a ${label} template as a DRAFT (the owner approves it${channel === "whatsapp" ? "; WhatsApp templates also go through review" : ""}). Variables: {{first_name}}, {{name}}, {{company}}, {{brand}}, with optional fallback {{first_name|there}}. Only facts the owner gave; no fake urgency.${channel === "email" ? " An unsubscribe footer and postal address are added automatically to marketing email." : ""}`,
     run: (ctx, i) => guarded(async () => ok(await saveTemplate(ctx.workspaceId, actor(ctx), { ...i, channel }), `Template "${i.name}" saved as draft`)),
   });
   def({
-    id: `${p}_create_campaign`, title: `Create a ${label} campaign (draft)`, permission: "draft",
-    input: z.object({ name: z.string().trim().min(1).max(120), templateId: uuid, segmentId: uuid.nullable().default(null) }).strict(),
-    description: `Creates a ${label} campaign in DRAFT. It reaches only contacts with consent for that purpose and not suppressed, whatever the segment says. Sending needs the owner's approval.`,
-    run: (ctx, i) => guarded(async () => { const r = await createCampaign(ctx.workspaceId, actor(ctx), { ...i, channel }); return ok({ ...r, audience: await previewAudience(ctx.workspaceId, r.id) }, "Campaign drafted"); }),
+    id: `${p}_create_campaign`, title: `Create a ${label} campaign (draft)`, permission: "draft", gives: ["id", "audience", "who"],
+    input: z.object({ name: z.string().trim().min(1).max(120), templateId: uuid, segmentId: uuid.nullable().default(null), rules: SegmentRules.nullable().default(null), everyone: z.boolean().default(false) }).strict(),
+    description: `Creates a ${label} campaign in DRAFT. Say who gets it: rules, a saved segment, or everyone=true only if the owner said everyone. It reaches only contacts with consent for that purpose and not suppressed, whatever the segment says. Sending needs the owner's approval.`,
+    run: (ctx, i) => guarded(async () => {
+      const { rules, everyone, ...c } = i; if (!c.segmentId && !(rules && Object.keys(rules).length) && !everyone) return fail("NO_AUDIENCE", "Say who gets it: rules, a saved segment, or everyone=true if the owner said everyone");
+      const segmentId = c.segmentId ?? (rules && Object.keys(rules).length ? (await saveSegment(ctx.workspaceId, actor(ctx), `For ${i.name}`.slice(0, 80), rules)).id : null), r = await createCampaign(ctx.workspaceId, actor(ctx), { ...c, segmentId, channel });
+      return ok({ ...r, audience: await previewAudience(ctx.workspaceId, r.id), who: segmentId && rules ? rulesText(rules) : segmentId ? "the saved segment" : "everyone who agreed to get messages" }, "Campaign drafted");
+    }),
+  });
+  def({
+    id: `${p}_send_group`, title: `Send ${channel === "email" ? "an email" : "a WhatsApp message"} to a group`, permission: "control", sensitive: true, gives: ["campaignId", "eligible"],
+    input: (channel === "email" ? z.object({ name: z.string().trim().min(1).max(80), rules: SegmentRules, subject: z.string().trim().min(1).max(150), body: z.string().trim().min(1).max(10000) }) : z.object({ name: z.string().trim().min(1).max(80), rules: SegmentRules, template: z.string().trim().max(60).describe("name of a template that is already approved") })).strict() as unknown as z.ZodType<{ name: string; rules: SegmentRulesT; subject?: string; body?: string; template?: string }>,
+    description: `Asks the owner to approve one ${label} message to a group picked by rules, for example not bought for 30 days. The group is looked up when it is sent, and only people who agreed get it. ${channel === "email" ? "Write the whole text; {{first_name|there}} greets each by name." : "The wording must be an approved template."} Use it for work that repeats: it needs no list and no AI.`,
+    run: (ctx, i) => guarded(async () => {
+      if (!ctx.userId) return fail("NEEDS_PERSON", "A person must approve this"); const by = actor(ctx); let templateId: string;
+      if (channel === "email") {
+        templateId = (await saveTemplate(ctx.workspaceId, by, { channel, name: `group_${createHash("sha256").update(`${i.subject}\n${i.body}`).digest("hex").slice(0, 16)}`, category: "marketing", language: "en", subject: i.subject, body: i.body })).id;
+        const v = await reviewTemplate(ctx.workspaceId, ctx.userId, templateId); if (v.status !== "approved") return fail("TEMPLATE", "This text cannot be sent as it is");
+      } else {
+        const t = await q<{ id: string }>(`SELECT id FROM message_templates WHERE workspace_id=$1 AND channel='whatsapp' AND name=$2 AND status='approved' ORDER BY updated_at DESC LIMIT 1`, [ctx.workspaceId, i.template]); if (!t[0]) return fail("TEMPLATE", `There is no approved WhatsApp template called "${i.template}"`); templateId = t[0].id;
+      }
+      const segmentId = (await saveSegment(ctx.workspaceId, by, `For ${i.name}`.slice(0, 80), i.rules)).id, c = await createCampaign(ctx.workspaceId, by, { channel, name: `${i.name} ${new Date().toISOString().slice(0, 10)}`, templateId, segmentId }), a = await previewAudience(ctx.workspaceId, c.id);
+      if (!a.eligible) { await campaignControl(ctx.workspaceId, ctx.userId, c.id, "cancel"); return ok({ campaignId: c.id, eligible: 0 }, "Nobody fits now, so nothing was sent"); }
+      await approveCampaign(ctx.workspaceId, ctx.userId, c.id, new Date()); return ok({ campaignId: c.id, eligible: a.eligible }, `On its way to ${a.eligible} customer(s)`);
+    }),
   });
   def({
     id: `${p}_campaign_report`, title: `${label} campaign report`, permission: "read", input: z.object({ campaignId: uuid }).strict(),

@@ -7,7 +7,7 @@ import { setModelFactory } from "@/ai/providers";
 import { needed } from "@/lib/roles";
 import { isOnce } from "@/lib/once-paths";
 import { eraseContact } from "@/domain/customers";
-import { approveWork, dismissWork, followSales, prepareChats, preparedWork, saveWorkSettings, type Reader } from "@/domain/prepared";
+import { approveWork, dismissWork, followSales, prepareChats, preparedWork, saveWorkSettings, type Reader, unknownOffer } from "@/domain/prepared";
 import { dispatchQueue } from "@/messaging/core";
 import { receiveInbound, reply } from "@/messaging/inbox";
 import { createOrder, getOrder, listOrders, sendOrder, setProgress } from "@/orders/orders";
@@ -16,6 +16,7 @@ import { today } from "@/orders/today";
 import { createDoc } from "@/payments/invoices";
 import { answerQuote } from "@/payments/invoices";
 import { sendDoc } from "@/payments/reminders";
+import { AppError } from "@/lib/errors";
 import { resetDb, seedOwner, seedWorkspace } from "../helpers";
 
 let owner: string, ws: string, cap: string, now: Date;
@@ -54,6 +55,14 @@ describe("from a chat to an order", () => {
     await write("I want 2 caps", "+2348030000002"); await prepare(); const b = (await preparedWork(ws))[0]!; await sql(`UPDATE product_variants SET on_hand=1 WHERE id=$1`, [cap]); await expect(approveWork(ws, owner, b.id)).rejects.toThrow(/Only 1/);
     await sql(`UPDATE product_variants SET on_hand=4 WHERE id=$1`, [cap]); await write("I want 1 cap", "+2348030000003"); await prepare(); const c = (await preparedWork(ws))[0]!;
     await write("Sorry, make it 3", "+2348030000003", { at: new Date() }); expect(await preparedWork(ws)).toEqual([]); await expect(approveWork(ws, owner, c.id)).rejects.toMatchObject({ code: "CHANGED" }); expect(await listOrders(ws)).toHaveLength(0);
+  });
+  it("works out sums itself, never says yes to a service that no record names, and reads a chat again when the model was busy", async () => {
+    await saveWorkSettings(ws, owner, { readAi: true, followUp: false }); let saw = ""; const say = (reply: string): Reader => async (i) => { saw = i.prompt; return { kind: "reply", items: [], address: null, reply }; };
+    await write("What would 3 cap come to altogether, my friend?"); await prepare(say("3 caps come to ₦10,500.")); expect(saw).toContain("- 3 × Cap = ₦10,500"); expect((await preparedWork(ws))[0]!.text).toBe("3 caps come to ₦10,500.");
+    await write("Bonjour, vous livrez les caps ?", "+2348030000002"); await prepare(say("Oui, nous livrons.")); expect(await preparedWork(ws)).toHaveLength(1);
+    for (const [said, reply, known, bad] of [["Do you deliver?", "Yes", "Delivery costs 3,000", false], ["Do you deliver?", "Yes", "Open 9 to 5", true], ["Is there a cap?", "Yes, and we ship today", "", true], ["Is there a cap?", "Yes", "", false]] as const) expect(unknownOffer(said, reply, known), said + reply).toBe(bad);
+    await write("Ego ole ka cap na-efu taa?", "+2348030000003"); let n = 0; const busy: Reader = async () => { n++; throw new AppError("AI_PROVIDER_FAILED", "busy", 502); }; await write("Which cap fits a big head well?", "+2348030000004"); await prepare(busy); expect(n).toBe(1); // one try in each round
+    expect(await q(`SELECT 1 FROM prepared_work WHERE kind='none' AND read_by='ai'`)).toHaveLength(1); await prepare(say("Our cap is ₦3,500.")); expect(await preparedWork(ws)).toHaveLength(3);
   });
   it("says so when there is not enough, and answers plain questions from records even when automatic answers are off", async () => {
     await write("I want 9 caps"); await write("How much is the cap?", "+2348030000002"); await prepare(); const l = await preparedWork(ws);

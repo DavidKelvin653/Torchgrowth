@@ -112,17 +112,17 @@ export function AgentToggle({ agent, enabled, tier, defaultTier, actionLimit }: 
   );
 }
 
-export function AddLimit({ agents, providers }: { agents: { id: string; label: string }[]; providers: { id: string; label: string }[] }) {
+export function AddLimit({ agents, providers, people }: { people: { id: string; label: string }[]; agents: { id: string; label: string }[]; providers: { id: string; label: string }[] }) {
   const api = useApi();
   const { run, busy, error } = useAction();
-  const [scope, setScope] = useState<"agent" | "provider">("agent");
-  const [key, setKey] = useState("");
+  const [scope, setScope] = useState<"agent" | "provider" | "user">("user");
+  const [key, setKey] = useState("*");
   const [v, setV] = useState({ dt: "", mt: "", dc: "", mc: "" });
-  const opts = scope === "agent" ? agents : providers;
+  const opts = scope === "agent" ? agents : scope === "user" ? people : providers;
   const num = (x: string) => (x === "" ? null : Number(x));
   return (
     <Form className="grid gap-2 sm:grid-cols-3 lg:grid-cols-7 [&>*]:min-w-0" onSubmit={(e) => { e.preventDefault(); void run(() => api("/api/ai/limits", { body: { scope, scopeKey: key, dailyTokens: num(v.dt), monthlyTokens: num(v.mt), dailyCostUsd: num(v.dc), monthlyCostUsd: num(v.mc) } })); }}>
-      <label className="label">Scope<select className="input" value={scope} onChange={(e) => { setScope(e.target.value as "agent" | "provider"); setKey(""); }}><option value="agent">Agent</option><option value="provider">Provider</option></select></label>
+      <label className="label">Scope<select className="input" value={scope} onChange={(e) => { setScope(e.target.value as "agent" | "provider" | "user"); setKey(""); }}><option value="user">Person</option><option value="agent">Agent</option><option value="provider">Provider</option></select></label>
       <label className="label">Which<select className="input" value={key} onChange={(e) => setKey(e.target.value)} required><option value="">Choose…</option>{opts.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
       <label className="label">Tokens/day<input className="input" inputMode="numeric" value={v.dt} onChange={(e) => setV({ ...v, dt: e.target.value.replace(/\D/g, "") })} /></label>
       <label className="label">Tokens/month<input className="input" inputMode="numeric" value={v.mt} onChange={(e) => setV({ ...v, mt: e.target.value.replace(/\D/g, "") })} /></label>

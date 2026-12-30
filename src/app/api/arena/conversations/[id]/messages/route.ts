@@ -3,12 +3,14 @@ import { authed, limit, wsOf } from "@/lib/api";
 import { q } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { completeTurn, failTurn, prepareTurn } from "@/agents/conversations";
+import { quickAnswer } from "@/agents/quick";
 import { streamAgent } from "@/agents/run";
 import { runDebate, runTeam, synthesisMessages } from "@/agents/collab";
 import { createMission } from "@/agents/missions";
 import { AGENTS } from "@/agents/registry";
 
 export const maxDuration = 300;
+const QUICK_REASON = "Answered straight from your records, without AI.";
 
 /**
  * Sends a message. Chat/Team/Debate stream the final answer as plain text (routing metadata in headers;
@@ -60,6 +62,16 @@ export const POST = authed<{ id: string }>(async ({ req, user, params }) => {
     } catch (e) {
       await failTurn(turn.assistantMessageId, e instanceof AppError ? e.message : "The custom agent could not answer");
       throw e;
+    }
+  }
+
+  // A question whose whole answer stands in the records needs no model. A chosen agent, model, mention or picture always goes to the agent.
+  if (turn.mode === "chat" && turn.plain) {
+    const quick = await quickAnswer(ctx, turn.text).catch(() => null);
+    if (quick) {
+      await completeTurn(turn.assistantMessageId, { text: quick.text, model: null, providerLabel: "From your records, without AI", usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 } }, quick.events);
+      await q(`UPDATE messages SET agent=$2, route=route || $3::jsonb WHERE id=$1`, [turn.assistantMessageId, quick.agent, JSON.stringify({ agent: quick.agent, reason: QUICK_REASON })]);
+      return new Response(quick.text, { headers: { "content-type": "text/plain; charset=utf-8", "x-agent": quick.agent, "x-message-id": turn.assistantMessageId, "x-route-reason": encodeURIComponent(QUICK_REASON), "cache-control": "no-store" } });
     }
   }
 

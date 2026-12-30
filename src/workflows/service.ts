@@ -24,6 +24,10 @@ export function fieldsOf(t: AgentTool<unknown>): Field[] {
   try { j = z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }) as never; } catch { return []; }
   return Object.entries(j.properties ?? {}).map(([name, p]) => { const o = p.anyOf?.find((x) => x.type !== "null") ?? p, e = p.enum ?? o.enum; return { name, type: p.type ?? o.type ?? "any", required: (j.required ?? []).includes(name), about: p.description ?? "", ...(e ? { options: e.map(String) } : {}) }; });
 }
+/** Whether the value at this place is, holds or lies inside a reference, so its type is not known yet. */
+function touchesRef(input: unknown, path: PropertyKey[]): boolean {
+  let at = input; for (const k of path) { if (typeof at === "string") break; at = at && typeof at === "object" ? (at as Record<PropertyKey, unknown>)[k] : undefined; } return refsIn(at).length > 0;
+}
 type Shape = { type?: string; description?: string; enum?: unknown[]; const?: unknown; anyOf?: Shape[]; oneOf?: Shape[]; items?: Shape; properties?: Record<string, Shape>; required?: string[] };
 /** The whole input of a tool in short words, with what goes inside a field, so a model does not have to guess names. * = required. */
 export function inputText(t: AgentTool<unknown>): string {
@@ -46,12 +50,15 @@ export async function check(ws: string, raw: unknown, planned?: { name: string; 
     if (s.kind === "agent" && s.agent) await who(s.agent);
     if (s.kind !== "tool") continue;
     const a = await who(s.agent ?? d.agent), t = await findTool(ws, s.tool);
-    if (!t || NEVER.includes(s.tool) || t.permission === "spend") throw bad(`"${s.title}" uses a tool that is not available in workflows`);
+    if (!t || NEVER.includes(s.tool) || t.permission === "spend") throw bad(`"${s.title}" uses a tool that is not available in workflows: "${s.tool.slice(0, 60)}"`);
     if (!a.tools.includes(s.tool)) throw bad(`${a.name} may not use ${t.title}. Choose another agent for "${s.title}"`);
     if (s.retries && t.permission !== "read") throw bad("Trying again is only for steps that look something up");
     const f = fieldsOf(t), lack = f.find((x) => x.required && (s.input[x.name] === undefined || s.input[x.name] === "")); if (lack) throw bad(`"${s.title}" needs ${lack.name}`);
     // Without references the input is already final, so a mistake shows now and not during the night.
-    if (!refsIn(s.input).length) { const p = t.input.safeParse(s.input); if (!p.success) throw bad(`"${s.title}": ${p.error.issues[0]!.path.join(".")} ${p.error.issues[0]!.message}`); }
+    // With references, everything that is not one is checked all the same.
+    const p = t.input.safeParse(s.input), wrong = p.success ? undefined : p.error.issues.find((i) => i.code === "unrecognized_keys" || !touchesRef(s.input, i.path)); if (wrong) throw bad(`"${s.title}": ${wrong.path.join(".")} ${wrong.message}`);
+    // What a later step takes from an answer must be in that answer.
+    if (t.gives) for (const r of allSteps([...d.steps, ...d.onFail]).flatMap((x) => refsIn(x))) { const m = /^steps\.([^.]+)\.data(?:\.(.+))?$/.exec(r); if (m?.[1] !== s.id || !m[2]) continue; const [k, sub] = m[2].split("."), many = t.gives[0] === "[]", name = many ? (/^\d+$/.test(k!) ? sub : k) : k; if ((many && !/^\d+$/.test(k!)) || (name && !t.gives.includes(name))) throw bad(`{{${r}}} does not exist. "${s.title}" gives ${many ? "a list of " : ""}${t.gives.filter((g) => g !== "[]").join(", ")}`); }
   }
   return d;
 }

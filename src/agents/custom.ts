@@ -9,7 +9,8 @@ import { allowedCustomTools, allowedFor, catalogueFor } from "./custom-catalogue
 import { activeTools } from "./custom-tools";
 import { narrower } from "./guardian";
 import { MEMORY_TOOL, recallOwn } from "./own-memory";
-import { toolSetFor, type AgentRunCtx, type ToolEvent } from "./run";
+import { claimNote } from "./claims";
+import { toolsFor, type AgentRunCtx, type ToolEvent } from "./run";
 
 /**
  * Torch Agent Builder: owner-made agents. A custom agent is configuration only (role, personality, instructions,
@@ -302,8 +303,9 @@ export async function runCustom(ctx: AgentRunCtx, idOrHandle: string, i: CustomR
     const r = await engineGenerate({
       workspaceId: ctx.workspaceId, missionId: ctx.missionId ?? null, userId: ctx.userId, agent: key, purpose: i.purpose ?? (i.trigger === "playground" ? "builder_test" : i.trigger),
       tier: cfg.tier, modelRef: i.modelRef ?? cfg.modelRef, system: customSystemPrompt(a, cfg, knowledge, i.context, memory), messages: i.messages,
-      tools: tools.length ? toolSetFor(only ? { ...ctx, ceiling: "read" } : ctx, key, tools, events, await activeTools(ctx.workspaceId)) : undefined, maxSteps: i.maxSteps ?? 4,
+      ...(tools.length ? toolsFor(only ? { ...ctx, ceiling: "read" } : ctx, key, tools, i.messages, events, await activeTools(ctx.workspaceId)) : {}), maxSteps: i.maxSteps ?? 4,
     });
+    r.text += claimNote(r.text, events);
     await q(`INSERT INTO custom_agent_runs(workspace_id, agent_id, version, trigger, input, output, tools_used, tokens, status, latency_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'ok',$9)`,
       [ctx.workspaceId, a.id, version, i.trigger, lastText(i.messages).slice(0, 4000), r.text.slice(0, 8000), events.map((e) => e.tool), r.usage.inputTokens + r.usage.outputTokens, Date.now() - began]);
     return { ...r, toolEvents: events, withheldTools: withheld, knowledge: knowledge.map((k) => k.title), version };

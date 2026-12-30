@@ -8,8 +8,9 @@ import { assertCanAddSite } from "./hosting";
 import { createSite } from "./sites";
 
 /** Writes a draft website from a description. It uses the brand's own AI provider and budget, and it never publishes. */
-const Section = z.object({ kind: z.enum(["headline", "text", "points", "questions", "products", "contact"]), heading: z.string().max(120), text: z.string().max(3000), items: z.array(z.object({ title: z.string().max(300), text: z.string().max(1500) })).max(8), linkLabel: z.string().max(40), linkTo: z.string().max(41) });
-const Plan = z.object({ pages: z.array(z.object({ path: z.string().max(41), title: z.string().max(120), description: z.string().max(200), sections: z.array(Section).min(1).max(8) })).min(1).max(6) });
+// No size limits here: what is too long is cut in toDrafts, so one long sentence never costs the owner the whole draft.
+const Section = z.object({ kind: z.enum(["headline", "text", "points", "questions", "products", "contact"]), heading: z.string(), text: z.string(), items: z.array(z.object({ title: z.string(), text: z.string() })), linkLabel: z.string(), linkTo: z.string() });
+const Plan = z.object({ pages: z.array(z.object({ path: z.string(), title: z.string(), description: z.string(), sections: z.array(Section) })).min(1) });
 export const GenerateInput = z.object({ name: z.string().trim().min(2).max(80), slug: z.string().trim().max(41), about: z.string().trim().min(20, "Describe the business in a sentence or two").max(2000) }).strict();
 
 /** Numbers the model wrote that appear in none of the sources become a gap the owner must fill, so nothing invented can be published. */
@@ -19,14 +20,14 @@ export function markUnknownNumbers(text: string, sources: string) {
 }
 export function toDrafts(plan: z.infer<typeof Plan>, sources: string) {
   const clean = (s: string, max: number) => markUnknownNumbers(s.replace(/[<>]/g, "").trim(), sources).slice(0, max);
-  const pages = plan.pages.map((p) => ({ ...p, path: p.path.toLowerCase().replace(/^\/+/, "").replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") })).map((p) => ({ ...p, path: p.path === "home" || p.path === "index" ? "" : p.path }));
+  const pages = plan.pages.slice(0, 6).map((p) => ({ ...p, path: p.path.toLowerCase().replace(/^\/+/, "").replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 41) })).map((p) => ({ ...p, path: p.path === "home" || p.path === "index" ? "" : p.path }));
   if (!pages.some((p) => p.path === "")) pages[0]!.path = "";
   const kept = pages.filter((p, i) => pages.findIndex((x) => x.path === p.path) === i && !["sitemap", "robots", "api"].includes(p.path)), paths = kept.map((p) => p.path);
   return kept.map((p) => {
     const blocks: PageContentT["blocks"] = [];
-    for (const s of p.sections) {
+    for (const s of p.sections.slice(0, 8)) {
       const heading = clean(s.heading, 120) || null, to = s.linkTo.replace(/^\/+/, "");
-      const items = s.items.map((i) => ({ title: clean(i.title, 300), text: clean(i.text, 1500) })).filter((i) => i.title);
+      const items = s.items.slice(0, 8).map((i) => ({ title: clean(i.title, 300), text: clean(i.text, 1500) })).filter((i) => i.title);
       if (s.kind === "headline") blocks.push({ type: "hero", headline: heading ?? clean(p.title, 120), text: clean(s.text, 400) || null, button: s.linkLabel.trim() && paths.includes(to) ? { label: s.linkLabel.trim().slice(0, 40), href: `/${to}` } : null });
       else if (s.kind === "text" && s.text.trim()) blocks.push({ type: "text", heading, body: clean(s.text, 3000) });
       else if (s.kind === "points" && items.length) blocks.push({ type: "points", heading, items: items.map((i) => ({ title: i.title.slice(0, 80), text: i.text.slice(0, 240) || null })) });

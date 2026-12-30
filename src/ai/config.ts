@@ -143,13 +143,15 @@ export const LimitInput = z.object({
 
 export async function listLimits(workspaceId: string) {
   return q<{ id: string; scope: string; scope_key: string; daily_tokens: string | null; monthly_tokens: string | null; daily_cost_usd: string | null; monthly_cost_usd: string | null; name: string | null }>(
-    `SELECT id, scope, scope_key, daily_tokens, monthly_tokens, daily_cost_usd, monthly_cost_usd, COALESCE((SELECT name FROM departments d WHERE d.workspace_id=l.workspace_id AND l.scope='department' AND d.id::text=l.scope_key), (SELECT name FROM custom_agents a WHERE a.workspace_id=l.workspace_id AND 'custom:' || a.id::text=l.scope_key)) AS name FROM ai_limits l WHERE workspace_id=$1 ORDER BY scope, scope_key`, [workspaceId]);
+    `SELECT id, scope, scope_key, daily_tokens, monthly_tokens, daily_cost_usd, monthly_cost_usd, COALESCE((SELECT name FROM departments d WHERE d.workspace_id=l.workspace_id AND l.scope='department' AND d.id::text=l.scope_key), (SELECT name FROM custom_agents a WHERE a.workspace_id=l.workspace_id AND 'custom:' || a.id::text=l.scope_key), (SELECT email FROM users u WHERE l.scope='user' AND u.id::text=l.scope_key)) AS name FROM ai_limits l WHERE workspace_id=$1 ORDER BY scope, scope_key`, [workspaceId]);
 }
 
 export async function setLimit(workspaceId: string, userId: string, raw: unknown) {
   const b = LimitInput.parse(raw);
   if (b.scope === "agent") z.enum(AGENT_KEYS).parse(b.scopeKey);
   if (b.scope === "provider" && !(await q1(`SELECT 1 FROM ai_providers WHERE workspace_id=$1 AND id::text=$2`, [workspaceId, b.scopeKey]))) throw notFound("AI provider");
+  // "*" is a limit for each person of this brand by themselves.
+  if (b.scope === "user" && b.scopeKey !== "*" && !(await q1(`SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id::text=$2`, [workspaceId, b.scopeKey]))) throw notFound("Person");
   await q(`INSERT INTO ai_limits(workspace_id, scope, scope_key, daily_tokens, monthly_tokens, daily_cost_usd, monthly_cost_usd) VALUES ($1,$2,$3,$4,$5,$6,$7)
            ON CONFLICT (COALESCE(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), scope, scope_key) DO UPDATE SET daily_tokens=$4, monthly_tokens=$5, daily_cost_usd=$6, monthly_cost_usd=$7`,
     [workspaceId, b.scope, b.scopeKey, b.dailyTokens, b.monthlyTokens, b.dailyCostUsd, b.monthlyCostUsd]);

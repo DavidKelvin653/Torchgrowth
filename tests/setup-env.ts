@@ -11,3 +11,4 @@ process.env.LINKEDIN_CLIENT_SECRET = "test-client-secret";
 process.env.LINKEDIN_REDIRECT_URI = "http://localhost:3000/api/connections/linkedin/callback";
 process.env.LINKEDIN_API_VERSION = "202601";
 process.env.AI_PROVIDER = "none";
+process.env.AI_ROUND_WAIT_MS = "10";

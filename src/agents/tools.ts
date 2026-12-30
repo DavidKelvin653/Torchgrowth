@@ -37,6 +37,8 @@ export type AgentTool<I = unknown> = {
   permission: Permission;
   /** Needs the owner's explicit approval before it runs (approval request is created instead). */
   sensitive?: boolean;
+  /** What a later workflow step can use from the answer (`data`). A list is written as "[]" first. */
+  gives?: string[];
   run(ctx: ToolCtx, input: I): Promise<ToolResult>;
 };
 

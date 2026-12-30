@@ -190,16 +190,29 @@ export const SegmentRules = z.object({
   minScore: z.number().int().min(-50).max(200).optional(),
   consent: z.object({ channel: z.enum(["email", "whatsapp"]), purpose: z.enum(["marketing", "service"]) }).strict().optional(),
   activeWithinDays: z.number().int().min(1).max(730).optional(),
-  inactiveForDays: z.number().int().min(1).max(730).optional(),
+  inactiveForDays: z.number().int().min(1).max(730).optional().describe("no contact of any kind for this many days"),
+  notBoughtForDays: z.number().int().min(1).max(730).optional().describe("bought before, but not in this many days"),
+  boughtWithinDays: z.number().int().min(1).max(730).optional(),
+  notMessagedForDays: z.number().int().min(1).max(365).optional().describe("got no marketing message from us in this many days"),
 }).strict();
 export type SegmentRulesT = z.infer<typeof SegmentRules>;
 
+/** The rules in words, for the person who approves. */
+export function rulesText(r: SegmentRulesT): string {
+  const l = [r.lifecycle?.length && `are saved as ${r.lifecycle.join(" or ").replace(/_/g, " ")}`, r.tagsAny?.length && `are tagged ${r.tagsAny.join(" or ")}`, r.minScore !== undefined && `have a score of at least ${r.minScore}`, r.notBoughtForDays && `bought before, but not in the last ${r.notBoughtForDays} days`, r.boughtWithinDays && `bought in the last ${r.boughtWithinDays} days`,
+    r.inactiveForDays && `had no contact for ${r.inactiveForDays} days`, r.activeWithinDays && `were in contact in the last ${r.activeWithinDays} days`, r.notMessagedForDays && `got no offer from you in the last ${r.notMessagedForDays} days`].filter(Boolean);
+  return l.length ? `customers who ${l.join(", and ")}` : "everyone who agreed to get messages";
+}
+/** Paid orders, paid invoices and orders of a connected store. Practice and refunded ones never count. */
+const BOUGHT = `(SELECT max(at) FROM (SELECT o.paid_at at FROM open_orders o WHERE o.contact_id=c.id AND NOT o.test AND o.status<>'cancelled' UNION ALL SELECT i.paid_at FROM invoices i WHERE i.contact_id=c.id AND i.kind='invoice' AND NOT i.test AND i.status='paid' UNION ALL SELECT s.occurred_at FROM commerce_orders s WHERE s.contact_id=c.id AND s.status='paid') b)`;
 export async function segmentContacts(workspaceId: string, raw: unknown, limit = 5000, c?: Queryable) {
   const r = SegmentRules.parse(raw);
+  const days = (n: number) => `now() - make_interval(days => ${Math.trunc(n)})`; // checked numbers from the schema above
+  const bought = [r.notBoughtForDays && `${BOUGHT} < ${days(r.notBoughtForDays)}`, r.boughtWithinDays && `${BOUGHT} >= ${days(r.boughtWithinDays)}`, r.notMessagedForDays && `NOT EXISTS (SELECT 1 FROM outbound_messages m WHERE m.contact_id=c.id AND m.purpose='marketing' AND m.status IN ('sent','delivered','read') AND m.sent_at > ${days(r.notMessagedForDays)})`].filter(Boolean).map((x) => ` AND ${x}`).join("");
   const consentJoin = r.consent ? `AND EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (channel, purpose) status FROM consents k WHERE k.contact_id=c.id AND k.channel=$7 AND k.purpose=$8 ORDER BY channel, purpose, recorded_at DESC) s WHERE s.status='granted')
      AND NOT EXISTS (SELECT 1 FROM suppressions x WHERE x.workspace_id=c.workspace_id AND x.channel=$7 AND x.address = CASE WHEN $7='email' THEN c.email ELSE c.phone END)` : "";
   return q<ContactRow>(`SELECT c.* FROM contacts c WHERE c.workspace_id=$1 AND ($2::text[] IS NULL OR c.lifecycle = ANY($2)) AND ($3::text[] IS NULL OR c.tags && $3) AND c.score >= $4
-      AND ($5::int IS NULL OR c.last_activity_at > now() - make_interval(days => $5)) AND ($6::int IS NULL OR COALESCE(c.last_activity_at, c.created_at) < now() - make_interval(days => $6)) ${consentJoin}
+      AND ($5::int IS NULL OR c.last_activity_at > now() - make_interval(days => $5)) AND ($6::int IS NULL OR COALESCE(c.last_activity_at, c.created_at) < now() - make_interval(days => $6))${bought} ${consentJoin}
       ORDER BY c.score DESC LIMIT ${Math.min(limit, 20000)}`,
     [workspaceId, r.lifecycle ?? null, r.tagsAny ?? null, r.minScore ?? -1000, r.activeWithinDays ?? null, r.inactiveForDays ?? null, ...(r.consent ? [r.consent.channel, r.consent.purpose] : [])], c as never);
 }

@@ -71,7 +71,7 @@ describe("carrying out steps", () => {
     setModelFactory((p, m) => new MockLanguageModelV4({ provider: p.kind, modelId: m, doGenerate: async (o) => { offered.push((o.tools ?? []).map((x) => x.name)); return { content: [{ type: "text" as const, text: "Ready" }], finishReason: { unified: "stop" as const, raw: undefined }, usage, warnings: [] }; } }));
     try {
       await createProvider(ws, owner, { kind: "ollama", label: "L", lightModel: "a", strongModel: "b", isPaid: false }); const w = await make([say(), say({ id: "two", agent: "commander" } as never)]), { runId } = (await runNow(ws, owner, w, "real"))!; await advance(runId);
-      expect(await run(runId)).toMatchObject({ status: "done", tokens: 30 }); expect(offered[0]).toEqual(["api_look"]); expect(offered[1]!.length).toBeGreaterThan(5); for (const t of offered[1]!) expect(TOOLS[t]!.permission, t).toBe("read"); expect(offered[1]).not.toContain("consult_agent");
+      expect(await run(runId)).toMatchObject({ status: "done", tokens: 30 }); expect(offered[0]).toEqual(["api_look"]); expect(offered[1]!.length).toBeGreaterThan(5); for (const t of offered[1]!.filter((x) => x !== "more_tools")) expect(TOOLS[t]!.permission, t).toBe("read"); expect(offered[1]).not.toContain("consult_agent");
     } finally { setModelFactory(null); }
   });
   it("runs branches side by side and goes on when all are finished", async () => {

@@ -870,6 +870,17 @@ test("T65: backup with one tap, the recovery key, a problem, and the status page
   await sql(`TRUNCATE incidents, health_days`);
 });
 
+test("T67: a plain question is answered from the records without AI, and the AI page says what each job costs", async ({ page }) => {
+  test.setTimeout(120_000); await login(page); page.setDefaultTimeout(20000); await page.setViewportSize({ width: 390, height: 844 });
+  // The box opens once a model is connected. Nothing listens at this address, so any call to it would fail.
+  await sql(`INSERT INTO ai_providers(workspace_id, kind, label, light_model, strong_model, base_url, is_paid) SELECT id, 'ollama', 'Silent', 'm', 'm', 'http://127.0.0.1:9', false FROM workspaces ORDER BY created_at LIMIT 1`);
+  await page.goto("/"); await page.waitForLoadState("networkidle"); const box = page.getByRole("textbox", { name: /message/i }); await expect(async () => { await box.fill(""); await box.fill("Who owes me money?"); await expect(page.getByRole("button", { name: /^send/i })).toBeEnabled({ timeout: 1000 }); }).toPass(); await page.getByRole("button", { name: /^send/i }).click(); await expect(page.getByText(/owes ₦|Nobody owes you money|invoices? (is|are) still open/).first()).toBeVisible();
+  const [m] = await sql(`SELECT m.model, m.provider_label, (SELECT count(*)::int FROM ai_usage u WHERE u.created_at > m.created_at - interval '1 second' AND u.purpose='chat') asks FROM messages m WHERE m.role='assistant' ORDER BY m.created_at DESC LIMIT 1`); expect(m).toEqual({ model: null, provider_label: "From your records, without AI", asks: 0 });
+  await page.goto("/ai"); await expect(page.getByText("What AI costs you this month")).toBeVisible(); expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByLabel("$/month", { exact: true }).fill("2"); await page.getByRole("button", { name: "Add limit" }).click(); await expect(page.getByRole("listitem").filter({ hasText: "Each person" })).toBeVisible(); await expect(page.getByText("$2.00/month")).toBeVisible();
+  expect(await sql(`SELECT scope, scope_key FROM ai_limits WHERE scope='user'`)).toEqual([{ scope: "user", scope_key: "*" }]); await sql(`DELETE FROM ai_limits WHERE scope='user'`); await sql(`DELETE FROM ai_providers WHERE label='Silent'`);
+});
+
 test("T66: clean-up of old chats, and the privacy page a customer sees", async ({ page, browser }) => {
   test.setTimeout(120_000); await login(page); page.setDefaultTimeout(15000); await page.setViewportSize({ width: 390, height: 844 }); page.on("dialog", (d) => void d.accept());
   const wide = async (p: Page) => expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);

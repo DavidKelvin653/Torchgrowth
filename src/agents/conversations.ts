@@ -110,7 +110,7 @@ function historyMessages(rows: MessageRow[]): ModelMessage[] {
   });
 }
 
-export type PreparedTurn = { conversationId: string; userMessageId: string; assistantMessageId: string; agent: AgentKey; route: Route; messages: ModelMessage[]; context: string; mode: "chat" | "team" | "debate" | "mission"; team: AgentKey[]; text: string; modelRef: string | null; missionAgents: AgentKey[];
+export type PreparedTurn = { conversationId: string; userMessageId: string; assistantMessageId: string; agent: AgentKey; route: Route; messages: ModelMessage[]; context: string; mode: "chat" | "team" | "debate" | "mission"; team: AgentKey[]; /** Nothing was chosen or added: only words. */ plain: boolean; text: string; modelRef: string | null; missionAgents: AgentKey[];
   /** Approved external agents: one answering directly, or members contributing in Team/Debate. */
   external: ExternalMember | null; externals: ExternalMember[];
   /** Owner-built agents (Agent Builder): one answering directly, or members contributing in Team/Debate. */
@@ -181,6 +181,7 @@ export async function prepareTurn(workspaceId: string, conversationId: string, r
   for (const a of attachments) if (a.data) current.push({ type: "image", image: a.data, mediaType: a.meta.mime });
   return {
     conversationId, userMessageId: ids.u, assistantMessageId: ids.a, agent, route, mode: input.mode, team, text: input.text, modelRef: input.modelRef,
+    plain: input.agent === "auto" && conversation.mode !== "direct" && !custom && !external && !resolved?.items.length && !attachments.length && !input.modelRef,
     missionAgents: (resolved?.agents ?? []).filter((a) => a !== "commander"), external, externals, custom, customs,
     messages: [...historyMessages(messages.slice(-HISTORY_MESSAGES)), { role: "user", content: current }],
     context: [(await buildAgentContext(workspaceId, input.text, conversationId)).context, resolved?.references ?? ""].filter(Boolean).join("\n\n"),
@@ -197,7 +198,7 @@ export function storedEvents(events: ToolEvent[]): StoredToolEvent[] {
     ...(e.outcome.status === "ok" ? { summary: e.outcome.result.summary, link: linkOf(e.outcome.result.data) } : e.outcome.status === "needs_approval" ? { approvalId: e.outcome.approvalId, summary: e.outcome.message } : { error: e.outcome.error }) }));
 }
 
-export async function completeTurn(messageId: string, r: EngineResult, events: ToolEvent[]) {
+export async function completeTurn(messageId: string, r: Pick<EngineResult, "text" | "providerLabel" | "usage"> & { model: string | null }, events: ToolEvent[]) {
   const m = await q1<{ workspace_id: string; conversation_id: string }>(`SELECT workspace_id, conversation_id FROM messages WHERE id=$1`, [messageId]);
   await q(`UPDATE messages SET status='complete', content=$2, tool_events=$3, model=$4, provider_label=$5, input_tokens=$6, output_tokens=$7, cost_usd=$8 WHERE id=$1`,
     [messageId, r.text.slice(0, 60000) || "(no text returned)", JSON.stringify(storedEvents(events)), r.model, r.providerLabel, r.usage.inputTokens, r.usage.outputTokens, r.usage.costUsd]);

@@ -202,7 +202,8 @@ describe("Mail, WhatsApp and Support agents", () => {
     const tid = await approvedTemplate();
     const mail = { workspaceId: ws, tz: "UTC", userId: owner, agent: "mail" };
     expect((await executeTool(mail, "wa_status", {})).status).toBe("denied");
-    const c = await executeTool(mail, "mail_create_campaign", { name: "Agent campaign", templateId: tid });
+    expect((await executeTool(mail, "mail_create_campaign", { name: "To whom?", templateId: tid })).status).toBe("error"); // never everyone by silence
+    const c = await executeTool(mail, "mail_create_campaign", { name: "Agent campaign", templateId: tid, everyone: true });
     expect(c.status).toBe("ok");
     const id = (c as { result: { data: { id: string } } }).result.data.id;
     expect((await executeTool(mail, "mail_request_send", { campaignId: id })).status).toBe("needs_approval");

@@ -426,6 +426,7 @@ import "./tools-messaging";
 import "./tools-s3";
 import "./tools-dream";
 import "./tools-money";
+import "./tools-tell";
 import "./tools-orders";
 import "./tools-workflows";
 import "./tools-partners";

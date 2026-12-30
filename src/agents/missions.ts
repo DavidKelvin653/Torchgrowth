@@ -265,7 +265,7 @@ async function runTask(m: MissionRow, t: TaskRow) {
     "Do the task with your tools where possible. Report structured findings: what you did, evidence (tool results), and anything that needs the owner. Keep it under 300 words. If something that only the owner can fix stopped you, add one last line: BLOCKED: what you need.",
   ].filter(Boolean).join("\n\n");
   try {
-    const ctx = { workspaceId: m.workspace_id, tz: await tz(m.workspace_id), userId: m.created_by, conversationId: m.conversation_id, missionId: m.id }, messages = [{ role: "user" as const, content }], context = await workspaceContext(m.workspace_id);
+    const ctx = { workspaceId: m.workspace_id, tz: await tz(m.workspace_id), userId: m.created_by, conversationId: m.conversation_id, missionId: m.id, again: t.attempts > 0 ? m.run_started_at ?? new Date(Date.now() - 86400_000) : null }, messages = [{ role: "user" as const, content }], context = await workspaceContext(m.workspace_id);
     const r = t.agent.startsWith("custom:") ? await runCustom(ctx, t.agent.slice(7), { messages, trigger: "mission", context, maxSteps: 5, purpose: "mission_task" })
       : await runAgent(ctx, { agent: t.agent as AgentKey, messages, context, maxSteps: 5, purpose: "mission_task" });
     await q(`UPDATE mission_tasks SET status='done', result=$2, tool_events=$3, tokens=$4, blocker=$5, error=NULL, finished_at=now() WHERE id=$1`,

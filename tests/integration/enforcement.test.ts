@@ -64,15 +64,16 @@ describe("atomic reservations and fail-closed costs", () => {
 });
 
 describe("per-step reservations", () => {
-  it("reserves before every step; a step that no longer fits stops the run and nothing falls back after a step", async () => {
+  it("reserves before every step; after a finished step another allowed model goes on, and no tool runs twice", async () => {
     await createProvider(ws, owner, { kind: "ollama", label: "Primary", lightModel: "s", strongModel: "b", isPaid: false, priority: 1 });
     await createProvider(ws, owner, { kind: "ollama", label: "Backup", lightModel: "s", strongModel: "b", isPaid: false, priority: 2, fallbackAllowed: true });
     await seedConnection(ws);
-    behaviour = (p, n) => (n === 1 ? toolCall("bots_status", {}) : new APICallError({ message: "overloaded", url: "x", requestBodyValues: {}, statusCode: 503 }));
-    await expect(runAgent({ workspaceId: ws, tz: "UTC", userId: owner }, { agent: "tracker", messages: [{ role: "user", content: "bots?" }] })).rejects.toMatchObject({ code: "AI_PROVIDER_FAILED" });
-    expect(new Set(calls)).toEqual(new Set(["Primary"])); // the tool already ran: never repeated on the backup
+    let backup = 0; behaviour = (p, n) => (p.label === "Backup" ? (backup++ ? text("Two bots") : toolCall("bots_status", {})) : n === 1 ? toolCall("bots_status", {}) : new APICallError({ message: "overloaded", url: "x", requestBodyValues: {}, statusCode: 503 }));
+    const r = await runAgent({ workspaceId: ws, tz: "UTC", userId: owner }, { agent: "tracker", messages: [{ role: "user", content: "bots?" }], maxSteps: 3 });
+    expect(r).toMatchObject({ providerLabel: "Backup", fellBack: true, steps: 3 }); expect(new Set(calls)).toEqual(new Set(["Primary", "Backup"]));
+    expect((await q(`SELECT 1 FROM agent_tool_calls`)).length).toBe(1); // the backup asked for it again and got the result it already had
     const rows = await q<{ status: string }>(`SELECT status FROM ai_usage ORDER BY id`);
-    expect(rows.map((x) => x.status)).toEqual(["ok", "error"]); // one row per step
+    expect(rows.map((x) => x.status)).toEqual(["ok", "error", "ok", "ok"]); // one row per step
   });
   it("a run that exhausts the budget mid-way is stopped before the next step", async () => {
     await createProvider(ws, owner, { kind: "ollama", label: "Local", lightModel: "s", strongModel: "b", isPaid: false });

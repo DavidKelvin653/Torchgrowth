@@ -268,7 +268,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <li key={n.id} className="flex items-start gap-3 py-2.5 text-sm">
                   <Badge tone={SEV[n.severity] ?? "info"} className="mt-0.5 shrink-0">{n.severity}</Badge>
                   <div className="min-w-0 flex-1">
-                    {n.entity_type === "post" && n.entity_id ? <Link href={`/posts/${n.entity_id}`} className={`hover:text-ember ${n.read_at ? "text-muted" : ""}`}>{n.message}</Link> : <span className={n.read_at ? "text-muted" : ""}>{n.message}</span>}
+                    {n.entity_type === "post" && n.entity_id ? <Link href={`/posts/${n.entity_id}`} className={`hover:text-ember ${n.read_at ? "text-muted" : ""}`}>{n.message}</Link> : <span className={`whitespace-pre-line break-words ${n.read_at ? "text-muted" : ""}`}>{n.message}</span>}
                     <p className="text-xs text-muted">{fmtDate(n.created_at, ws.timezone)}</p>
                   </div>
                 </li>

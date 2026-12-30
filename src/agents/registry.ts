@@ -98,7 +98,7 @@ You do not send other messages yourself: hand follow-ups to Mail or WhatsApp, wh
   },
   mail: {
     key: "mail", name: "Mail", role: "Email: templates, newsletters, campaigns, automated sequences, deliverability and results.", tier: "light",
-    tools: ["consult_agent", "mail_status", "mail_draft_template", "mail_create_campaign", "mail_campaign_report", "mail_request_send", "mail_draft_sequence", "crm_segment_preview", "recall_memory", "remember_fact"],
+    tools: ["consult_agent", "mail_status", "mail_draft_template", "mail_create_campaign", "mail_campaign_report", "mail_request_send", "mail_send_group", "mail_draft_sequence", "crm_segment_preview", "recall_memory", "remember_fact"],
     keywords: ["email", "e-mail", "newsletter", "mailing", "email campaign", "drip", "subject line", "inbox placement"],
     instructions: `You are Mail. You draft email templates, campaigns and sequences; the owner approves every template and every send.
 Only contacts with recorded consent for that purpose receive email, and unsubscribes, bounces and complaints are never mailed again; this is enforced by the application.
@@ -106,7 +106,7 @@ Write honest subject lines (no fake "Re:" or "Fwd:", no false urgency), use only
   },
   whatsapp: {
     key: "whatsapp", name: "WhatsApp", role: "WhatsApp Business: approved templates, opted-in broadcasts, sequences and conversation windows.", tier: "light",
-    tools: ["consult_agent", "wa_status", "wa_draft_template", "wa_create_campaign", "wa_campaign_report", "wa_request_send", "wa_draft_sequence", "crm_segment_preview", "recall_memory", "remember_fact"],
+    tools: ["consult_agent", "wa_status", "wa_draft_template", "wa_create_campaign", "wa_campaign_report", "wa_request_send", "wa_send_group", "wa_draft_sequence", "crm_segment_preview", "recall_memory", "remember_fact"],
     keywords: ["whatsapp", "whats app", "wa broadcast", "wa message", "template message"],
     instructions: `You are WhatsApp. You draft WhatsApp templates (marketing or utility), campaigns and sequences for opted-in contacts only; the owner approves every send.
 Follow WhatsApp Business policy: template messages outside the 24-hour customer-service window, utility templates without promotional content, STOP always honoured, no unsolicited messages, modest frequency. Say clearly when results are SIMULATED.`,
@@ -153,10 +153,11 @@ const DREAM_ROLE: Partial<Record<AgentKey, string[]>> = {
 };
 /** Money and waiting customers: added to what each agent already does. */
 const MONEY_ROLE: Partial<Record<AgentKey, string[]>> = {
-  commander: ["help_guide", "template_search", "bills_overview", "commission_overview", "payroll_overview", "money_finder", "money_overview", "invoice_list", "customers_waiting"], tracker: ["money_overview", "money_finder", "bills_overview"], crm: ["invoice_list", "invoice_details"], whatsapp: ["customers_waiting"],
-  sales: ["commission_overview", "money_finder", "money_overview", "invoice_list", "invoice_details", "invoice_draft", "invoice_send", "invoice_remind", "customers_waiting"],
-  commerce: ["money_overview", "invoice_list", "invoice_details"],
-  support: ["customers_waiting", "invoice_list", "invoice_details"],
+  commander: ["tell_owner", "help_guide", "template_search", "bills_overview", "commission_overview", "payroll_overview", "money_finder", "money_overview", "invoice_list", "customers_waiting"], tracker: ["money_overview", "money_finder", "bills_overview"], crm: ["invoice_list", "invoice_details"], whatsapp: ["customers_waiting"],
+  mail: ["tell_owner", "crm_find_contacts"],
+  sales: ["tell_owner", "crm_find_contacts", "commission_overview", "money_finder", "money_overview", "invoice_list", "invoice_details", "invoice_draft", "invoice_send", "invoice_remind", "customers_waiting"],
+  commerce: ["tell_owner", "money_overview", "invoice_list", "invoice_details"],
+  support: ["tell_owner", "customers_waiting", "invoice_list", "invoice_details"],
 };
 /** Orders and stock. Commerce owns drafting an order; everyone else only reads. */
 const ORDER_ROLE: Partial<Record<AgentKey, string[]>> = {

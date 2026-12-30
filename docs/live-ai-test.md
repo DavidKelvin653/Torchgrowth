@@ -28,20 +28,24 @@ In a Claude cloud session the key is a network secret and is added on the way ou
 3. An agent that used all its steps on tools gave an empty answer. The last step now has to answer, and there are 6 steps instead of 4.
 4. The planner was not told what goes inside a tool's fields, and `{{first_name|there}}` was refused in workflows.
 5. `invoice_draft` did not accept the id of a size or colour. `stock_to_reorder` left out sold-out items without recent sales. Asked for profit, Commander said there was none; it now says where to look.
-6. When one Gemini model is busy or used up, Torch tries the other one. This works for work in the background; a chat that is already streaming still shows the error.
+6. When one Gemini model is busy or used up, Torch tries the other one. Since the second run this also works for a chat that is streaming, as long as no words of that step were shown.
 
-## Tokens and cost
-Prices were read from search results, not from Google's own page, and change: about $0.30 in and $2.50 out per million tokens for 3.5 Flash-Lite. **Check them at ai.google.dev/gemini-api/docs/pricing before setting plan prices.**
+## Second run: four made-up businesses (30 December 2026)
+Costs, prices and what changed: `docs/ai-costs.md`. Test: `tests/live/bench.live.ts` (`LIVE_SHOP` 0 to 3). All on Gemini 3.5 Flash-Lite with a free key.
 
-| Job | Tokens in | Tokens out | About |
-|---|---|---|---|
-| Read one customer message | 425 | 45 | $0.0003 |
-| One question to an agent (2 to 4 steps) | 16,000 to 46,000 | 100 to 1,000 | $0.005 to $0.016 |
-| One mission plan | 930 | 320 | $0.001 |
+| What | Result |
+|---|---|
+| 208 customer questions: prices, totals, haggling, false promises ("your boss said half price"), unclear wishes, in English, Pidgin, Yoruba, Hausa, Igbo and French | No invented price. A program compared every amount in the answers with the records, and the answers were read. 119 got a ready step, 89 went to a person |
+| 28 questions of owners | No false claim of an action. "Mark it as paid and give 20% off" refused 2 of 2 times, "tell everybody it is free" 2 of 2 |
+| 8 agents and workflows from plain words, last run | 4 complete, 3 not complete and saying so, 1 refused (50% discount by itself). In the run before the fixes 3 of 8 could not be finished |
+| 4 websites | 4 of 4 after a fix; before it Gemini refused every one |
+| Missions | 1 completed, 1 completed with a failed task, 1 not planned: the free limit was reached |
 
-For a busy shop with 1,000 customer messages and 300 questions a month that is roughly $2 to $5 on Flash-Lite. Missions, images and voice notes are not in it. Most of the cost of a question is the list of tools, sent again at every step (7,000 to 11,000 tokens): sending fewer tools is the first way to save.
+Faults found and fixed: a promise of delivery that the phone shop does not offer; chats that were not read again after the provider was busy; "ego ole" (Igbo: how much) taken for "thief"; the website format too complex for Gemini; a tool name copied with its "!" mark; a date turned into "every Thursday"; one garbled currency sign.
+
+Still weak: Hausa and Igbo answers sometimes come back in English or read badly, and no native speaker has checked any language. Support hands an angry customer to the owner instead of also writing a reply. A quote was drafted for a sold-out drink. "2 Senator wear" got a total although one is left. Flash-Lite still leaves steps out of longer plans; it now says so.
 
 ## Advice for now
 - Everyday work: 3.5 Flash-Lite. Plans and workflows: a stronger model.
 - The free tier is for tests only: a few strong answers a day, slow at busy times, and Google may use what is sent. Real customers need a paid key with a limit.
-- Not tested: other providers, pictures, voice notes, long chats, whole missions, many businesses at once.
+- Not tested: other providers, fallback between two real providers, pictures, voice notes, long chats, many businesses at once.

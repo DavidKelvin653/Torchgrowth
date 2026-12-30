@@ -3,6 +3,7 @@ import { q, q1 } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { syncBuiltinProviders, builtinStatus } from "./builtin";
 import type { ProviderRow } from "./providers";
+import { restingModels } from "./health";
 
 /**
  * Torch Intelligence Gateway: one catalogue of models (the workspace's own providers plus, when the installation
@@ -16,7 +17,7 @@ export type ModelTier = "light" | "standard" | "strong";
 export type Needs = { tier: ModelTier; tools: boolean; vision: boolean; structured: boolean };
 export type Candidate = {
   ref: string; provider: ProviderRow; model: string; label: string; tier: ModelTier;
-  tools: boolean; vision: boolean; structured: boolean; builtin: boolean; autoAllowed: boolean; available: boolean; priceScore: number;
+  tools: boolean; vision: boolean; structured: boolean; builtin: boolean; autoAllowed: boolean; available: boolean; /** Overloaded or out of its limit a moment ago: used last. */ resting: boolean; priceScore: number;
 };
 
 const TIER_RANK: Record<ModelTier, number> = { light: 0, standard: 1, strong: 2 };
@@ -48,7 +49,7 @@ export async function catalogue(workspaceId: string): Promise<Candidate[]> {
   const providers = [...own, ...builtin];
   if (!providers.length) return [];
   const models = await q<ModelRow>(`SELECT * FROM ai_models WHERE provider_id = ANY($1) AND enabled ORDER BY created_at`, [providers.map((p) => p.id)]);
-  const out: Candidate[] = [];
+  const out: Candidate[] = [], resting = await restingModels(providers.map((p) => p.id));
   const recentFailure = (p: ProviderRow) => p.last_check_ok === false && p.last_check_at !== null && Date.now() - new Date(p.last_check_at).getTime() < 2 * 3600_000;
   for (const [i, p] of providers.entries()) {
     const isBuiltin = p.scope === "builtin";
@@ -62,7 +63,7 @@ export async function catalogue(workspaceId: string): Promise<Candidate[]> {
       const priced: ProviderRow = { ...p, price_in_per_mtok: m.price_in_per_mtok ?? p.price_in_per_mtok, price_out_per_mtok: m.price_out_per_mtok ?? p.price_out_per_mtok };
       const priceScore = !priced.is_paid ? 0 : priced.price_in_per_mtok === null || priced.price_out_per_mtok === null ? Number.POSITIVE_INFINITY : Number(priced.price_in_per_mtok) + 3 * Number(priced.price_out_per_mtok);
       out.push({ ref: modelRef(p.id, m.model_id), provider: priced, model: m.model_id, label: `${m.label ?? m.model_id} · ${p.label}`, tier: m.tier,
-        tools: m.supports_tools, vision: m.supports_vision, structured: m.supports_structured, builtin: isBuiltin, autoAllowed, available: !recentFailure(p), priceScore });
+        tools: m.supports_tools, vision: m.supports_vision, structured: m.supports_structured, builtin: isBuiltin, autoAllowed, available: !recentFailure(p), resting: resting.has(modelRef(p.id, m.model_id)), priceScore });
     }
   }
   return out;
@@ -81,7 +82,7 @@ export async function route(workspaceId: string, needs: Needs, explicitRef?: str
     .sort((a, b) => {
       const da = TIER_RANK[a.tier] - TIER_RANK[needs.tier], db = TIER_RANK[b.tier] - TIER_RANK[needs.tier];
       const ka = da === 0 ? 0 : da > 0 ? da : 10 - da, kb = db === 0 ? 0 : db > 0 ? db : 10 - db; // exact tier, then stronger, then weaker
-      return ka - kb || a.priceScore - b.priceScore || (a.builtin === b.builtin ? 0 : a.builtin ? 1 : -1); // owner's own models before built-in at equal cost
+      return Number(a.resting) - Number(b.resting) || ka - kb || a.priceScore - b.priceScore || (a.builtin === b.builtin ? 0 : a.builtin ? 1 : -1); // owner's own models before built-in at equal cost
     });
   if (explicitRef) {
     const chosen = all.find((c) => c.ref === explicitRef);

@@ -5,7 +5,7 @@ import { tagsAdded, consentState, createDeal, getContact, LIFECYCLES, logInterac
 
 // ---- CRM: customer records (agents see masked contact details only) ------------------------
 def({
-  id: "crm_find_contacts", title: "Find contacts", permission: "read",
+  id: "crm_find_contacts", title: "Find contacts", permission: "read", gives: ["[]", "id", "name", "company", "email", "phone", "lifecycle", "score", "tags", "lastActivityAt"],
   input: z.object({ query: z.string().trim().max(80).optional(), lifecycle: z.enum(LIFECYCLES).optional(), tag: z.string().max(30).optional(), minScore: z.number().int().optional(), limit: z.number().int().min(1).max(50).default(20) }).strict(),
   description: "Searches the brand's contacts. Returns masked email/phone, lifecycle, lead score and tags. Full contact details are never shown to agents.",
   async run(ctx, i) { const r = await searchContacts(ctx.workspaceId, i); return ok(r.map(masked), `${r.length} contact(s)`); },
@@ -38,12 +38,12 @@ def({
   },
 });
 def({
-  id: "crm_segment_preview", title: "Preview a segment", permission: "read", input: z.object({ rules: SegmentRules }).strict(),
-  description: "Counts contacts matching rules (lifecycle, tags, minimum score, consent for a channel/purpose, active or inactive for N days) and returns a masked sample. Rules with `consent` already exclude suppressed addresses.",
+  id: "crm_segment_preview", title: "Preview a segment", permission: "read", gives: ["count", "sample"], input: z.object({ rules: SegmentRules }).strict(),
+  description: "Counts contacts matching rules (lifecycle, tags, minimum score, consent for a channel/purpose, active or inactive for N days, not bought for N days) and returns a masked sample. Rules with `consent` already exclude suppressed addresses.",
   run: (ctx, i) => guarded(async () => { const r = await segmentContacts(ctx.workspaceId, i.rules); return ok({ count: r.length, sample: r.slice(0, 10).map(masked) }, `${r.length} matching contact(s)`); }),
 });
 def({
-  id: "crm_save_segment", title: "Save a segment", permission: "draft", input: z.object({ name: z.string().trim().min(1).max(80), rules: SegmentRules }).strict(),
+  id: "crm_save_segment", title: "Save a segment", permission: "draft", gives: ["id"], input: z.object({ name: z.string().trim().min(1).max(80), rules: SegmentRules }).strict(),
   description: "Saves a reusable segment for Mail, WhatsApp and reports.",
   run: (ctx, i) => guarded(async () => ok(await saveSegment(ctx.workspaceId, actor(ctx), i.name, i.rules), `Segment "${i.name}" saved`)),
 });

@@ -121,7 +121,7 @@ describe("Commerce and Affiliate", () => {
 
 describe("specialists collaborate without duplicating capabilities", () => {
   it("every action tool belongs to exactly one agent, roles do not overlap, and routing reaches each specialist", () => {
-    const shared = new Set(["consult_agent", "remember_fact", "create_post_draft", "suggest_dna", "submit_proposal"]); // create_post_draft: Creative drafts, Publisher schedules (existing split); suggest_dna and submit_proposal hand work to the owner, so every agent has them
+    const shared = new Set(["consult_agent", "remember_fact", "create_post_draft", "suggest_dna", "submit_proposal", "tell_owner"]); // create_post_draft: Creative drafts, Publisher schedules (existing split); suggest_dna and submit_proposal, tell_owner hand work or news to the owner, so every agent has them
     const owners = new Map<string, string[]>();
     for (const k of AGENT_KEYS) for (const t of AGENTS[k].tools) { const def = TOOLS[t]; if (!def || def.permission === "read" || shared.has(t)) continue; owners.set(t, [...(owners.get(t) ?? []), k]); }
     const specialistTools = [...owners.entries()].filter(([, o]) => o.some((k) => !(CORE_AGENTS as readonly string[]).includes(k)));

@@ -182,6 +182,11 @@ Next: commission and instalments, a People department once there are real tools 
 ## Guided lessons (27 Dec 2026)
 Rules in `docs/help-and-support.md`, "Learn by doing". Migration `057_lessons.sql`. The old five-stop walkthrough is now the lesson "Meet your agents". Tests: T62, T63 and `tests/unit/help.test.ts`.
 
+## AI costs, fitting tools, model fallback and honest plans (30 Dec 2026)
+Rules, measured costs and prices: `docs/ai-costs.md`; live results and weaknesses: `docs/live-ai-test.md`. Migration `061_ai_health_and_costs.sql`. New: `src/ai/health.ts`, `src/ai/costs.ts`, `src/agents/{pick-tools,claims,quick,tools-tell}.ts`, `src/workflows/honest.ts`. Tests: `tests/integration/ai-costs.test.ts`, `tests/unit/pick-tools.test.ts`, E2E T67, live `tests/live/bench.live.ts`.
+
+Still open: a stronger model for plans (Flash-Lite leaves steps out and says so), native speakers for Hausa, Igbo and Yoruba, fallback between two real providers, voice notes with a real key, a birthday field on contacts, the "not bought for N days" rule on the CRM segment form (agents and plans already have it), workflows on a date.
+
 ## First test with a real AI model (30 Dec 2026)
 Results, faults found and costs: `docs/live-ai-test.md`. Migration `060_ai_answer_size.sql`, `THINKING_TOKENS` and `lastStep` in `src/ai/engine.ts`, `inputText` in `src/workflows/service.ts`. The key lives only in the cloud environment "Torchgrowth".
 

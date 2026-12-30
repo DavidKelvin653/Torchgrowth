@@ -3,7 +3,8 @@ import { requireWs } from "@/lib/page";
 import { listProviders, agentSettings, listLimits, listModels } from "@/ai/config";
 import { catalogue } from "@/ai/gateway";
 import { builtinStatus } from "@/ai/builtin";
-import { q1 } from "@/lib/db";
+import { q, q1 } from "@/lib/db";
+import { costReport, type CostLine } from "@/ai/costs";
 import { usageReport } from "@/ai/engine";
 import { PROVIDER_META } from "@/ai/providers";
 import { AGENTS, AGENT_KEYS } from "@/agents/registry";
@@ -15,12 +16,14 @@ import { AddModel, AgentModel, BuiltinToggle, CompareModels, DeleteModel } from 
 
 export const metadata = { title: "AI Engine" };
 
+const money = (x: number) => `$${x > 0 && x < 0.1 ? x.toFixed(4) : x.toFixed(2)}`;
 const n = (x: number) => x.toLocaleString("en-GB");
 
 export default async function AiEnginePage() {
   const { ws, user } = await requireWs();
   const [providers, report, settings, limits, models, cat, builtin] = await Promise.all([listProviders(ws.id), usageReport(ws.id), agentSettings(ws.id), listLimits(ws.id), listModels(ws.id), catalogue(ws.id), builtinStatus()]);
   const allowBuiltin = (await q1<{ allow_builtin: boolean }>(`SELECT allow_builtin FROM ai_budgets WHERE workspace_id=$1`, [ws.id]))?.allow_builtin ?? false;
+  const [costs, members] = await Promise.all([costReport(ws.id), q<{ id: string; name: string }>(`SELECT u.id, u.email AS name FROM workspace_members m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=$1 ORDER BY 2 LIMIT 100`, [ws.id])]);
   const catOptions = cat.map((c) => ({ ref: c.ref, label: `${c.label} (${c.tier}${c.vision ? ", images" : ""}${c.builtin ? ", built-in" : ""})` }));
   const { totals, budget, byAgent } = report;
   const setting = (k: string) => settings.find((s) => s.agent === k);
@@ -87,18 +90,22 @@ export default async function AiEnginePage() {
           {cat.length >= 2 ? <CompareModels options={catOptions} /> : <p className="text-sm text-muted">Needs at least two models in the catalogue.</p>}
         </Card>
       </div>
+      <Card className="mt-4"><CardTitle title="What AI costs you this month" subtitle="Counted at every call to a model. Reminders, reports, bots, schedules, sums and look-ups run without AI." />
+        <p className="text-sm"><b className="text-lg text-fg">{money(costs.cost)}</b> so far{costs.limit !== null ? <> of your limit of {money(costs.limit)}</> : <>. <span className="text-warn">No spending limit for the month is set. Set one above.</span></>}{costs.pace !== null && costs.cost > 0 ? `. At this pace the month comes to about ${money(costs.pace)}.` : ""}</p>
+        {costs.jobs.length ? <div className="mt-3 grid gap-6 md:grid-cols-3">{([["By job", costs.jobs], ["By studio", costs.studios], ["By person", costs.people]] as [string, CostLine[]][]).map(([t, l]) => <div key={t} className="min-w-0 text-sm"><p className="mb-1 font-semibold">{t}</p><ul className="divide-y divide-line">{l.map((x) => <li key={x.key} className="flex justify-between gap-3 py-1.5"><span className="min-w-0">{x.name}<span className="block text-xs text-muted">{n(x.asks)} {x.asks === 1 ? "call" : "calls"} · {n(x.tokens)} tokens</span></span><span className="shrink-0 tabular-nums">{money(x.cost)}</span></li>)}</ul></div>)}</div> : <p className="mt-2 text-sm text-muted">No AI was used this month.</p>}
+      </Card>
       <Card className="mt-4"><CardTitle title="Where it went this month" subtitle="AI use of departments and missions, and the tools your agents used most." />
         <div className="grid gap-6 md:grid-cols-3">{([["Departments", report.byDepartment], ["Missions", report.byMission]] as const).map(([t, l]) => <div key={t} className="min-w-0 text-sm"><p className="mb-1 font-semibold">{t}</p>{l.length ? <ul className="divide-y divide-line">{l.map((r, i) => <li key={i} className="flex justify-between gap-3 py-1.5"><span className="min-w-0 truncate">{r.name}</span><span className="shrink-0 tabular-nums">{n(Number(r.tokens))} tokens{Number(r.cost) > 0 ? `, $${Number(r.cost).toFixed(2)}` : ""}</span></li>)}</ul> : <p className="text-muted">Nothing yet.</p>}</div>)}
           <div className="min-w-0 text-sm"><p className="mb-1 font-semibold">Tools</p>{report.byTool.length ? <ul className="divide-y divide-line">{report.byTool.map((r) => <li key={r.tool} className="flex justify-between gap-3 py-1.5"><span className="min-w-0 truncate">{TOOLS[r.tool]?.title ?? r.tool}</span><span className="shrink-0 tabular-nums">{n(r.calls)}{r.failed ? ` (${n(r.failed)} failed)` : ""}</span></li>)}</ul> : <p className="text-muted">Nothing yet.</p>}</div></div></Card>
       <Card className="mt-4">
-        <CardTitle title="Extra limits" subtitle="Optional caps on top of the workspace budget, per agent or provider. Checked atomically before every model step, including calls already in flight." />
+        <CardTitle title="Extra limits" subtitle="Optional caps on top of the workspace budget, per person, agent or provider. Checked atomically before every model step, including calls already in flight." />
         {limits.length ? <ul className="mb-3 space-y-1.5 text-sm">{limits.map((l) => (
-          <li key={l.id} className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line p-2.5"><Badge>{l.scope}</Badge>
-            <span className="min-w-0 flex-1 truncate">{l.scope === "agent" ? AGENTS[l.scope_key as keyof typeof AGENTS]?.name ?? l.name ?? l.scope_key : l.scope === "provider" ? providers.find((p) => p.id === l.scope_key)?.label ?? l.scope_key : l.name ?? l.scope_key}</span>
+          <li key={l.id} className="flex flex-wrap items-center gap-2 rounded-[10px] border border-line p-2.5"><Badge>{l.scope === "user" ? "person" : l.scope}</Badge>
+            <span className="min-w-0 flex-1 truncate">{l.scope === "agent" ? AGENTS[l.scope_key as keyof typeof AGENTS]?.name ?? l.name ?? l.scope_key : l.scope === "provider" ? providers.find((p) => p.id === l.scope_key)?.label ?? l.scope_key : l.scope_key === "*" ? "Each person" : l.name ?? l.scope_key}</span>
             <span className="text-xs text-muted">{[l.daily_tokens && `${n(Number(l.daily_tokens))} tokens/day`, l.monthly_tokens && `${n(Number(l.monthly_tokens))} tokens/month`, l.daily_cost_usd && `$${Number(l.daily_cost_usd).toFixed(2)}/day`, l.monthly_cost_usd && `$${Number(l.monthly_cost_usd).toFixed(2)}/month`].filter(Boolean).join(" · ")}</span>
             <DeleteLimit id={l.id} /></li>
         ))}</ul> : <p className="mb-3 text-sm text-muted">No extra limits.</p>}
-        <AddLimit agents={AGENT_KEYS.map((k) => ({ id: k, label: AGENTS[k].name }))} providers={providers.map((p) => ({ id: p.id, label: p.label }))} />
+        <AddLimit people={[{ id: "*", label: "Each person" }, ...members.map((m) => ({ id: m.id, label: m.name }))]} agents={AGENT_KEYS.map((k) => ({ id: k, label: AGENTS[k].name }))} providers={providers.map((p) => ({ id: p.id, label: p.label }))} />
       </Card>
       <Card className="mt-4">
         <CardTitle icon={<Users size={20} />} title="Torch agents" subtitle="Seven roles, one engine. Tool permissions are enforced by Guardian in code." />

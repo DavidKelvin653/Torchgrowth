@@ -94,7 +94,7 @@ describe("shared engine", () => {
     await updateProvider(ws, owner, backup.id, { fallbackAllowed: true });
     const r = await engineGenerate({ workspaceId: ws, purpose: "t", tier: "light", system: "s", messages: [{ role: "user", content: "hi" }] });
     expect(r).toMatchObject({ text: "from backup", providerLabel: "Paid backup", fellBack: true });
-    expect(await q(`SELECT status FROM ai_usage ORDER BY id`)).toEqual([{ status: "error" }, { status: "error" }, { status: "ok" }]);
+    expect(await q(`SELECT status FROM ai_usage ORDER BY id`)).toEqual([...Array(4).fill({ status: "error" }), { status: "ok" }]); // both models, twice; then they rest and the backup goes first
   });
   it("tries Gemini's other model when one is busy or used up, and says plainly when both are", async () => {
     await createProvider(ws, owner, { kind: "google", label: "Gemini", apiKey: "k", lightModel: "g-light", strongModel: "g-strong", isPaid: false });

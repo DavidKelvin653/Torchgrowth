@@ -51,6 +51,10 @@ describe("a plan from plain words", () => {
     await ai(); let n = 0; say.steps = () => (n++ ? GOOD : { ...GOOD, steps: [step({ id: "a", title: "Too early", kind: "agent", text: "{{steps.later.text}}", answer: "text" })] }); expect((await ask()).plan!.workflows).toHaveLength(1); expect(prompts.at(-1)!.user).toMatch(/refused:.*not known at that point/);
     say.steps = () => ({ ...GOOD, steps: [step({ id: "a", title: "Refund", kind: "tool", tool: "refund_customer" })] }); const p = await ask("Give every late customer their money back by yourself"); expect(p.plan!.workflows).toEqual([]); expect(p.plan!.notes[0]).toMatch(/could not finish.*not available/);
   });
+  it("gives a new agent the tool that shows news, and what a report reads, only when a step uses them", async () => {
+    await ai(); say.steps = () => ({ ...GOOD, steps: [step({ id: "show", title: "Show", kind: "tool", tool: "tell_owner", input: [{ name: "title", value: "Good morning" }, { name: "reports", value: '["low_stock"]' }] })] });
+    const x = (await ask("Every morning show me what is running low")).plan!; expect(x.workflows).toHaveLength(1); expect(x.agent!.config.tools.sort()).toEqual(["orders_list", "stock_to_reorder", "support_reply", "tell_owner"]);
+  });
   it("uses an agent that already fits, and only with tools that agent has", async () => {
     await ai(); say.design = () => ({ ...DESIGN, useAgent: "sales", work: [{ ...DESIGN.work[0], tools: ["invoice_list"] }] }); say.steps = () => ({ ...GOOD, steps: [step({ id: "l", title: "Unpaid", kind: "tool", tool: "invoice_list" })] });
     const p = await ask(); expect(p.plan).toMatchObject({ agent: null, useAgent: "sales", tests: [] }); await createPlanned(ws, owner, p.id); expect(await count("custom_agents")).toBe(0); expect((await q1<{ d: DefinitionT }>(`SELECT definition d FROM workflow_versions`))!.d.agent).toBe("sales");
