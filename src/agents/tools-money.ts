@@ -12,6 +12,7 @@ import { groups, balances, listSellers, withoutSeller } from "@/payments/commiss
 import { drafts, listSlips, listStaff } from "@/payments/payroll";
 import { moneyFinder } from "@/domain/money-finder";
 import { FOLLOW_UP, recovered } from "@/domain/recovery";
+import { label, listVariants } from "@/orders/stock";
 import { costSummary, inboxSettings, openMinutes } from "@/messaging/service";
 import { actor, def, Empty, fail, guarded, ok, uuid } from "./tools-kit";
 
@@ -60,7 +61,7 @@ def({
     const now = new Date(), s = await inboxSettings(ctx.workspaceId);
     const t = await q<{ id: string; contact_id: string; name: string | null; channel: string; waiting_since: Date; last_inbound_at: Date; assigned_to: string; simulated: boolean; last: string | null }>(`SELECT t.id, t.contact_id, c.name, t.channel, t.waiting_since, t.last_inbound_at, t.assigned_to, m.simulated, m.body AS last FROM inbox_threads t JOIN contacts c ON c.id=t.contact_id
         LEFT JOIN LATERAL (SELECT simulated, body FROM inbox_messages WHERE thread_id=t.id AND direction='in' ORDER BY at DESC LIMIT 1) m ON true WHERE t.workspace_id=$1 AND t.waiting_since IS NOT NULL AND t.status<>'closed' ORDER BY t.waiting_since LIMIT 30`, [ctx.workspaceId]);
-    return ok(t.map((x) => ({ threadId: x.id, contactId: x.contact_id, customer: named(x.name), channel: x.channel, waitedOpenMinutes: openMinutes(x.waiting_since, now, ctx.tz, s), windowHoursLeft: x.channel === "whatsapp" ? Math.max(0, Math.round((24 - (now.getTime() - x.last_inbound_at.getTime()) / 3600_000) * 10) / 10) : null, assignedTo: x.assigned_to, lastMessage: customerText(x.last ?? ""), ...(x.simulated ? { simulated: "SIMULATED, not a real customer" } : {}) })), `${t.length} waiting`);
+    return ok(t.map((x) => ({ threadId: x.id, contactId: x.contact_id, customer: named(x.name), channel: x.channel, waitedOpeningHours: Math.round(openMinutes(x.waiting_since, now, ctx.tz, s) / 6) / 10, windowHoursLeft: x.channel === "whatsapp" ? Math.max(0, Math.round((24 - (now.getTime() - x.last_inbound_at.getTime()) / 3600_000) * 10) / 10) : null, assignedTo: x.assigned_to, lastMessage: customerText(x.last ?? ""), ...(x.simulated ? { simulated: "SIMULATED, not a real customer" } : {}) })), `${t.length} waiting`);
   }),
 });
 def({
@@ -101,18 +102,20 @@ def({
 def({
   id: "invoice_draft", title: "Draft an invoice or quote", permission: "draft",
   description: "Drafts an invoice or quote from products that already have a saved price. You cannot enter a price, discount, tax or delivery fee: the owner adds those before sending. If a product has no saved price, ask the owner to add it. Use instalments only when the owner or the customer asked to pay in parts; the parts are equal and have no extra charge.",
-  input: z.object({ kind: z.enum(["quote", "invoice"]), contactId: uuid, items: z.array(z.object({ productId: uuid, quantity: z.number().int().min(1).max(1000) }).strict()).min(1).max(20), dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null), threadId: uuid.nullable().default(null),
+  input: z.object({ kind: z.enum(["quote", "invoice"]), contactId: uuid, items: z.array(z.object({ productId: uuid.describe("Id of a product, or itemId of one option from stock_levels"), quantity: z.number().int().min(1).max(1000) }).strict()).min(1).max(20), dueOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null), threadId: uuid.nullable().default(null),
     instalments: z.object({ count: z.number().int().min(2).max(MAX_PARTS), firstOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), every: z.enum(["week", "twoWeeks", "month"]) }).strict().nullable().default(null) }).strict(),
   run: (ctx, i) => guarded(async () => {
     const products = new Map((await q<{ id: string; name: string; price: string | null; currency: string | null }>(`SELECT id, name, price::text, currency FROM products WHERE workspace_id=$1 AND status='ACTIVE' AND id=ANY($2::uuid[])`, [ctx.workspaceId, i.items.map((x) => x.productId)])).map((p) => [p.id, p]));
-    const items = [];
+    // One size or colour is chosen by its own id, and has its own saved price. Without this, agents that looked at the stock could not draft anything.
+    const options = new Map((await listVariants(ctx.workspaceId)).map((v) => [v.id, v]));
+    const items = [], used = new Set<string | null>();
     for (const x of i.items) {
-      const p = products.get(x.productId), unitPrice = p?.price ? toMinor(p.price) : null;
+      const v = options.get(x.productId), p = products.get(x.productId) ?? (v && { id: null, name: label(v.product, v.name), currency: v.currency }), unitPrice = v ? Number(v.price) || null : products.get(x.productId)?.price ? toMinor(products.get(x.productId)!.price!) : null;
       if (!p) return fail("PRODUCT_NOT_FOUND", "That product does not exist or is archived");
       if (!unitPrice || !p.currency) return fail("NO_PRICE", `${p.name} has no saved price. The owner must add one first.`);
-      items.push({ name: p.name, quantity: x.quantity, unitPrice, productId: p.id });
+      items.push({ name: p.name, quantity: x.quantity, unitPrice, productId: p.id }); used.add(p.currency);
     }
-    const currencies = new Set([...products.values()].map((p) => p.currency)), currency = [...currencies][0]!;
+    const currencies = used, currency = [...currencies][0]!;
     if (currencies.size > 1) return fail("MIXED_CURRENCY", "These products are priced in different currencies. Make one draft for each.");
     if (!(CURRENCIES as readonly string[]).includes(currency)) return fail("CURRENCY", `Invoices support ${CURRENCIES.join(", ")}, not ${currency}`);
     const r = await createDoc(ctx.workspaceId, actor(ctx), { kind: i.kind, contactId: i.contactId, currency, content: { items, dueOn: i.instalments ? null : i.dueOn, plan: i.instalments ? splitParts(items.reduce((n, x) => n + x.quantity * x.unitPrice, 0), i.instalments.count, i.instalments.firstOn, i.instalments.every) : [] }, source: i.threadId ? { type: "thread", id: i.threadId } : null });

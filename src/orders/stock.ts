@@ -105,13 +105,14 @@ export async function getVariant(workspaceId: string, id: string) {
 }
 export type Reorder = { id: string; what: string; free: number; sold30: number; daysLeft: number | null; order: number | null; low: boolean };
 /** Runs out at the last 30 days' pace. A pace needs at least three sales; below that only the owner's own low mark speaks. */
-export async function reorderList(workspaceId: string): Promise<Reorder[]> {
+/** `soldOut` also lists items at zero that did not sell lately, for a direct question. The weekly list leaves them out. */
+export async function reorderList(workspaceId: string, soldOut = false): Promise<Reorder[]> {
   const rows = await q<{ id: string; product: string; name: string; free: number; low_at: number | null; sold: number; span: number }>(`SELECT v.id, p.name product, v.name, v.on_hand-v.reserved free, v.low_at, COALESCE(s.sold,0)::int sold, LEAST(30, GREATEST(7, ceil(extract(epoch FROM now()-v.created_at)/86400)))::int span
       FROM product_variants v JOIN products p ON p.id=v.product_id AND p.status='ACTIVE' LEFT JOIN LATERAL (SELECT sum(i.quantity) sold FROM open_order_items i JOIN open_orders o ON o.id=i.order_id AND NOT o.test AND o.stock_state='taken' AND COALESCE(o.paid_at,o.delivered_at) > now() - interval '30 days' WHERE i.variant_id=v.id) s ON true WHERE v.workspace_id=$1 AND v.archived_at IS NULL`, [workspaceId]);
   return rows.map((r) => {
     const rate = r.sold >= 3 ? r.sold / r.span : null, left = rate ? Math.max(0, Math.floor(r.free / rate)) : null, low = r.low_at !== null && r.free <= r.low_at;
     return { id: r.id, what: label(r.product, r.name), free: r.free, sold30: r.sold, daysLeft: left, order: rate ? Math.max(0, Math.ceil(rate * 30) - Math.max(0, r.free)) || null : null, low };
-  }).filter((r) => r.low || r.free < 0 || (r.daysLeft !== null && r.daysLeft <= 10)).sort((a, b) => (a.daysLeft ?? 99) - (b.daysLeft ?? 99) || a.free - b.free);
+  }).filter((r) => r.low || r.free < 0 || (soldOut && r.free === 0) || (r.daysLeft !== null && r.daysLeft <= 10)).sort((a, b) => (a.daysLeft ?? 99) - (b.daysLeft ?? 99) || a.free - b.free);
 }
 export async function lastCount(workspaceId: string) {
   return q1<{ matched: number; total: number; at: Date | null }>(`WITH l AS (SELECT DISTINCT ON (variant_id) variant_id, change, at FROM stock_movements WHERE workspace_id=$1 AND kind='count' ORDER BY variant_id, id DESC) SELECT count(*) FILTER (WHERE change=0)::int matched, count(*)::int total, max(at) at FROM l`, [workspaceId]);

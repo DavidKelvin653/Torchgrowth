@@ -24,6 +24,18 @@ export function fieldsOf(t: AgentTool<unknown>): Field[] {
   try { j = z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }) as never; } catch { return []; }
   return Object.entries(j.properties ?? {}).map(([name, p]) => { const o = p.anyOf?.find((x) => x.type !== "null") ?? p, e = p.enum ?? o.enum; return { name, type: p.type ?? o.type ?? "any", required: (j.required ?? []).includes(name), about: p.description ?? "", ...(e ? { options: e.map(String) } : {}) }; });
 }
+type Shape = { type?: string; description?: string; enum?: unknown[]; const?: unknown; anyOf?: Shape[]; oneOf?: Shape[]; items?: Shape; properties?: Record<string, Shape>; required?: string[] };
+/** The whole input of a tool in short words, with what goes inside a field, so a model does not have to guess names. * = required. */
+export function inputText(t: AgentTool<unknown>): string {
+  const say = (s: Shape, depth: number): string => {
+    if (s.enum) return s.enum.map(String).join("|"); if (s.const !== undefined) return String(s.const);
+    const l = (s.anyOf ?? s.oneOf)?.filter((x) => x.type !== "null"); if (l?.length) return depth > 3 ? "any" : [...new Set(l.map((x) => say(x, depth + 1)))].join(" or ");
+    if (s.type === "array") return `list of ${s.items ? say(s.items, depth + 1) : "any"}`;
+    if (s.type === "object" && s.properties) return depth > 3 ? "object" : `{${Object.entries(s.properties).map(([k, v]) => `${k}${s.required?.includes(k) ? "*" : ""}: ${say(v, depth + 1)}${v.description ? ` (${v.description.slice(0, 80)})` : ""}`).join(", ")}}`;
+    return s.type ?? "any";
+  };
+  try { return say(z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }) as Shape, 0).slice(0, 1500); } catch { return "unknown"; }
+}
 /** Stands for an agent that is only planned, so its workflows can be checked before it exists. */
 export const NEW_AGENT = "custom:new";
 export async function check(ws: string, raw: unknown, planned?: { name: string; tools: string[] }): Promise<DefinitionT> {

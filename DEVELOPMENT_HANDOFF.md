@@ -182,6 +182,9 @@ Next: commission and instalments, a People department once there are real tools 
 ## Guided lessons (27 Dec 2026)
 Rules in `docs/help-and-support.md`, "Learn by doing". Migration `057_lessons.sql`. The old five-stop walkthrough is now the lesson "Meet your agents". Tests: T62, T63 and `tests/unit/help.test.ts`.
 
+## First test with a real AI model (30 Dec 2026)
+Results, faults found and costs: `docs/live-ai-test.md`. Migration `060_ai_answer_size.sql`, `THINKING_TOKENS` and `lastStep` in `src/ai/engine.ts`, `inputText` in `src/workflows/service.ts`. The key lives only in the cloud environment "Torchgrowth".
+
 ## Privacy pages and clean-up (28 Dec 2026)
 Rules in `docs/privacy.md`. Migration `059_privacy.sql`, worker `retention_tick`, page `/settings/data` (owner of the business), public `/privacy` and `/privacy/<business>`. A new table with free text about customers must be added to `TEXT` in `src/domain/forget.ts`; something new that can be "open" for a customer belongs in `BUSY` in `src/domain/retention.ts`. Tests: `tests/unit/privacy-text.test.ts`, `tests/integration/privacy.test.ts`, E2E T66. Not reviewed by a lawyer.
 

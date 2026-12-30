@@ -54,7 +54,8 @@ export const Definition = z.object({
 export type DefinitionT = z.infer<typeof Definition>;
 
 // ---- references: {{trigger.text}}, {{steps.find.data.0.name}}, {{item.name}} ---------------------------
-const REF = /\{\{\s*([^{}]+?)\s*\}\}/g, PATH = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
+/** {{first_name|there}} and the like belong to a message template and are filled in for each customer when it is sent, so they stay as they are. */
+const TAG = "(?!\\s*(?:first_name|name|company|brand)\\s*[|}])", REF = new RegExp(`\\{\\{${TAG}\\s*([^{}]+?)\\s*\\}\\}`, "g"), ONLY = new RegExp(`^\\{\\{${TAG}\\s*([^{}]+?)\\s*\\}\\}$`), PATH = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
 export const refsIn = (v: unknown): string[] => (typeof v === "string" ? [...v.matchAll(REF)].map((m) => m[1]!) : Array.isArray(v) ? v.flatMap(refsIn) : v && typeof v === "object" ? Object.values(v).flatMap(refsIn) : []);
 export type Scope = { trigger: unknown; steps: Record<string, unknown>; item?: unknown; number?: number; failure?: { message: string }; today: string };
 export function look(scope: Scope, path: string): unknown {
@@ -65,7 +66,7 @@ const asText = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v)).s
 export function fill<T>(v: T, scope: Scope, missing: string[], wrap: (s: string) => string = (s) => s): T {
   const get = (p: string) => { const x = look(scope, p); if (x === undefined) missing.push(p); return x; };
   if (typeof v === "string") {
-    const only = /^\{\{\s*([^{}]+?)\s*\}\}$/.exec(v);
+    const only = ONLY.exec(v);
     if (only && wrap("") === "") return get(only[1]!) as T;
     return v.replace(REF, (_m, p: string) => { const x = get(p); return x === undefined || x === null ? "" : wrap(asText(x)); }) as T;
   }

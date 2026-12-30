@@ -67,6 +67,9 @@ describe("money and customers as agent tools", () => {
     expect(d.total).toBe("₦50,001");
     expect(await q1(`SELECT status, created_by FROM invoices WHERE id=$1`, [d.invoiceId])).toMatchObject({ status: "draft", created_by: "agent:sales" });
     await q(`UPDATE products SET price=NULL WHERE id=$1`, [product]);
+    // The id of one size, as stock_levels gives it, works too and brings its own saved price.
+    const { variantId } = (await q1<{ variantId: string }>(`WITH p AS (INSERT INTO products(workspace_id, name, kind, price, currency) VALUES ($1,'Shirt','other',100,'NGN') RETURNING id) INSERT INTO product_variants(workspace_id, product_id, name, price, on_hand) SELECT $1, id, 'Red, L', 1250000, 4 FROM p RETURNING id "variantId"`, [ws]))!;
+    expect(await run("sales", "invoice_draft", { kind: "quote", contactId: customer, items: [{ productId: variantId, quantity: 2 }] })).toMatchObject({ total: "₦25,000" });
     expect(await executeTool(ctx("sales"), "invoice_draft", { kind: "quote", contactId: customer, items: [{ productId: product, quantity: 1 }] })).toMatchObject({ status: "error", error: expect.stringContaining("no saved price") });
 
     await ready();

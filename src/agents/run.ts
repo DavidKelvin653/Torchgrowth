@@ -75,7 +75,7 @@ export async function runAgent(ctx: AgentRunCtx, i: AgentRunInput): Promise<Engi
   const events: ToolEvent[] = [];
   const r = await engineGenerate({
     workspaceId: ctx.workspaceId, missionId: ctx.missionId ?? null, userId: ctx.userId, agent: i.agent, purpose: i.purpose ?? "chat", ...(await modelSettings(ctx.workspaceId, i)),
-    system: systemPrompt(i.agent, i.context), messages: i.messages, tools: i.readOnly ? toolSetFor(ctx, i.agent, AGENTS[i.agent].tools.filter((t) => TOOLS[t]?.permission === "read" && t !== "consult_agent"), events) : agentToolSet(ctx, i.agent, events), maxSteps: i.maxSteps ?? 4, abortSignal: i.abortSignal,
+    system: systemPrompt(i.agent, i.context), messages: i.messages, tools: i.readOnly ? toolSetFor(ctx, i.agent, AGENTS[i.agent].tools.filter((t) => TOOLS[t]?.permission === "read" && t !== "consult_agent"), events) : agentToolSet(ctx, i.agent, events), maxSteps: i.maxSteps ?? 6, abortSignal: i.abortSignal,
   });
   return { ...r, toolEvents: events };
 }
@@ -84,7 +84,7 @@ export async function streamAgent(ctx: AgentRunCtx, i: AgentRunInput, hooks: { o
   const events: ToolEvent[] = [];
   const stream = await engineStream({
     workspaceId: ctx.workspaceId, missionId: ctx.missionId ?? null, userId: ctx.userId, agent: i.agent, purpose: i.purpose ?? "chat", ...(await modelSettings(ctx.workspaceId, i)),
-    system: systemPrompt(i.agent, i.context), messages: i.messages, tools: agentToolSet(ctx, i.agent, events), maxSteps: i.maxSteps ?? 4, abortSignal: i.abortSignal,
+    system: systemPrompt(i.agent, i.context), messages: i.messages, tools: agentToolSet(ctx, i.agent, events), maxSteps: i.maxSteps ?? 6, abortSignal: i.abortSignal,
   }, { onDone: (r) => hooks.onDone?.(r, events), onFail: (m) => hooks.onFail?.(m, events) });
   return { stream, events };
 }

@@ -44,14 +44,14 @@ describe("atomic reservations and fail-closed costs", () => {
   });
   it("cost limits count in-flight reservations: concurrent calls can never exceed the daily spending limit", async () => {
     await paid();
-    // max output 1000 × $30/M = $0.03 per call (+ tiny input); limit $0.07 → at most 2 in flight.
-    await setBudget(ws, owner, { dailyTokenLimit: 10_000_000, monthlyTokenLimit: 100_000_000, dailyCostLimitUsd: 0.07, monthlyCostLimitUsd: null, maxOutputTokens: 1000 });
-    behaviour = () => text("ok", 20, 1000); // uses its full allowance
+    // (1000 for the answer + 4000 for thinking) × $30/M = $0.15 per call (+ tiny input); limit $0.35 → at most 2 in flight.
+    await setBudget(ws, owner, { dailyTokenLimit: 10_000_000, monthlyTokenLimit: 100_000_000, dailyCostLimitUsd: 0.35, monthlyCostLimitUsd: null, maxOutputTokens: 1000 });
+    behaviour = () => text("ok", 20, 5000); // uses its full allowance
     const r = await Promise.allSettled(Array.from({ length: 6 }, () => call()));
     const okN = r.filter((x) => x.status === "fulfilled").length;
     expect(okN).toBeGreaterThanOrEqual(2);
     expect(okN).toBeLessThanOrEqual(2);
-    expect((await usageTotals(ws)).dayCost).toBeLessThanOrEqual(0.07);
+    expect((await usageTotals(ws)).dayCost).toBeLessThanOrEqual(0.35);
     expect((r.find((x) => x.status === "rejected") as PromiseRejectedResult).reason.message).toMatch(/daily AI spending limit would be exceeded/);
   });
   it("token limits hold under concurrency even when every call uses its whole reservation", async () => {

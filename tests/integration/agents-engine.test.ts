@@ -96,6 +96,23 @@ describe("shared engine", () => {
     expect(r).toMatchObject({ text: "from backup", providerLabel: "Paid backup", fellBack: true });
     expect(await q(`SELECT status FROM ai_usage ORDER BY id`)).toEqual([{ status: "error" }, { status: "error" }, { status: "ok" }]);
   });
+  it("tries Gemini's other model when one is busy or used up, and says plainly when both are", async () => {
+    await createProvider(ws, owner, { kind: "google", label: "Gemini", apiKey: "k", lightModel: "g-light", strongModel: "g-strong", isPaid: false });
+    const down = (code: number) => new APICallError({ message: "long text of the provider", url: "http://x", requestBodyValues: {}, statusCode: code, isRetryable: false }), ask = () => engineGenerate({ workspaceId: ws, purpose: "t", tier: "strong", system: "s", messages: [{ role: "user", content: "hi" }] });
+    behaviour = () => (calls.at(-1)?.model === "g-strong" ? down(429) : text("from the light one")); expect(await ask()).toMatchObject({ text: "from the light one", model: "g-light", fellBack: true });
+    behaviour = () => down(503); await expect(ask()).rejects.toThrow(/overloaded right now/);
+  });
+  it("leaves room for thinking on top of the answer, and reserves it", async () => {
+    await createProvider(ws, owner, { kind: "google", label: "Gemini", apiKey: "k", lightModel: "g", strongModel: "g", isPaid: false }); behaviour = () => text("ok", 10, 4500); // more than the answer size of 1,000, less than with thinking
+    await setBudget(ws, owner, { dailyTokenLimit: 100000, monthlyTokenLimit: 100000, dailyCostLimitUsd: null, monthlyCostLimitUsd: null, maxOutputTokens: 1000 });
+    await engineGenerate({ workspaceId: ws, purpose: "t", tier: "light", system: "s", messages: [{ role: "user", content: "hi" }] }); expect((await listProviders(ws))[0]!.enabled).toBe(true);
+  });
+  it("ends with words, not with one more tool, when the steps are used up", async () => {
+    await addProvider(); let last: unknown = null, n = 0;
+    setModelFactory((p, model) => new MockLanguageModelV4({ provider: p.kind, modelId: model, doGenerate: async (o) => { last = o; return ++n < 6 ? toolCall("bots_status", {}, `c${n}`) : text("This is what I found"); } }));
+    const r = await runAgent({ workspaceId: ws, tz: "Africa/Lagos", userId: owner }, { agent: "tracker", messages: [{ role: "user", content: "hi" }] });
+    expect(r.text).toBe("This is what I found"); expect(n).toBe(6); expect(last).toMatchObject({ toolChoice: { type: "none" } }); expect(JSON.stringify(last)).toContain("no more tools can be used");
+  });
   it("enforces daily token budgets before calling the model, including concurrent calls", async () => {
     await addProvider();
     // Each call reserves ~1,120 tokens (prompt upper bound + max output) and actually uses 510.

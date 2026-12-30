@@ -1,4 +1,4 @@
-import { APICallError, Output, RetryError, generateText, isStepCount, streamText, type ModelMessage, type ToolSet } from "ai";
+import { APICallError, NoObjectGeneratedError, Output, RetryError, generateText, isStepCount, streamText, type ModelMessage, type ToolSet } from "ai";
 import type { z } from "zod";
 import { q, q1, tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
@@ -243,6 +243,9 @@ function shouldFallBack(err: unknown) {
 
 function describe(err: unknown) {
   const e = RetryError.isInstance(err) ? err.lastError : err;
+  if (NoObjectGeneratedError.isInstance(e) && e.finishReason === "length") return "the answer was longer than the limit and was cut off. Raise the largest answer size under AI Engine";
+  if (APICallError.isInstance(e) && e.statusCode === 429) return "429: its limit is used up for now. Try again later, or raise the limit with the provider";
+  if ((APICallError.isInstance(e) && e.statusCode === 503) || /high demand|overloaded/i.test((e as Error)?.message ?? "")) return "503: it is overloaded right now. Try again in a few minutes";
   if (APICallError.isInstance(e)) return `${e.statusCode ?? "network"}: ${e.message.slice(0, 200)}`;
   return ((e as Error)?.message ?? String(e)).slice(0, 200);
 }
@@ -256,6 +259,14 @@ export async function engineObject<T>(call: EngineCall, schema: z.ZodType<T>): P
   const r = await generateWith(call, schema);
   return r as EngineResult & { object: T };
 }
+
+/** These models think before they answer, and count it as part of the answer. Without extra room a long answer is cut off in the middle. */
+export const THINKING_TOKENS = 4000;
+const roomFor = (p: ProviderRow, answer: number) => answer + (p.kind === "google" || p.kind === "openai" ? THINKING_TOKENS : 0);
+/** The last step must answer with words. A model that calls one more tool there would leave the person with an empty answer. */
+const lastStep = (call: EngineCall, messages: ModelMessage[], n: number, steps: number) => (call.tools && steps > 1 && n >= steps - 1 ? { toolChoice: "none" as const, messages: [...messages, { role: "user" as const, content: "(From Torch: no more tools can be used for this answer. Answer now with what you found, and say plainly what is not done.)" }] } : {});
+/** Little thinking for Gemini: agents take small steps, and long thinking made people wait more than a minute. */
+const thinking = (p: ProviderRow) => (p.kind === "google" ? ({ reasoning: "low" } as const) : {});
 
 /**
  * Per-step ledger: before every model step the exact messages for that step are reserved (prompt upper bound +
@@ -293,20 +304,20 @@ async function generateWith(call: EngineCall, schema?: z.ZodType<unknown>): Prom
   const routed = await candidatesFor(call, Boolean(schema));
   const chain = call.noFallback ? routed.slice(0, 1) : routed;
   const budget = await getBudget(call.workspaceId);
-  const maxOut = Math.min(call.maxOutputTokens ?? budget.max_output_tokens, budget.max_output_tokens);
+  const answer = Math.min(call.maxOutputTokens ?? budget.max_output_tokens, budget.max_output_tokens);
   const steps = Math.min(Math.max(call.maxSteps ?? 1, 1), 8);
   const errors: string[] = [];
   const downProviders = new Set<string>();
   for (const [i, cand] of chain.entries()) {
     if (downProviders.has(cand.provider.id)) continue; // provider-level failure: its other models would fail too
     const p = cand.provider;
-    const model = cand.model;
+    const model = cand.model, maxOut = roomFor(p, answer);
     const ledger = stepLedger(call, p, model, maxOut);
     try {
       const r = await generateText({
         model: modelFor(p, model), system: call.system, messages: call.messages, tools: call.tools,
-        stopWhen: isStepCount(steps), maxOutputTokens: maxOut, maxRetries: 1, abortSignal: call.abortSignal, timeout: { totalMs: 120_000 },
-        prepareStep: async ({ messages }) => { await ledger.begin(messages); return {}; },
+        stopWhen: isStepCount(steps), maxOutputTokens: maxOut, maxRetries: 1, abortSignal: call.abortSignal, timeout: { totalMs: 120_000 }, ...thinking(p),
+        prepareStep: async ({ messages, stepNumber }) => { const o = lastStep(call, messages, stepNumber, steps); await ledger.begin(o.messages ?? messages); return o; },
         onStepFinish: async (st) => { await ledger.end(st.usage.inputTokens ?? 0, st.usage.outputTokens ?? 0); },
         ...(schema ? { output: Output.object({ schema }) } : {}),
       });
@@ -318,7 +329,8 @@ async function generateWith(call: EngineCall, schema?: z.ZodType<unknown>): Prom
       if (app) throw app; // budget, configuration: never retried elsewhere
       errors.push(`${p.label}: ${describe(e)}`);
       const inner = RetryError.isInstance(e) ? e.lastError : e;
-      if (!(APICallError.isInstance(inner) && inner.statusCode === 404)) downProviders.add(p.id);
+      // Google counts limits and load for each model, so its other model may still answer.
+      if (!(APICallError.isInstance(inner) && (inner.statusCode === 404 || (p.kind === "google" && [429, 503].includes(inner.statusCode ?? 0))))) downProviders.add(p.id);
       log("warn", "ai provider call failed", { provider: p.kind, err: describe(e) });
       // Never fall back once a step completed: its tool calls may already have acted.
       if (ledger.totals.steps > 0 || !shouldFallBack(e)) throw new AppError("AI_PROVIDER_FAILED", `${p.label} failed: ${describe(e)}`, 502);
@@ -335,7 +347,7 @@ export async function engineStream(call: EngineCall, hooks: { onDone?: (r: Engin
   const [cand] = await candidatesFor(call, false);
   const p = cand!.provider;
   const budget = await getBudget(call.workspaceId);
-  const maxOut = Math.min(call.maxOutputTokens ?? budget.max_output_tokens, budget.max_output_tokens);
+  const maxOut = roomFor(p!, Math.min(call.maxOutputTokens ?? budget.max_output_tokens, budget.max_output_tokens));
   const steps = Math.min(Math.max(call.maxSteps ?? 1, 1), 8);
   const model = cand!.model;
   const ledger = stepLedger(call, p!, model, maxOut);
@@ -345,11 +357,10 @@ export async function engineStream(call: EngineCall, hooks: { onDone?: (r: Engin
   let settled = false;
   return streamText({
     model: modelFor(p!, model), system: call.system, messages: call.messages, tools: call.tools,
-    stopWhen: isStepCount(steps), maxOutputTokens: maxOut, maxRetries: 1, abortSignal: call.abortSignal, timeout: { totalMs: 180_000 },
-    prepareStep: async ({ messages }) => {
+    stopWhen: isStepCount(steps), maxOutputTokens: maxOut, maxRetries: 2, abortSignal: call.abortSignal, timeout: { totalMs: 180_000 }, ...thinking(p!),
+    prepareStep: async ({ messages, stepNumber }) => {
       if (first) { first = false; return {}; } // reserved above
-      await ledger.begin(messages);
-      return {};
+      const o = lastStep(call, messages, stepNumber, steps); await ledger.begin(o.messages ?? messages); return o;
     },
     onStepFinish: async (st) => { await ledger.end(st.usage.inputTokens ?? 0, st.usage.outputTokens ?? 0); },
     onFinish: async (e) => {

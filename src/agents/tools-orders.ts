@@ -18,7 +18,7 @@ def({
 def({
   id: "stock_to_reorder", title: "Items to buy again", permission: "read", input: Empty,
   description: "Items that are sold out, low, or likely to run out within 10 days at the pace of the last 30 days. The suggested quantity covers 30 days at that pace. It is arithmetic, not a forecast of demand.",
-  run: (ctx) => guarded(async () => { const l = await reorderList(ctx.workspaceId); return ok(l.slice(0, 40).map((r) => ({ itemId: r.id, item: r.what, canSell: r.free, soldIn30Days: r.sold30, daysLeft: r.daysLeft, suggestedQuantity: r.order })), `${l.length} item(s) to look at`); }),
+  run: (ctx) => guarded(async () => { const l = await reorderList(ctx.workspaceId, true); return ok(l.slice(0, 40).map((r) => ({ itemId: r.id, item: r.what, canSell: r.free, soldIn30Days: r.sold30, daysLeft: r.daysLeft, suggestedQuantity: r.order })), `${l.length} item(s) to look at`); }),
 });
 def({
   id: "sales_by_item", title: "What sells", permission: "read", input: Empty,
