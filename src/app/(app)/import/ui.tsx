@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui";
 import { ErrorText, Form } from "@/components/client";
 import { MAX_ROWS, phoneOf, readFile, readItems, readPeople } from "@/lib/intake";
+import { monthDayText } from "@/lib/month-day";
 import { plain, toMinor } from "@/lib/minor";
 import { useOrders } from "../orders/ui";
 
@@ -45,20 +46,20 @@ export function ItemsImport({ currency, stock }: { currency: string; stock: bool
 
 type Picker = { select: (p: string[], o: { multiple: boolean }) => Promise<{ name?: string[]; tel?: string[] }[]> };
 const picker = () => (navigator as unknown as { contacts?: Picker }).contacts, never = () => () => {};
-type P = { name: string; phone: string; email: string | null; line: string; check: string | null };
+type P = { name: string; phone: string; email: string | null; birthday: string | null; line: string; check: string | null };
 export function PeopleImport({ currency }: { currency: string }) {
   const { op, busy, error, setError } = useOrders("/api/setup"), [rows, setRows] = useState<P[] | null>(null), [done, setDone] = useState<string | null>(null), canPick = useSyncExternalStore(never, () => Boolean(picker()?.select), () => false);
-  const show = (l: ReturnType<typeof readPeople>) => { setDone(null); if (!l.length) return setError("No customers found. Write one on each line, for example: Kemi 0803 000 0000"); setError(null); setRows(l.map((p) => ({ name: p.name, phone: p.phone ?? "", email: p.email, line: p.line, check: p.check }))); };
+  const show = (l: ReturnType<typeof readPeople>) => { setDone(null); if (!l.length) return setError("No customers found. Write one on each line, for example: Kemi 0803 000 0000"); setError(null); setRows(l.map((p) => ({ name: p.name, phone: p.phone ?? "", email: p.email, birthday: p.birthday ?? null, line: p.line, check: p.check }))); };
   const good = (p: P) => (p.phone.trim() ? phoneOf(p.phone, currency) !== null : Boolean(p.email)), ready = rows?.filter(good) ?? [], left = (rows?.length ?? 0) - ready.length;
   const save = async () => {
-    const batch = ready.slice(0, 500), r = await op("people", { list: { people: batch.map((p) => ({ name: p.name.trim() || null, phone: p.phone.trim() ? phoneOf(p.phone, currency) : null, email: p.email })) } });
-    if (r) { const rest = rows!.filter((x) => !batch.includes(x)); setRows(rest.length ? rest : null); setDone(`${many(r.added as number, "customer", "customers")} added.${r.already ? ` ${r.already} were already in Torch.` : ""}`); }
+    const batch = ready.slice(0, 500), r = await op("people", { list: { people: batch.map((p) => ({ name: p.name.trim() || null, phone: p.phone.trim() ? phoneOf(p.phone, currency) : null, email: p.email, ...(p.birthday ? { birthday: p.birthday } : {}) })) } });
+    if (r) { const rest = rows!.filter((x) => !batch.includes(x)); setRows(rest.length ? rest : null); setDone(`${many(r.added as number, "customer", "customers")} added.${r.already ? ` ${r.already} were already in Torch.` : ""}${r.birthdays ? ` ${many(r.birthdays as number, "birthday", "birthdays")} filled in.` : ""}`); }
   };
   const pick = async () => { try { const l = await picker()!.select(["name", "tel"], { multiple: true }); if (l.length) show(readPeople(l.slice(0, MAX_ROWS).map((c) => `${(c.name?.[0] ?? "").replace(/[\d\r\n]/g, " ")}\t${c.tel?.[0] ?? ""}`).join("\n"), currency)); } catch { setError("Your phone did not share the contacts. You can paste them instead."); } };
   return <div className="grid gap-4">{done && <p role="status" className="border-l-2 border-ember pl-3 text-sm">{done}</p>}
     {!rows ? <Source label="Paste names and phone numbers" hint={"Kemi Ojo 0803 000 0000\nTunde Bello 0805 000 0000"} accept=".csv,.txt,.tsv,.xlsx,.vcf" onText={(t) => show(readPeople(t, currency))} setError={setError}>{canPick && <Button type="button" onClick={() => void pick()}>Choose from my phone</Button>}</Source> : <>
       <p className="text-sm text-muted">Remove anyone who is not a customer{left > 0 && `. ${many(left, "person needs", "people need")} a full phone number`}.</p>
-      <ul className="grid gap-3">{rows.map((p, n) => <li key={n} className="grid grid-cols-[1fr_auto] gap-2 border-b border-line pb-3 sm:grid-cols-[1fr_1fr_auto]"><input aria-label={`Name ${n + 1}`} maxLength={120} className="input" value={p.name} onChange={(e) => setRows(rows.map((x, k) => (k === n ? { ...x, name: e.target.value } : x)))} /><input aria-label={`Phone ${n + 1}`} type="tel" className="input col-start-1 sm:col-start-auto" value={p.phone} onChange={(e) => setRows(rows.map((x, k) => (k === n ? { ...x, phone: e.target.value } : x)))} /><Button type="button" size="sm" aria-label={`Remove ${p.name || `person ${n + 1}`}`} onClick={() => setRows(rows.length > 1 ? rows.filter((_, k) => k !== n) : null)}>Remove</Button>{p.email && <span className="col-span-full break-all text-sm text-muted">{p.email}</span>}{!good(p) && <p className="col-span-full break-words text-sm text-warn">{p.check ?? "The phone number is not complete"}. You wrote: {p.line}</p>}</li>)}</ul>
+      <ul className="grid gap-3">{rows.map((p, n) => <li key={n} className="grid grid-cols-[1fr_auto] gap-2 border-b border-line pb-3 sm:grid-cols-[1fr_1fr_auto]"><input aria-label={`Name ${n + 1}`} maxLength={120} className="input" value={p.name} onChange={(e) => setRows(rows.map((x, k) => (k === n ? { ...x, name: e.target.value } : x)))} /><input aria-label={`Phone ${n + 1}`} type="tel" className="input col-start-1 sm:col-start-auto" value={p.phone} onChange={(e) => setRows(rows.map((x, k) => (k === n ? { ...x, phone: e.target.value } : x)))} /><Button type="button" size="sm" aria-label={`Remove ${p.name || `person ${n + 1}`}`} onClick={() => setRows(rows.length > 1 ? rows.filter((_, k) => k !== n) : null)}>Remove</Button>{p.email && <span className="col-span-full break-all text-sm text-muted">{p.email}</span>}{p.birthday && <span className="col-span-full text-sm text-muted">Birthday: {monthDayText(p.birthday)}</span>}{!good(p) && <p className="col-span-full break-words text-sm text-warn">{p.check ?? "The phone number is not complete"}. You wrote: {p.line}</p>}</li>)}</ul>
       <div className="flex flex-wrap gap-2"><Button variant="primary" disabled={busy || !ready.length} onClick={() => void save()}>Save {many(Math.min(ready.length, 500), "customer", "customers")}</Button><Button disabled={busy} onClick={() => { setRows(null); setError(null); }}>Start again</Button></div></>}
     <ErrorText error={error} /></div>;
 }

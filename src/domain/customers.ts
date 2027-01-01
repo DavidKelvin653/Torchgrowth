@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { q, q1, tx, type Queryable } from "@/lib/db";
 import { AppError, notFound } from "@/lib/errors";
 import { audit } from "@/lib/audit";
+import { isMonthDay, monthDayText } from "@/lib/month-day";
 
 /**
  * Unified customer intelligence (specialist agents S1). One brand-scoped record per person, an append-only consent
@@ -14,6 +15,8 @@ export const STAGES = ["new", "qualified", "proposal", "negotiation", "won", "lo
 export type Channel = "email" | "whatsapp";
 export type Purpose = "marketing" | "service";
 
+/** Day and month, never the year: a greeting needs no age. */
+export const Birthday = z.string().refine(isMonthDay, "Choose the day and the month of the birthday");
 export const ContactInput = z.object({
   email: z.string().trim().toLowerCase().email().max(254).nullable().default(null),
   phone: z.string().trim().regex(/^\+[1-9][0-9]{6,14}$/, "Phone must be in international format, e.g. +2348012345678").nullable().default(null),
@@ -22,9 +25,10 @@ export const ContactInput = z.object({
   lifecycle: z.enum(LIFECYCLES).optional(),
   tags: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9 _-]{0,29}$/)).max(20).optional(),
   notes: z.string().trim().max(4000).nullable().optional(),
+  birthday: Birthday.nullable().optional(),
 }).strict().refine((x) => x.email || x.phone, "Give an email address or a phone number");
 
-export type ContactRow = { id: string; workspace_id: string; email: string | null; phone: string | null; name: string | null; company: string | null; source: string; lifecycle: string; score: number; tags: string[]; notes: string | null; last_activity_at: Date | null; created_at: Date; updated_at: Date };
+export type ContactRow = { id: string; workspace_id: string; email: string | null; phone: string | null; name: string | null; company: string | null; source: string; lifecycle: string; score: number; tags: string[]; notes: string | null; birthday: string | null; last_activity_at: Date | null; created_at: Date; updated_at: Date };
 
 export const maskEmail = (e: string | null) => { if (!e) return null; const [u, d] = e.split("@"); return `${u!.slice(0, 1)}***@${d}`; };
 export const maskPhone = (p: string | null) => (p ? `${p.slice(0, 4)}•••${p.slice(-2)}` : null);
@@ -43,13 +47,13 @@ export async function upsertContact(workspaceId: string, actor: string, raw: unk
   const existing = await q1<ContactRow>(`SELECT * FROM contacts WHERE workspace_id=$1 AND ((email IS NOT NULL AND email=$2) OR (phone IS NOT NULL AND phone=$3)) ORDER BY created_at LIMIT 1`, [workspaceId, i.email, i.phone], c);
   if (existing) {
     const r = await q1<ContactRow>(`UPDATE contacts SET email=COALESCE(email,$2), phone=COALESCE(phone,$3), name=COALESCE($4,name), company=COALESCE($5,company), lifecycle=COALESCE($6,lifecycle),
-       tags=CASE WHEN $7::text[] IS NULL THEN tags ELSE ARRAY(SELECT DISTINCT unnest(tags || $7::text[])) END, notes=COALESCE($8,notes), updated_at=now() WHERE id=$1 RETURNING *`,
-      [existing.id, i.email, i.phone, i.name, i.company, i.lifecycle ?? null, i.tags ?? null, i.notes ?? null], c);
+       tags=CASE WHEN $7::text[] IS NULL THEN tags ELSE ARRAY(SELECT DISTINCT unnest(tags || $7::text[])) END, notes=COALESCE($8,notes), birthday=COALESCE(birthday,$9), updated_at=now() WHERE id=$1 RETURNING *`,
+      [existing.id, i.email, i.phone, i.name, i.company, i.lifecycle ?? null, i.tags ?? null, i.notes ?? null, i.birthday ?? null], c);
     await tagsAdded(workspaceId, existing.id, (i.tags ?? []).filter((t) => !existing.tags.includes(t)), c);
     return { contact: r!, created: false };
   }
-  const r = await q1<ContactRow>(`INSERT INTO contacts(workspace_id, email, phone, name, company, source, lifecycle, tags, notes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-    [workspaceId, i.email, i.phone, i.name, i.company, source, i.lifecycle ?? (source === "signup" ? "subscriber" : "lead"), i.tags ?? [], i.notes ?? null], c);
+  const r = await q1<ContactRow>(`INSERT INTO contacts(workspace_id, email, phone, name, company, source, lifecycle, tags, notes, birthday) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [workspaceId, i.email, i.phone, i.name, i.company, source, i.lifecycle ?? (source === "signup" ? "subscriber" : "lead"), i.tags ?? [], i.notes ?? null, i.birthday ?? null], c);
   await audit({ workspaceId, actor, action: "contact.create", entityType: "contact", entityId: r!.id, metadata: { source } }, c);
   await tagsAdded(workspaceId, r!.id, i.tags ?? [], c);
   return { contact: r!, created: true };
@@ -194,12 +198,13 @@ export const SegmentRules = z.object({
   notBoughtForDays: z.number().int().min(1).max(730).optional().describe("bought before, but not in this many days"),
   boughtWithinDays: z.number().int().min(1).max(730).optional(),
   notMessagedForDays: z.number().int().min(1).max(365).optional().describe("got no marketing message from us in this many days"),
+  birthdayOn: z.string().refine((x) => x === "today" || isMonthDay(x), '"today", or a day as MM-DD').optional().describe('"today": customers whose birthday is on the day it runs'),
 }).strict();
 export type SegmentRulesT = z.infer<typeof SegmentRules>;
 
 /** The rules in words, for the person who approves. */
 export function rulesText(r: SegmentRulesT): string {
-  const l = [r.lifecycle?.length && `are saved as ${r.lifecycle.join(" or ").replace(/_/g, " ")}`, r.tagsAny?.length && `are tagged ${r.tagsAny.join(" or ")}`, r.minScore !== undefined && `have a score of at least ${r.minScore}`, r.notBoughtForDays && `bought before, but not in the last ${r.notBoughtForDays} days`, r.boughtWithinDays && `bought in the last ${r.boughtWithinDays} days`,
+  const l = [r.birthdayOn && `have their birthday ${r.birthdayOn === "today" ? "on that day" : `on ${monthDayText(r.birthdayOn)}`}`, r.lifecycle?.length && `are saved as ${r.lifecycle.join(" or ").replace(/_/g, " ")}`, r.tagsAny?.length && `are tagged ${r.tagsAny.join(" or ")}`, r.minScore !== undefined && `have a score of at least ${r.minScore}`, r.notBoughtForDays && `bought before, but not in the last ${r.notBoughtForDays} days`, r.boughtWithinDays && `bought in the last ${r.boughtWithinDays} days`,
     r.inactiveForDays && `had no contact for ${r.inactiveForDays} days`, r.activeWithinDays && `were in contact in the last ${r.activeWithinDays} days`, r.notMessagedForDays && `got no offer from you in the last ${r.notMessagedForDays} days`].filter(Boolean);
   return l.length ? `customers who ${l.join(", and ")}` : "everyone who agreed to get messages";
 }
@@ -208,7 +213,9 @@ const BOUGHT = `(SELECT max(at) FROM (SELECT o.paid_at at FROM open_orders o WHE
 export async function segmentContacts(workspaceId: string, raw: unknown, limit = 5000, c?: Queryable) {
   const r = SegmentRules.parse(raw);
   const days = (n: number) => `now() - make_interval(days => ${Math.trunc(n)})`; // checked numbers from the schema above
-  const bought = [r.notBoughtForDays && `${BOUGHT} < ${days(r.notBoughtForDays)}`, r.boughtWithinDays && `${BOUGHT} >= ${days(r.boughtWithinDays)}`, r.notMessagedForDays && `NOT EXISTS (SELECT 1 FROM outbound_messages m WHERE m.contact_id=c.id AND m.purpose='marketing' AND m.status IN ('sent','delivered','read') AND m.sent_at > ${days(r.notMessagedForDays)})`].filter(Boolean).map((x) => ` AND ${x}`).join("");
+  // Who was born on 29 February is greeted on the 28th in other years.
+  const here = `(SELECT now() AT TIME ZONE w.timezone FROM workspaces w WHERE w.id=c.workspace_id)`, day = r.birthdayOn === "today" ? `to_char(${here},'MM-DD')` : `'${r.birthdayOn}'`;
+  const bought = [r.birthdayOn && `(c.birthday=${day} OR (c.birthday='02-29' AND ${day}='02-28' AND to_char(make_date(extract(year FROM ${here})::int,2,28)+1,'MM-DD')='03-01'))`, r.notBoughtForDays && `${BOUGHT} < ${days(r.notBoughtForDays)}`, r.boughtWithinDays && `${BOUGHT} >= ${days(r.boughtWithinDays)}`, r.notMessagedForDays && `NOT EXISTS (SELECT 1 FROM outbound_messages m WHERE m.contact_id=c.id AND m.purpose='marketing' AND m.status IN ('sent','delivered','read') AND m.sent_at > ${days(r.notMessagedForDays)})`].filter(Boolean).map((x) => ` AND ${x}`).join("");
   const consentJoin = r.consent ? `AND EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (channel, purpose) status FROM consents k WHERE k.contact_id=c.id AND k.channel=$7 AND k.purpose=$8 ORDER BY channel, purpose, recorded_at DESC) s WHERE s.status='granted')
      AND NOT EXISTS (SELECT 1 FROM suppressions x WHERE x.workspace_id=c.workspace_id AND x.channel=$7 AND x.address = CASE WHEN $7='email' THEN c.email ELSE c.phone END)` : "";
   return q<ContactRow>(`SELECT c.* FROM contacts c WHERE c.workspace_id=$1 AND ($2::text[] IS NULL OR c.lifecycle = ANY($2)) AND ($3::text[] IS NULL OR c.tags && $3) AND c.score >= $4
@@ -272,4 +279,10 @@ export async function eraseContact(workspaceId: string, actor: string, id: strin
   await q(`DELETE FROM contacts WHERE workspace_id=$1 AND id=$2`, [workspaceId, id]);
   const agents = await (await import("@/agents/own-memory")).forgetPerson(workspaceId, c);
   await audit({ workspaceId, actor, action: "contact.erase", entityType: "contact", entityId: id, metadata: { agents, hadEmail: Boolean(c.email), hadPhone: Boolean(c.phone) } });
+}
+
+/** Set or taken out by a person on the customer's page. */
+export async function setBirthday(workspaceId: string, actor: string, id: string, birthday: string | null) {
+  if (!(await q1(`UPDATE contacts SET birthday=$3, updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id`, [workspaceId, id, birthday]))) throw notFound("Contact");
+  await audit({ workspaceId, actor, action: birthday ? "contact.birthday_set" : "contact.birthday_removed", entityType: "contact", entityId: id });
 }

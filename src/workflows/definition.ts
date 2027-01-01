@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AppError } from "@/lib/errors";
+import { isMonthDay, monthDayText } from "@/lib/month-day";
 
 /** A workflow is data, never code: typed steps with limits, checked before it is saved and again before it is switched on. */
 export const EVENTS = { message_received: "A customer writes", customer_added: "A new customer is saved", form_submitted: "Someone fills in a form", order_confirmed: "An order is confirmed", order_paid: "An order is paid", order_ready: "An order is ready", order_delivered: "An order is delivered", invoice_paid: "An invoice is paid", ticket_opened: "A support ticket is opened" } as const;
@@ -11,9 +12,13 @@ export const EVENT_FIELDS: Record<EventName, string[]> = {
   invoice_paid: ["number", "customer", "contactId", "invoiceId"], ticket_opened: ["subject", "customer", "contactId", "ticketId"],
 };
 const event = z.enum(Object.keys(EVENTS) as [EventName, ...EventName[]]);
+/** "2027-01-01" is one day, "01-01" that day every year, "31" that day every month (a shorter month uses its last day). */
+export const isDateOn = (s: string) => /^(0[1-9]|[12]\d|3[01])$/.test(s) || isMonthDay(s) || (/^20\d{2}-\d{2}-\d{2}$/.test(s) && isMonthDay(s.slice(5)) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s));
+export const dateOnText = (s: string) => (s.length === 2 ? `Every month on day ${+s}` : s.length === 5 ? `Every year on ${monthDayText(s)}` : `Once, on ${monthDayText(s.slice(5))} ${s.slice(0, 4)}`);
 const Trigger = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("manual") }).strict(),
   z.object({ kind: z.literal("schedule"), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), days: z.array(z.number().int().min(1).max(7)).min(1).max(7) }).strict(),
+  z.object({ kind: z.literal("date"), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), on: z.string().refine(isDateOn, "Choose a day that exists") }).strict(),
   z.object({ kind: z.literal("every"), hours: z.number().int().min(1).max(720) }).strict(),
   z.object({ kind: z.literal("event"), event }).strict(),
   z.object({ kind: z.literal("webhook") }).strict(),

@@ -41,6 +41,8 @@ Costs, prices and what changed: `docs/ai-costs.md`. Test: `tests/live/bench.live
 | 4 websites | 4 of 4 after a fix; before it Gemini refused every one |
 | Missions | 1 completed, 1 completed with a failed task, 1 not planned: the free limit was reached |
 
+Dates, 1 January 2027, 4 plans: New Year every year and Eid (started by hand, because the day moves) were complete. Birthday greetings stopped after the look-up, and "the last day of every month" became day 28 with a report nobody saw; both said "not complete". Since then a plain wish for birthday greetings needs no model, and "last day" is set by ordinary code. Neither was run live again.
+
 Faults found and fixed: a promise of delivery that the phone shop does not offer; chats that were not read again after the provider was busy; "ego ole" (Igbo: how much) taken for "thief"; the website format too complex for Gemini; a tool name copied with its "!" mark; a date turned into "every Thursday"; one garbled currency sign.
 
 Still weak: Hausa and Igbo answers sometimes come back in English or read badly, and no native speaker has checked any language. Support hands an angry customer to the owner instead of also writing a reply. A quote was drafted for a sold-out drink. "2 Senator wear" got a total although one is left. Flash-Lite still leaves steps out of longer plans; it now says so.

@@ -8,7 +8,7 @@ import { trackProduct } from "@/orders/stock";
 import { Content, insertDoc, lockInvoice, markSent, publicUrl } from "@/payments/invoices";
 import { getSettings, saveSettings } from "@/payments/records";
 import { shareText } from "@/payments/reminders";
-import { ContactInput, upsertContact } from "./customers";
+import { Birthday, ContactInput, upsertContact } from "./customers";
 import { currencyOf } from "./signup";
 
 /** Guided set-up. Everything here uses the same functions as the normal pages; it only asks for less. */
@@ -52,18 +52,21 @@ export async function importItems(workspaceId: string, actor: string, raw: unkno
   return { added, skipped: skipped.slice(0, 20), already: skipped.length };
 }
 
-export const PeopleInput = z.object({ people: z.array(z.object({ name: z.string().trim().max(120).nullable(), phone: z.string().max(20).nullable(), email: z.string().max(254).nullable() }).strict()).min(1).max(500) }).strict();
-/** Someone who is already a customer is left exactly as they are. An import is never permission to send marketing. */
+export const PeopleInput = z.object({ people: z.array(z.object({ name: z.string().trim().max(120).nullable(), phone: z.string().max(20).nullable(), email: z.string().max(254).nullable(), birthday: Birthday.optional() }).strict()).min(1).max(500) }).strict();
+/** Someone who is already a customer is left exactly as they are, but a missing birthday is filled in. An import is never permission to send marketing. */
 export async function importPeople(workspaceId: string, actor: string, raw: unknown) {
   const b = PeopleInput.parse(raw), people = b.people.map((p) => ContactInput.parse({ ...p, name: p.name || null }));
   return tx(async (c) => {
-    let added = 0;
+    let added = 0, birthdays = 0;
     for (const p of people) {
-      if (await q1(`SELECT 1 FROM contacts WHERE workspace_id=$1 AND ((email IS NOT NULL AND email=$2) OR (phone IS NOT NULL AND phone=$3))`, [workspaceId, p.email, p.phone], c)) continue;
-      await upsertContact(workspaceId, actor, { name: p.name, phone: p.phone, email: p.email }, "import", c); added++;
+      if (await q1(`SELECT 1 FROM contacts WHERE workspace_id=$1 AND ((email IS NOT NULL AND email=$2) OR (phone IS NOT NULL AND phone=$3))`, [workspaceId, p.email, p.phone], c)) {
+        if (p.birthday) birthdays += (await q(`UPDATE contacts SET birthday=$4, updated_at=now() WHERE workspace_id=$1 AND birthday IS NULL AND ((email IS NOT NULL AND email=$2) OR (phone IS NOT NULL AND phone=$3)) RETURNING id`, [workspaceId, p.email, p.phone, p.birthday], c)).length;
+        continue;
+      }
+      await upsertContact(workspaceId, actor, { name: p.name, phone: p.phone, email: p.email, birthday: p.birthday ?? null }, "import", c); added++;
     }
     await audit({ workspaceId, actor, action: "import.people", entityType: "workspace", entityId: workspaceId, metadata: { added, already: people.length - added } }, c);
-    return { added, already: people.length - added };
+    return { added, already: people.length - added, birthdays };
   });
 }
 

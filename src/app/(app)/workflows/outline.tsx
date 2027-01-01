@@ -1,8 +1,8 @@
-import { allSteps, EVENTS, type DefinitionT, type Step, type TriggerT } from "@/workflows/definition";
+import { allSteps, dateOnText, EVENTS, type DefinitionT, type Step, type TriggerT } from "@/workflows/definition";
 
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const OP: Record<string, string> = { is: "is", is_not: "is not", contains: "contains", more_than: "is more than", less_than: "is less than", empty: "is empty", not_empty: "is not empty" };
-export const starts = (t: TriggerT) => (t.kind === "manual" ? "You start it" : t.kind === "schedule" ? `${t.days.length === 7 ? "Every day" : t.days.map((d) => DAYS[d - 1]).join(", ")} at ${t.time}` : t.kind === "every" ? `Every ${t.hours} hour${t.hours === 1 ? "" : "s"}` : t.kind === "event" ? EVENTS[t.event] : "Another service starts it");
+export const starts = (t: TriggerT) => (t.kind === "manual" ? "You start it" : t.kind === "schedule" ? `${t.days.length === 7 ? "Every day" : t.days.map((d) => DAYS[d - 1]).join(", ")} at ${t.time}` : t.kind === "date" ? `${dateOnText(t.on)} at ${t.time}` : t.kind === "every" ? `Every ${t.hours} hour${t.hours === 1 ? "" : "s"}` : t.kind === "event" ? EVENTS[t.event] : "Another service starts it");
 /** {{steps.plan.text}} reads as [Write the plan: text]. */
 export const friendly = (t: string, d: DefinitionT) => { const m = new Map(allSteps([...d.steps, ...d.onFail]).map((s) => [s.id, s.title])); return t.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_x, p: string) => { const [r, id, ...rest] = p.split("."); return r === "steps" ? `[${m.get(id!) ?? id}${rest.length ? `: ${rest.join(" ")}` : ""}]` : r === "trigger" ? `[start: ${[id, ...rest].join(" ")}]` : `[${p}]`; }); };
 

@@ -1,6 +1,6 @@
 import { rulesText, SegmentRules } from "@/domain/customers";
 import { TOOLS, type AgentTool } from "@/agents/tools";
-import { allSteps, EVENTS, refsIn, type DefinitionT, type Step, type TriggerT } from "./definition";
+import { allSteps, dateOnText, EVENTS, refsIn, type DefinitionT, type Step, type TriggerT } from "./definition";
 
 /**
  * What a workflow really does, told from its steps and not by the model that wrote it. The owner reads this text, so it can never
@@ -12,6 +12,7 @@ const native: Find = (id) => TOOLS[id];
 const DAYS = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], list = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`), low = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
 export function whenText(t: TriggerT): string {
   if (t.kind === "schedule") return t.days.length === 7 ? `Every day at ${t.time}` : t.days.join() === "1,2,3,4,5" ? `Every working day at ${t.time}` : `Every ${list([...t.days].sort().map((d) => DAYS[d]!))} at ${t.time}`;
+  if (t.kind === "date") return `${dateOnText(t.on)} at ${t.time}`;
   return t.kind === "every" ? (t.hours === 1 ? "Every hour" : `Every ${t.hours} hours`) : t.kind === "event" ? `When this happens: ${low(EVENTS[t.event])}` : t.kind === "webhook" ? "When another service calls it" : "When you start it";
 }
 const audience = (input: Record<string, unknown>) => { const r = SegmentRules.safeParse(input.rules); return r.success ? rulesText(r.data) : input.everyone === true ? "everyone who agreed to get messages" : ""; };
@@ -50,7 +51,12 @@ export function gapsOf(d: DefinitionT, asked: string, find: Find = native): stri
   const reads = new Map(tools.map((s) => [s.id, s.tool])), fixed = /^(list_products|business_dna|list_accounts)$/;
   for (const s of steps) if (s.kind === "agent" && s.answer === "text" && tools.some((t) => /_(send_group|draft_template)$/.test(t.tool) && refsIn(t.input).some((r) => r.startsWith(`steps.${s.id}.`))) && refsIn(s.task).every((r) => r === "today" || fixed.test(reads.get(r.split(".")[1] ?? "") ?? ""))) out.push(`"${s.title}" would ask AI for the same words every time. Write the text now, straight into the message`);
   if (SEND.test(asked) && !has(/_(send_group|request_send|remind|reply|send)$|^tell_owner$/) && !steps.some((s) => s.kind === "ask")) out.push("It never sends anything and never shows you a message to send");
-  if (ONE_DAY.test(asked) && (d.trigger.kind === "schedule" || d.trigger.kind === "every")) out.push("The owner means a date, but a workflow can only repeat on days of the week or every few hours. Use start.kind manual, so that the owner starts it on the day");
+  const at = d.trigger, daily = at.kind === "schedule" && at.days.length === 7;
+  if (/\bbirthdays?\b/i.test(asked) && !A_DAY.test(asked)) {
+    if (!/birthdayOn/.test(rules)) out.push('The owner means customers on their birthday, but no step picks only those. Use the rule birthdayOn with the value "today"');
+    if (!daily) out.push("Birthdays can be on any day, so start it every day: start.kind schedule with the days 1 to 7");
+  } else if (A_DAY.test(asked) && ["schedule", "every", "manual"].includes(at.kind)) out.push("The owner means a date. Use start.kind date, with date MM-DD for every year, DD for every month or YYYY-MM-DD for one day");
+  if (MOVING.test(asked) && !A_DAY.test(asked) && at.kind !== "manual") out.push("This feast is on another day every year and Torch does not know the day. Use start.kind manual, or choose the date yourself");
   if (ASKS.test(asked) && !steps.some((s) => s.kind === "ask" || (s.kind === "tool" && find(s.tool)?.sensitive))) out.push("The owner wants to be asked first, but no step asks. Add an ask step");
   if (/\bnew order\b/i.test(asked) && d.trigger.kind === "event" && d.trigger.event === "order_confirmed") out.push(ORDER_NOTE);
   for (const s of tools) if (s.tool === "tell_owner" && /\.data\s*\}\}/.test(JSON.stringify(s.input))) out.push(`"${s.title}" would show you raw data. Use a report, or the summary of the step`);
@@ -76,7 +82,7 @@ export function withoutIdle(steps: Step[], find: Find = native): Step[] {
   const rest = steps.filter((s) => !(s.kind === "tool" && find(s.tool)?.permission === "read" && !steps.some((o) => o !== s && refsIn(o).some((r) => r.startsWith(`steps.${s.id}.`)))));
   return rest.some((s) => s.kind === "ask" || (s.kind === "tool" && find(s.tool)?.permission !== "read")) ? rest : steps;
 }
-const ONE_DAY = /\b(first|1st|\d{1,2}(st|nd|rd|th)?) (day )?(of )?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|\b(jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\w* \d{1,2}\b|\b(christmas|new year|birthdays?|valentine|eid|sallah|easter)\b|\bevery (month|year)\b|\b(monthly|yearly)\b/i, ASKS = /\b(ask me|after i (say|agree|approve)|let me (approve|decide|check)|if i (accept|agree))\b/i;
+const MOVING = /\b(easter|eid|sallah|ramadan|mothers?['’]?s? day|fathers?['’]?s? day)\b/i, A_DAY = /\b(first|1st|\d{1,2}(st|nd|rd|th)?) (day )?(of )?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*|\b(jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\w* \d{1,2}\b|\b(christmas|new year|valentine)\b|\bevery (month|year)\b|\b(monthly|yearly)\b/i, ASKS = /\b(ask me|after i (say|agree|approve)|let me (approve|decide|check)|if i (accept|agree))\b/i;
 /** An agent whose text speaks of something it has no tool for. */
 export function agentGaps(text: string, tools: string[]): string[] {
   const has = (re: RegExp) => tools.some((t) => re.test(t));

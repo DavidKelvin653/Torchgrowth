@@ -31,6 +31,13 @@ Work that Torch does step by step, by itself (`/workflows`, under Agents). Spec:
 
 Limits per workflow: runs a day (50), steps in a run (100), AI tokens in a run (50,000; checked before each agent step, so the last one can go over). Records of finished runs are kept for 90 days. Deleting a customer deletes the runs that customer started.
 
+13. What starts it: you, days of the week, a date (once, every year, every month; a shorter month uses its last day), every few hours, an event, or a web address. A single day that is over cannot be switched on. Torch does not know the days of Easter or Eid: the owner names them.
+
+## Birthdays
+Migration `062_birthdays.sql`, tests `tests/integration/birthdays.test.ts` and `tests/unit/month-day.test.ts`, E2E T68. A customer's birthday is a day and a month; the year is never asked or kept. A list fills in a missing one and never changes one; 3/5 is left out when the list does not show whether day or month comes first.
+
+The ready-made workflow **Birthday greetings** looks every morning with the rule `birthdayOn: "today"`. `before` on `mail_send_group` and `wa_send_group` (`src/agents/tools.ts`) runs just before the owner is asked: nobody fits, so nobody is asked; otherwise the request names the day, so a yes on the next day still greets the same people. Such a request ends after 36 hours. Each greeting needs the owner's yes; sending without it would be a new exception to the rule in `CLAUDE.md`, which only the owner can decide.
+
 ## If something fails
 "If it fails" holds steps that run after a failure, for example a question to the owner. They do not undo anything by themselves: an undo is a normal step with its own approval.
 

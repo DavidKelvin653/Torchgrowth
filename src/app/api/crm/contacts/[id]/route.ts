@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { authed, wsOf } from "@/lib/api";
 import { q } from "@/lib/db";
-import { ContactInput, eraseContact, exportContact, getContact, logInteraction, recordConsent } from "@/domain/customers";
+import { Birthday, ContactInput, eraseContact, exportContact, getContact, logInteraction, recordConsent, setBirthday } from "@/domain/customers";
 import { audit } from "@/lib/audit";
 
 // GET = full export of the person's data (portability); DELETE = erasure.
@@ -26,9 +26,11 @@ export const POST = authed<{ id: string }>(async ({ req, user, params }) => {
   const id = z.string().uuid().parse(params.id);
   const b = z.discriminatedUnion("action", [
     z.object({ action: z.literal("consent"), consent: z.unknown() }).strict(),
+    z.object({ action: z.literal("birthday"), birthday: Birthday.nullable() }).strict(),
     z.object({ action: z.literal("note"), note: z.string().trim().min(1).max(500) }).strict(),
   ]).parse(await req.json().catch(() => null));
   if (b.action === "consent") await recordConsent(ws.id, `user:${user.id}`, id, b.consent);
+  else if (b.action === "birthday") await setBirthday(ws.id, `user:${user.id}`, id, b.birthday);
   else { await getContact(ws.id, id); await logInteraction(ws.id, id, "note", b.note); }
   return { ok: true };
 });

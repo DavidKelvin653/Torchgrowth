@@ -92,7 +92,7 @@ describe("customers who stopped buying", () => {
     const input = { name: "Come back", rules: { notBoughtForDays: 60 }, subject: "We miss you", body: "Hi {{first_name|there}}, new gowns are in." }, m = { ...ctx(), agent: "mail" };
     expect((await executeTool(m, "mail_send_group", input)).status).toBe("needs_approval"); expect(await q(`SELECT 1 FROM message_campaigns`)).toEqual([]);
     const a = (await listApprovals(ws))[0]!; await decideApproval(ws, owner, a.id, "approve", "Africa/Lagos"); const c = await q1<{ id: string; status: string }>(`SELECT id, status FROM message_campaigns`); expect(["scheduled", "sending", "running", "sent"]).toContain(c!.status);
-    expect((await executeTool(m, "mail_send_group", { ...input, rules: { notBoughtForDays: 700 } })).status).toBe("needs_approval"); expect((await executeTool(m, "wa_send_group", { name: "x", rules: {}, template: "none" })).status).toBe("denied");
+    expect((await executeTool(m, "mail_send_group", { ...input, rules: { notBoughtForDays: 30 } })).status).toBe("needs_approval"); expect(await executeTool(m, "mail_send_group", { ...input, rules: { notBoughtForDays: 700 } })).toMatchObject({ status: "ok", result: { summary: "Nobody fits now, so nothing was sent" } }); expect((await executeTool(m, "wa_send_group", { name: "x", rules: {}, template: "none" })).status).toBe("denied");
   });
 });
 
@@ -113,7 +113,7 @@ describe("a workflow and what is said about it", () => {
     const look = { kind: "tool", id: "w", title: "Look", tool: "customers_waiting", input: {} }, tell = { kind: "tool", id: "t", title: "Show", tool: "tell_owner", input: { title: "Waiting", text: "Still waiting: {{steps.w.data}}" } };
     expect(withReports([look, tell] as never)).toEqual([{ ...tell, input: { title: "Waiting", text: "Still waiting:", reports: ["customers_waiting"] } }]);
     const judge = { kind: "agent", id: "j", title: "Judge", task: "{{steps.w.data}}", answer: "text" }; expect(withReports([look, judge, tell] as never)).toHaveLength(3); expect(withoutIdle([look, send({})] as never)).toHaveLength(1); expect(withoutIdle([look] as never)).toHaveLength(1);
-    expect(gapsOf(def([send({})]), "Send a greeting on the first of January").join()).toMatch(/means a date/); expect(gapsOf(def([tell]), "Every Monday ask me if I want to reorder").join()).toMatch(/no step asks.*raw data/s); expect(gapsOf(def([send({ notBoughtForDays: 60 })]), `${asked}, but ask me first`)).toEqual([]);
+    expect(gapsOf(def([send({})]), "Send a greeting on the first of January").join()).toMatch(/means a date/); expect(gapsOf(def([send({})], { trigger: { kind: "date", on: "01-01", time: "09:00" } }), "Send a greeting on the first of January")).toEqual([]); expect(gapsOf(def([tell]), "Every Monday ask me if I want to reorder").join()).toMatch(/no step asks.*raw data/s); expect(gapsOf(def([send({ notBoughtForDays: 60 })]), `${asked}, but ask me first`)).toEqual([]);
   });
   it("is refused for a wrong value beside a reference, or for a field that no answer has", async () => {
     const t = (body: string, name = "Bad Name!") => def([{ kind: "tool", id: "a", title: "Find", tool: "crm_segment_preview", input: { rules: {} } }, { kind: "tool", id: "b", title: "Text", tool: "mail_draft_template", input: { name, category: "marketing", subject: "s", body } }], { agent: "mail" });

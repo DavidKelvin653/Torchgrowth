@@ -82,8 +82,13 @@ export async function rollbackWorkflow(ws: string, userId: string, id: string, v
   return saveWorkflow(ws, userId, { id, name: w.name, definition: v.definition });
 }
 export function nextTime(t: TriggerT, tz: string, from = new Date()): Date | null {
-  if (t.kind === "every") return new Date(from.getTime() + t.hours * 3600_000); if (t.kind !== "schedule") return null;
+  if (t.kind === "every") return new Date(from.getTime() + t.hours * 3600_000); if (t.kind !== "schedule" && t.kind !== "date") return null;
   const now = DateTime.fromJSDate(from, { zone: tz }), [h, m] = t.time.split(":").map(Number);
+  if (t.kind === "date") {
+    const p = t.on.split("-").map(Number), day = p.at(-1)!, at = (first: DateTime) => first.set({ day: Math.min(day, first.daysInMonth!), hour: h, minute: m }), month = now.startOf("month");
+    const next = p.length === 1 ? [0, 1].map((i) => at(month.plus({ months: i }))) : p.length === 2 ? [0, 1].map((i) => at(month.startOf("year").plus({ years: i }).set({ month: p[0] }))) : [at(DateTime.fromObject({ year: p[0], month: p[1], day: 1 }, { zone: tz }))];
+    return next.find((d) => d > now)?.toJSDate() ?? null;
+  }
   for (let i = 0; i <= 7; i++) { const d = now.startOf("day").plus({ days: i }).set({ hour: h, minute: m }); if (d > now && t.days.includes(d.weekday)) return d.toJSDate(); } return null;
 }
 export async function setWorkflowStatus(ws: string, userId: string, tz: string, id: string, status: "active" | "off") {
@@ -91,6 +96,7 @@ export async function setWorkflowStatus(ws: string, userId: string, tz: string, 
   if (status === "active") {
     await check(ws, w.definition); if (w.tested_version !== w.current_version) throw new AppError("TRY_FIRST", "Try it once first. Nothing is sent or changed in a try-out", 409);
     if (w.definition.trigger.kind === "webhook" && !w.hook_hash) throw new AppError("HOOK_MISSING", "Create its web address first", 409);
+    if (w.definition.trigger.kind === "date" && !nextTime(w.definition.trigger, tz)) throw new AppError("DAY_OVER", "That day is over. Choose another day first", 409);
     for (const s of allSteps([...w.definition.steps, ...w.definition.onFail])) { const m = /^custom:(.+)$/.exec(("agent" in s && s.agent) || w.definition.agent); if (m && !(await q1(`SELECT 1 FROM custom_agents WHERE workspace_id=$1 AND id=$2 AND status='active'`, [ws, m[1]]))) throw new AppError("AGENT_DRAFT", "Its agent is not active. Activate it in Agent Builder first", 409); }
   }
   // Only what happens from now on starts it, never what lies in the past.

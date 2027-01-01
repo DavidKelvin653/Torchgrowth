@@ -18,7 +18,7 @@ def({
     const why = await rescore(c.id);
     const consents = (await consentState(c.id)).map((x) => ({ channel: x.channel, purpose: x.purpose, status: x.status, since: x.recorded_at }));
     const deals = await q(`SELECT id, title, stage, value::text, currency FROM deals WHERE contact_id=$1 ORDER BY created_at DESC LIMIT 10`, [c.id]);
-    return ok({ ...masked(c), scoreExplanation: why.parts, consents, recent: (await timeline(ctx.workspaceId, c.id, 15)).map((t) => ({ kind: t.kind, summary: t.summary, at: t.occurred_at })), deals }, `Profile of ${c.name ?? "contact"}`);
+    return ok({ ...masked(c), birthday: c.birthday, scoreExplanation: why.parts, consents, recent: (await timeline(ctx.workspaceId, c.id, 15)).map((t) => ({ kind: t.kind, summary: t.summary, at: t.occurred_at })), deals }, `Profile of ${c.name ?? "contact"}`);
   }),
 });
 def({
@@ -39,7 +39,7 @@ def({
 });
 def({
   id: "crm_segment_preview", title: "Preview a segment", permission: "read", gives: ["count", "sample"], input: z.object({ rules: SegmentRules }).strict(),
-  description: "Counts contacts matching rules (lifecycle, tags, minimum score, consent for a channel/purpose, active or inactive for N days, not bought for N days) and returns a masked sample. Rules with `consent` already exclude suppressed addresses.",
+  description: "Counts contacts matching rules (lifecycle, tags, minimum score, consent for a channel/purpose, active or inactive for N days, not bought for N days, birthday today) and returns a masked sample. Rules with `consent` already exclude suppressed addresses.",
   run: (ctx, i) => guarded(async () => { const r = await segmentContacts(ctx.workspaceId, i.rules); return ok({ count: r.length, sample: r.slice(0, 10).map(masked) }, `${r.length} matching contact(s)`); }),
 });
 def({

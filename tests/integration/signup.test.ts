@@ -71,7 +71,7 @@ describe("bringing in lists", () => {
   });
   it("adds customers without permission for marketing, and leaves existing ones alone", async () => {
     const people = [{ name: "Ada", phone: "+2348030000001", email: null }, { name: "Bola", phone: "+2348030000002", email: null }];
-    expect(await importPeople(home, "user:x", { people })).toEqual({ added: 2, already: 0 }); expect(await importPeople(home, "user:x", { people: [{ ...people[0]!, name: "Other name" }] })).toEqual({ added: 0, already: 1 });
+    expect(await importPeople(home, "user:x", { people })).toEqual({ added: 2, already: 0, birthdays: 0 }); expect(await importPeople(home, "user:x", { people: [{ ...people[0]!, name: "Other name" }] })).toEqual({ added: 0, already: 1, birthdays: 0 });
     const c = (await q1<{ id: string; name: string }>(`SELECT id, name FROM contacts WHERE phone='+2348030000001'`))!; expect(c.name).toBe("Ada"); expect(await canMessage(home, c.id, "whatsapp", "marketing")).toMatchObject({ ok: false });
     await expect(importPeople(home, "user:x", { people: [{ name: "Bad", phone: "0803", email: null }] })).rejects.toThrow(); expect(await q(`SELECT 1 FROM contacts`)).toHaveLength(2);
   });

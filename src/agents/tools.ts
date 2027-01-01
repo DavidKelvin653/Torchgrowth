@@ -39,6 +39,8 @@ export type AgentTool<I = unknown> = {
   sensitive?: boolean;
   /** What a later workflow step can use from the answer (`data`). A list is written as "[]" first. */
   gives?: string[];
+  /** Looked at just before the owner is asked. It makes the request exact (a day instead of "today"), or says that there is nothing to do, so nobody is asked for nothing. */
+  before?(ctx: ToolCtx, input: I): Promise<{ input: I; hours?: number } | { nothing: string; data: unknown }>;
   run(ctx: ToolCtx, input: I): Promise<ToolResult>;
 };
 

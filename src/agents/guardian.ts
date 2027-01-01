@@ -120,6 +120,12 @@ export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknow
     await log(ctx, toolId, parsed.data, "denied", undefined, g.reason, Date.now() - started);
     return { status: "denied", error: g.reason };
   }
+  let hours = 168;
+  if (tool.before) try {
+    const b = await tool.before(ctx, parsed.data);
+    if ("nothing" in b) { await log(ctx, toolId, parsed.data, "ok", { summary: b.nothing }, null, Date.now() - started); return { status: "ok", result: { ok: true, data: b.data, summary: b.nothing } }; }
+    parsed.data = tool.input.parse(b.input); hours = Math.min(b.hours ?? 168, 168);
+  } catch (e) { const msg = (e as Error).message.slice(0, 500); await log(ctx, toolId, parsed.data, "error", undefined, msg, Date.now() - started); return { status: "error", error: msg }; }
   if (g.decision === "auto") {
     await audit({ workspaceId: ctx.workspaceId, actor: `agent:${ctx.agent}`, action: "autonomy.auto_executed", entityType: "tool", entityId: toolId });
     return runChecked(ctx, toolId, parsed.data, started);
@@ -128,9 +134,9 @@ export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknow
     const hash = actionHash(ctx.workspaceId, ctx.agent, toolId, parsed.data);
     const existing = await q1<{ id: string }>(`SELECT id FROM agent_approvals WHERE workspace_id=$1 AND input_hash=$2 AND status IN ('pending','approved')`, [ctx.workspaceId, hash]);
     const id = existing?.id ?? (await q1<{ id: string }>(
-      `INSERT INTO agent_approvals(workspace_id, agent, tool, input, input_hash, reason, conversation_id, mission_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+      `INSERT INTO agent_approvals(workspace_id, agent, tool, input, input_hash, reason, conversation_id, mission_id, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now() + make_interval(hours => $9))
        ON CONFLICT (workspace_id, input_hash) WHERE status IN ('pending','approved') DO UPDATE SET reason=EXCLUDED.reason RETURNING id`,
-      [ctx.workspaceId, ctx.agent, toolId, JSON.stringify(parsed.data), hash, `${(await resolveAgent(ctx.workspaceId, ctx.agent))?.name ?? ctx.agent} wants to: ${tool.title}${ctx.purpose ? ` (${ctx.purpose})` : ""}`, ctx.conversationId ?? null, ctx.missionId ?? null]))!.id;
+      [ctx.workspaceId, ctx.agent, toolId, JSON.stringify(parsed.data), hash, `${(await resolveAgent(ctx.workspaceId, ctx.agent))?.name ?? ctx.agent} wants to: ${tool.title}${ctx.purpose ? ` (${ctx.purpose})` : ""}`, ctx.conversationId ?? null, ctx.missionId ?? null, hours]))!.id;
     await log(ctx, toolId, parsed.data, "needs_approval", undefined, null, Date.now() - started, id);
     return { status: "needs_approval", approvalId: id, message: `Approval requested from the owner (${tool.title}). It has not been done.` };
   }

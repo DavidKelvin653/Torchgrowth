@@ -21,7 +21,7 @@ type Script = { design: () => unknown; steps: (prompt: string) => unknown; judge
 let owner: string, ws: string, say: Script, prompts: { system: string; user: string; tools: string[] }[];
 const usage = { inputTokens: { total: 100, noCache: 100, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 50, text: 50, reasoning: 0 } };
 const step = (o: Partial<FlatStepT>): FlatStepT => ({ id: "", title: "Step", kind: "", inside: "", part: "", tool: "", input: [], text: "", list: "", left: "", op: "", right: "", number: 0, event: "", contact: "", answer: "", ...o });
-const START = { kind: "schedule", time: "08:10", days: [1, 2, 3, 4, 5], hours: 0, event: "" };
+const START = { kind: "schedule", time: "08:10", days: [1, 2, 3, 4, 5], hours: 0, event: "", date: "" };
 const GOOD = { name: "Late orders", goal: "No customer waits without news", start: START, steps: [step({ id: "Find-Orders", title: "Look at orders", kind: "tool", tool: "orders_list" }), step({ id: "words", title: "Write the message", kind: "agent", text: "Write to them: {{steps.Find-Orders.data}}", answer: "text" }), step({ id: "ok", title: "You decide", kind: "ask", text: "{{steps.words.text}}", number: 24, answer: "stop" })] };
 const DESIGN = { summary: "A helper for late orders.", useAgent: "", agent: { handle: "Late Orders!", name: "Late Orders", icon: "⏰", role: "Watches orders that are late", tone: "friendly", traits: ["calm"], instructions: "Look at the orders every morning and write kind, short messages.", goals: ["No late order without news"], measures: ["Late orders a week"], tools: ["orders_list", "support_reply!", "publish_everything", "publish_post"], keywords: ["late"] },
   work: [{ name: "Late orders", goal: "News for customers", start: START, what: "Look, write, ask", tools: ["orders_list"] }], tests: [{ name: "Late order", message: "Which orders are late?", mentions: [], avoids: ["discount"], tool: "orders_list", rule: "Names the late orders or says there are none." }], missing: [{ what: "Courier tracking", why: "No tool reads the courier's website" }] };
@@ -55,6 +55,14 @@ describe("a plan from plain words", () => {
     await ai(); say.steps = () => ({ ...GOOD, steps: [step({ id: "show", title: "Show", kind: "tool", tool: "tell_owner", input: [{ name: "title", value: "Good morning" }, { name: "reports", value: '["low_stock"]' }] })] });
     const x = (await ask("Every morning show me what is running low")).plan!; expect(x.workflows).toHaveLength(1); expect(x.agent!.config.tools.sort()).toEqual(["orders_list", "stock_to_reorder", "support_reply", "tell_owner"]);
   });
+  it("answers a plain wish for birthday greetings with the ready-made workflow, without AI", async () => {
+    for (const w of ["Send birthday greetings by email to my customers every morning, but ask me first", "send birthday wishes to my customers"]) { const p = await ask(w); expect(p).toMatchObject({ tokens: 0, plan: { source: "ready", agent: null, useAgent: "mail", notes: [] } }); expect(p.plan!.summary).toMatch(/^Every day at 09:00 Torch asks for your yes, then: Send an email to a group \(customers who have their birthday on that day\)\. It runs without AI/); }
+    expect(prompts).toEqual([]); const p = await ask("Send birthday greetings to my customers"); await createPlanned(ws, owner, p.id); expect(await count("workflows")).toBe(1); expect(await count("custom_agents")).toBe(0);
+    await ai(); await ask("Send birthday greetings to my customers by WhatsApp with a photo of their last order"); expect(prompts.length).toBeGreaterThan(0);
+  });
+  it("means the last day of a month when the owner says so", async () => {
+    await ai(); say.steps = () => ({ ...GOOD, start: { kind: "date", time: "09:00", days: [], hours: 0, event: "", date: "28" } }); expect((await ask("On the last day of every month show me late orders")).plan!.workflows[0]!.definition.trigger).toEqual({ kind: "date", time: "09:00", on: "31" });
+  });
   it("uses an agent that already fits, and only with tools that agent has", async () => {
     await ai(); say.design = () => ({ ...DESIGN, useAgent: "sales", work: [{ ...DESIGN.work[0], tools: ["invoice_list"] }] }); say.steps = () => ({ ...GOOD, steps: [step({ id: "l", title: "Unpaid", kind: "tool", tool: "invoice_list" })] });
     const p = await ask(); expect(p.plan).toMatchObject({ agent: null, useAgent: "sales", tests: [] }); await createPlanned(ws, owner, p.id); expect(await count("custom_agents")).toBe(0); expect((await q1<{ d: DefinitionT }>(`SELECT definition d FROM workflow_versions`))!.d.agent).toBe("sales");
@@ -85,7 +93,7 @@ describe("creating and switching on", () => {
     const b = await newPlan(ws, owner, { request: "Wait only six hours for my answer", workflowId: w.id }); await writePlan(b.id); await saveWorkflow(ws, owner, { id: w.id, name: "Mine", definition: d }); await expect(createPlanned(ws, owner, b.id)).rejects.toThrow(/changed after you asked/); expect((await getWorkflow(ws, w.id)).name).toBe("Mine");
   });
   it("turns every ready-made workflow into the flat list and back without loss, and refuses circles", async () => {
-    for (const s of STARTERS) expect(fromFlat(toFlat(s.definition), () => ({ list: [], reads: true }), s.definition), s.name).toEqual({ steps: s.definition.steps, onFail: s.definition.onFail });
+    for (const s of STARTERS) expect(fromFlat(toFlat(s.definition), () => ({ list: [{ name: "rules", type: "object", required: false, about: "" }], reads: true }), s.definition), s.name).toEqual({ steps: s.definition.steps, onFail: s.definition.onFail });
     expect(() => fromFlat([step({ id: "a", kind: "if", op: "is", inside: "b" }), step({ id: "b", kind: "if", op: "is", inside: "a" })], () => undefined)).toThrow(/circle/); expect(() => fromFlat([step({ id: "a", kind: "wait", inside: "x" })], () => undefined)).toThrow(/not a step that holds/);
   });
 });

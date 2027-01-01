@@ -9,7 +9,7 @@ import { customerValue } from "@/domain/value";
 import { getPack, getSizes } from "@/orders/packs";
 import { SizesForm } from "../orders/fashion/ui";
 import { CustomerValue } from "./value";
-import { AddContact, ConsentForm, ContactActions, DealForm, ImportSignups, MoveDeal, NoteForm, SegmentBuilder } from "./forms";
+import { AddContact, BirthdayForm, ConsentForm, ContactActions, DealForm, ImportSignups, MoveDeal, NoteForm, SegmentBuilder } from "./forms";
 
 export const metadata = { title: "Customers" };
 const LC: Record<string, "ok" | "info" | "muted" | "warn"> = { customer: "ok", lead: "info", subscriber: "muted", churned: "warn" };
@@ -48,6 +48,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ ta
               <Card>
                 <CardTitle title={sel.name ?? sel.email ?? sel.phone ?? "Contact"} subtitle={[sel.email, sel.phone, sel.company].filter(Boolean).join(" · ")} action={<Badge tone={LC[sel.lifecycle]}>{sel.lifecycle}</Badge>} />
                 <p className="text-sm">Lead score <b>{detail.why.score}</b>{detail.why.parts.length ? `: ${detail.why.parts.map((p) => `${p.kind.replace(/_/g, " ")} ×${p.n} (${p.points > 0 ? "+" : ""}${p.points})`).join(", ")}` : " (no scored activity in 90 days)"}</p>
+                <BirthdayForm key={`${sel.id}${sel.birthday}`} id={sel.id} value={sel.birthday} />
                 <div className="mt-3 grid gap-3 lg:grid-cols-2">
                   <div className="min-w-0"><p className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">Consent</p>
                     {detail.consents.length ? <ul className="space-y-1 text-sm">{detail.consents.map((k) => <li key={`${k.channel}${k.purpose}`}><Badge tone={k.status === "granted" ? "ok" : "muted"}>{k.channel} {k.purpose}: {k.status}</Badge> <span className="text-xs text-muted">{fmtDate(k.recorded_at, ws.timezone, false)} · {k.source}</span><span className="block text-xs text-muted">{k.evidence}</span></li>)}</ul> : <p className="text-sm text-muted">No consent on record: Mail and WhatsApp will not message this person.</p>}

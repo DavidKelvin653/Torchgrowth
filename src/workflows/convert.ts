@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AppError } from "@/lib/errors";
-import { allSteps, EVENTS, OPS, type DefinitionT, type EventName, type Step, type TriggerT } from "./definition";
+import { allSteps, EVENTS, isDateOn, OPS, type DefinitionT, type EventName, type Step, type TriggerT } from "./definition";
 import type { Field } from "./service";
 
 const isRef = (v: string) => /^\s*\{\{[^{}]+\}\}\s*$/.test(v);
@@ -12,18 +12,20 @@ export function typed(v: unknown, f: Field | undefined): unknown {
 }
 /** One flat list, because many models fail at nested structures. `inside` names the step it belongs to, `part` the side of it. */
 export const FlatStep = z.object({ id: z.string(), title: z.string(), kind: z.string(), inside: z.string(), part: z.string(), tool: z.string(), input: z.array(z.object({ name: z.string(), value: z.string() })), text: z.string(), list: z.string(), left: z.string(), op: z.string(), right: z.string(), number: z.number(), event: z.string(), contact: z.string(), answer: z.string() });
-export const FlatStart = z.object({ kind: z.string(), time: z.string(), days: z.array(z.number()), hours: z.number(), event: z.string() });
+export const FlatStart = z.object({ kind: z.string(), time: z.string(), days: z.array(z.number()), hours: z.number(), event: z.string(), date: z.string() });
 export type FlatStepT = z.infer<typeof FlatStep>; export type FlatStartT = z.infer<typeof FlatStart>;
 const EMPTY: FlatStepT = { id: "", title: "", kind: "", inside: "", part: "", tool: "", input: [], text: "", list: "", left: "", op: "", right: "", number: 0, event: "", contact: "", answer: "" };
 const between = (n: number, lo: number, hi: number, d: number) => (Number.isFinite(n) && n > 0 ? Math.min(hi, Math.max(lo, Math.round(n))) : d);
 
 export function startOf(s: FlatStartT): TriggerT {
   const ev = Object.hasOwn(EVENTS, s.event) ? (s.event as EventName) : null;
-  if (s.kind === "schedule") return { kind: "schedule", time: /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) ? s.time : "07:40", days: (([...new Set(s.days.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort()) as number[]).concat(s.days.length ? [] : [1, 2, 3, 4, 5]) };
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) ? s.time : "07:40", on = s.date.trim();
+  if (s.kind === "date" || (s.kind === "schedule" && on && !s.days.length)) { if (!isDateOn(on)) throw new AppError("WORKFLOW_INVALID", `"${on.slice(0, 20)}" is not a day. Write YYYY-MM-DD for one day, MM-DD for every year or DD for every month`, 422); return { kind: "date", time, on }; }
+  if (s.kind === "schedule") return { kind: "schedule", time, days: (([...new Set(s.days.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort()) as number[]).concat(s.days.length ? [] : [1, 2, 3, 4, 5]) };
   if (s.kind === "every") return { kind: "every", hours: between(s.hours, 1, 720, 24) }; if (s.kind === "event" && ev) return { kind: "event", event: ev }; if (s.kind === "webhook") return { kind: "webhook" };
   if (s.kind === "manual") return { kind: "manual" }; throw new AppError("WORKFLOW_INVALID", `"${s.kind} ${s.event}" is not a known way to start`, 422);
 }
-export const flatStart = (t: TriggerT): FlatStartT => ({ kind: t.kind, time: t.kind === "schedule" ? t.time : "", days: t.kind === "schedule" ? t.days : [], hours: t.kind === "every" ? t.hours : 0, event: t.kind === "event" ? t.event : "" });
+export const flatStart = (t: TriggerT): FlatStartT => ({ kind: t.kind, time: t.kind === "schedule" || t.kind === "date" ? t.time : "", days: t.kind === "schedule" ? t.days : [], hours: t.kind === "every" ? t.hours : 0, event: t.kind === "event" ? t.event : "", date: t.kind === "date" ? t.on : "" });
 
 export function toFlat(d: Pick<DefinitionT, "steps" | "onFail">): FlatStepT[] {
   const out: FlatStepT[] = [], text = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));

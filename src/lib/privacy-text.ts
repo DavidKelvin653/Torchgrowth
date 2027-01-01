@@ -22,7 +22,7 @@ export function businessDraft(name: string, contact: string, f: Facts): string {
   return `${name} keeps some information about its customers. This page says what, why and for how long.
 
 # What we keep
-- Your name, phone number, email and delivery address, when you give them to us
+- Your name, phone number, email, delivery address and birthday (day and month only), when you give them to us
 - Your messages to us, with pictures and voice notes
 - Your orders, invoices and payments${f.website ? "\n- What you write in forms on our website" : ""}
 

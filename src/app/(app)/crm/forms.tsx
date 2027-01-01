@@ -3,18 +3,20 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui";
 import { Form, ErrorText, useAction, useApi } from "@/components/client";
+import { MonthDay } from "@/components/month-day";
+import { monthDayText } from "@/lib/month-day";
 import { Kept, useDraft } from "@/components/drafts";
 
 export function AddContact() {
   const api = useApi();
   const router = useRouter();
   const { run, busy, error } = useAction();
-  const { value: f, set: setF, clear, reset, kept } = useDraft("customer", { name: "", email: "", phone: "", company: "", lifecycle: "lead", emailConsent: false, waConsent: false, evidence: "" });
+  const { value: f, set: setF, clear, reset, kept } = useDraft("customer", { name: "", email: "", phone: "", company: "", birthday: "", lifecycle: "lead", emailConsent: false, waConsent: false, evidence: "" });
   const consent = f.emailConsent || f.waConsent;
   return (
     <Form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => {
       const consents = [...(f.emailConsent ? [{ channel: "email", purpose: "marketing", status: "granted", source: "owner entry", evidence: f.evidence }] : []), ...(f.waConsent ? [{ channel: "whatsapp", purpose: "marketing", status: "granted", source: "owner entry", evidence: f.evidence }] : [])];
-      const r = await api<{ id: string }>("/api/crm/contacts", { body: { contact: { name: f.name || null, email: f.email || null, phone: f.phone || null, company: f.company || null, lifecycle: f.lifecycle }, consents } });
+      const r = await api<{ id: string }>("/api/crm/contacts", { body: { contact: { name: f.name || null, email: f.email || null, phone: f.phone || null, company: f.company || null, lifecycle: f.lifecycle, ...(f.birthday ? { birthday: f.birthday } : {}) }, consents } });
       clear(); router.push(`/crm?c=${r.id}`);
     }, { refresh: false }); }}>
       <Kept show={kept} again={reset} />
@@ -27,6 +29,7 @@ export function AddContact() {
         <label className="label">Company<input className="input" maxLength={120} value={f.company} onChange={(e) => setF({ ...f, company: e.target.value })} /></label>
         <label className="label">Stage<select className="input" value={f.lifecycle} onChange={(e) => setF({ ...f, lifecycle: e.target.value })}><option value="subscriber">Subscriber</option><option value="lead">Lead</option><option value="customer">Customer</option><option value="churned">Churned</option></select></label>
       </div>
+      <MonthDay label="Birthday (optional)" value={f.birthday || null} onChange={(v) => setF({ ...f, birthday: v ?? "" })} />
       <fieldset className="text-sm"><legend className="label">Marketing consent (only if given)</legend>
         <label className="flex items-center gap-2"><input type="checkbox" className="size-5 accent-[#FF6A27]" disabled={!f.email} checked={f.emailConsent} onChange={(e) => setF({ ...f, emailConsent: e.target.checked })} />Email</label>
         <label className="flex items-center gap-2"><input type="checkbox" className="size-5 accent-[#FF6A27]" disabled={!f.phone} checked={f.waConsent} onChange={(e) => setF({ ...f, waConsent: e.target.checked })} />WhatsApp</label></fieldset>
@@ -61,6 +64,12 @@ export function ConsentForm({ id, hasEmail, hasPhone }: { id: string; hasEmail: 
         <Button size="sm" disabled={busy}>Save</Button><ErrorText error={error} />
       </Form></details>
   );
+}
+
+export function BirthdayForm({ id, value }: { id: string; value: string | null }) {
+  const api = useApi(), { run, busy, error } = useAction(), [v, setV] = useState(value), save = (birthday: string | null) => run(() => api(`/api/crm/contacts/${id}`, { body: { action: "birthday", birthday } }));
+  return <details className="mt-3 text-sm"><summary className="cursor-pointer py-1">Birthday: {value ? monthDayText(value) : <span className="text-ember">add it</span>}</summary>
+    <Form className="mt-2 max-w-xs space-y-2" onSubmit={(e) => { e.preventDefault(); void save(v); }}><MonthDay label="Birthday" value={value} onChange={setV} /><div className="flex gap-2"><Button size="sm" disabled={busy || !v}>Save birthday</Button>{value && <Button type="button" size="sm" disabled={busy} onClick={() => void save(null)}>Remove</Button>}</div><ErrorText error={error} /></Form></details>;
 }
 
 export function NoteForm({ id }: { id: string }) {
@@ -103,10 +112,10 @@ export function ContactActions({ id }: { id: string }) {
 export function SegmentBuilder() {
   const api = useApi();
   const { run, busy, error } = useAction();
-  const [f, setF] = useState({ name: "", lifecycle: [] as string[], tags: "", minScore: "", consent: "", activeWithinDays: "", inactiveForDays: "" });
+  const [f, setF] = useState({ name: "", lifecycle: [] as string[], tags: "", minScore: "", consent: "", activeWithinDays: "", inactiveForDays: "", notBoughtForDays: "", birthday: false });
   const [preview, setPreview] = useState<{ count: number; sample: { id: string; name: string | null; email: string | null }[] } | null>(null);
   const rules = () => ({ ...(f.lifecycle.length ? { lifecycle: f.lifecycle } : {}), ...(f.tags.trim() ? { tagsAny: f.tags.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) } : {}), ...(f.minScore ? { minScore: Number(f.minScore) } : {}),
-    ...(f.consent ? { consent: { channel: f.consent.split(":")[0], purpose: f.consent.split(":")[1] } } : {}), ...(f.activeWithinDays ? { activeWithinDays: Number(f.activeWithinDays) } : {}), ...(f.inactiveForDays ? { inactiveForDays: Number(f.inactiveForDays) } : {}) });
+    ...(f.consent ? { consent: { channel: f.consent.split(":")[0], purpose: f.consent.split(":")[1] } } : {}), ...(f.activeWithinDays ? { activeWithinDays: Number(f.activeWithinDays) } : {}), ...(f.inactiveForDays ? { inactiveForDays: Number(f.inactiveForDays) } : {}), ...(f.notBoughtForDays ? { notBoughtForDays: Number(f.notBoughtForDays) } : {}), ...(f.birthday ? { birthdayOn: "today" } : {}) });
   return (
     <div className="space-y-2.5 text-sm">
       <fieldset><legend className="label">Stages</legend><div className="flex flex-wrap gap-2">{["subscriber", "lead", "customer", "churned"].map((l) => <label key={l} className={`chip ${f.lifecycle.includes(l) ? "chip-on" : ""}`}><input type="checkbox" className="sr-only" checked={f.lifecycle.includes(l)} onChange={() => setF({ ...f, lifecycle: f.lifecycle.includes(l) ? f.lifecycle.filter((x) => x !== l) : [...f.lifecycle, l] })} />{l}</label>)}</div></fieldset>
@@ -116,8 +125,10 @@ export function SegmentBuilder() {
         <label className="label">Consent required<select className="input" value={f.consent} onChange={(e) => setF({ ...f, consent: e.target.value })}><option value="">No rule</option><option value="email:marketing">Email marketing</option><option value="whatsapp:marketing">WhatsApp marketing</option><option value="email:service">Email service</option><option value="whatsapp:service">WhatsApp service</option></select></label>
         <label className="label">Active within (days)<input className="input" type="number" min={1} value={f.activeWithinDays} onChange={(e) => setF({ ...f, activeWithinDays: e.target.value })} /></label>
         <label className="label">Inactive for (days)<input className="input" type="number" min={1} value={f.inactiveForDays} onChange={(e) => setF({ ...f, inactiveForDays: e.target.value })} /></label>
+        <label className="label">Bought before, not for (days)<input className="input" type="number" min={1} max={730} value={f.notBoughtForDays} onChange={(e) => setF({ ...f, notBoughtForDays: e.target.value })} /></label>
         <label className="label">Name (to save)<input className="input" maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
       </div>
+      <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5 accent-[#FF6A27]" checked={f.birthday} onChange={(e) => setF({ ...f, birthday: e.target.checked })} />Birthday today</label>
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} onClick={() => run(async () => setPreview(await api("/api/crm/segments", { body: { action: "preview", rules: rules() } })), { refresh: false })}>Preview</Button>
         <Button variant="primary" disabled={busy || !f.name.trim()} onClick={() => run(() => api("/api/crm/segments", { body: { action: "save", name: f.name, rules: rules() } }))}>Save segment</Button>

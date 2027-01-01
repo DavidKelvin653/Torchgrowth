@@ -3,8 +3,10 @@
  * No AI and no guessing: a line that can be read in two ways is left for the person, with the original beside it.
  * Runs in the browser, so a file is never uploaded. Only the checked rows are sent.
  */
+import { readBirthdays } from "./month-day";
+
 export type Item = { name: string; option: string; price: number | null; quantity: number | null; line: string; check: string | null };
-export type Person = { name: string; phone: string | null; email: string | null; line: string; check: string | null };
+export type Person = { name: string; phone: string | null; email: string | null; birthday?: string | null; line: string; check: string | null };
 export const DIAL: Record<string, string> = { NGN: "234", GHS: "233", KES: "254", ZAR: "27", USD: "1" };
 export const MAX_ROWS = 1000;
 
@@ -75,23 +77,23 @@ export function readItems(text: string): Item[] {
 }
 
 const EMAIL = /[^\s<>,;:"]+@[^\s<>,;:"]+\.[a-z]{2,}/i;
-const person = (name: string, phone: string, email: string, line: string, currency: string): Person | null => {
+const person = (name: string, phone: string, email: string, line: string, currency: string, birthday: string | null = null): Person | null => {
   const p = phone.trim() ? phoneOf(phone.split(":::")[0]!, currency) : null, e = EMAIL.exec(email)?.[0].toLowerCase() ?? null;
   if (!name.trim() && !p && !e) return null;
-  return { name: name.replace(/\s+/g, " ").trim().slice(0, 120), phone: p, email: e, line: line.slice(0, 200), check: p || e ? null : phone.trim() ? "The phone number is not complete" : "No phone number or email" };
+  return { name: name.replace(/\s+/g, " ").trim().slice(0, 120), phone: p, email: e, ...(birthday ? { birthday } : {}), line: line.slice(0, 200), check: p || e ? null : phone.trim() ? "The phone number is not complete" : "No phone number or email" };
 };
 const qp = (s: string) => { try { return decodeURIComponent(s.replace(/=([0-9A-F]{2})/gi, "%$1")); } catch { return s; } };
 export function readPeople(text: string, currency: string): Person[] {
   const same = new Set<string>(), once = (l: (Person | null)[]) => l.filter((p): p is Person => { if (!p) return false; const k = p.phone ?? p.email; if (k && same.has(k)) return false; if (k) same.add(k); return true; }).slice(0, MAX_ROWS);
   if (/BEGIN:VCARD/i.test(text)) return once(text.replace(/=\r?\n(?=[^\r\n])/g, "").replace(/\r?\n[ \t]/g, "").split(/BEGIN:VCARD/i).slice(1).map((card) => {
     const get = (k: string) => { const m = new RegExp(`^(?:item\\d+\\.)?${k}((?:;[^:\\n]*)?):(.*)$`, "im").exec(card); return m ? (/QUOTED-PRINTABLE/i.test(m[1]!) ? qp(m[2]!) : m[2]!).trim().replace(/\\([,;])/g, "$1") : ""; };
-    const name = get("FN") || get("N").split(";").slice(0, 2).reverse().join(" "); return person(name, get("TEL").replace(/^tel:/i, ""), get("EMAIL"), name, currency);
+    const name = get("FN") || get("N").split(";").slice(0, 2).reverse().join(" "); return person(name, get("TEL").replace(/^tel:/i, ""), get("EMAIL"), name, currency, readBirthdays([get("BDAY")])[0]);
   }));
   const t = tableOf(text), head = t?.[0]?.map((h) => h.toLowerCase()) ?? [], col = (...res: RegExp[]) => { for (const re of res) { const i = head.findIndex((h) => re.test(h)); if (i >= 0) return i; } return -1; };
   const phone = col(/^phone.*value/, /whatsapp/, /^(phone|mobile|tel|telephone|number|contact)/), email = col(/^e-?mail.*value/, /^e-?mail/);
   if (t && (phone >= 0 || email >= 0)) {
-    const full = col(/^(full |customer )?name$/, /^customer$/), a = col(/^first/), b = col(/^(last|sur)/);
-    return once(t.slice(1).map((r) => person(full >= 0 && r[full] ? r[full]! : [r[a], r[b]].filter(Boolean).join(" "), r[phone] ?? "", r[email] ?? "", r.filter(Boolean).join(", "), currency)));
+    const born = col(/^(birth ?day|birth ?date|date of birth|dob|bday)\b/), days = readBirthdays(t.slice(1).map((r) => r[born] ?? "")), full = col(/^(full |customer )?name$/, /^customer$/), a = col(/^first/), b = col(/^(last|sur)/);
+    return once(t.slice(1).map((r, i) => person(full >= 0 && r[full] ? r[full]! : [r[a], r[b]].filter(Boolean).join(" "), r[phone] ?? "", r[email] ?? "", r.filter(Boolean).join(", "), currency, days[i])));
   }
   return once(text.split(/\r?\n/).filter((l) => l.trim()).map((l) => {
     const e = EMAIL.exec(l)?.[0] ?? "", rest = l.replace(e, " "), n = /\+?\d[\d\s().-]{6,}\d/.exec(rest)?.[0] ?? "";

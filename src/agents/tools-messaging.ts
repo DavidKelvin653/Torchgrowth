@@ -1,7 +1,8 @@
+import { DateTime } from "luxon";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { q } from "@/lib/db";
-import { maskEmail, maskPhone, rulesText, saveSegment, SegmentRules, type SegmentRulesT } from "@/domain/customers";
+import { maskEmail, maskPhone, rulesText, saveSegment, segmentContacts, SegmentRules, type SegmentRulesT } from "@/domain/customers";
 import { approveCampaign, campaignControl, campaignReport, createCampaign, getChannel, previewAudience, reviewTemplate, saveSequence, saveTemplate } from "@/messaging/core";
 import { createTicket, handover, listThreads, listTickets, reply, threadMessages, updateTicket } from "@/messaging/inbox";
 import { actor, def, Empty, fail, guarded, ok, uuid } from "./tools-kit";
@@ -38,7 +39,14 @@ for (const [p, channel, label] of [["mail", "email", "email"], ["wa", "whatsapp"
   def({
     id: `${p}_send_group`, title: `Send ${channel === "email" ? "an email" : "a WhatsApp message"} to a group`, permission: "control", sensitive: true, gives: ["campaignId", "eligible"],
     input: (channel === "email" ? z.object({ name: z.string().trim().min(1).max(80), rules: SegmentRules, subject: z.string().trim().min(1).max(150), body: z.string().trim().min(1).max(10000) }) : z.object({ name: z.string().trim().min(1).max(80), rules: SegmentRules, template: z.string().trim().max(60).describe("name of a template that is already approved") })).strict() as unknown as z.ZodType<{ name: string; rules: SegmentRulesT; subject?: string; body?: string; template?: string }>,
-    description: `Asks the owner to approve one ${label} message to a group picked by rules, for example not bought for 30 days. The group is looked up when it is sent, and only people who agreed get it. ${channel === "email" ? "Write the whole text; {{first_name|there}} greets each by name." : "The wording must be an approved template."} Use it for work that repeats: it needs no list and no AI.`,
+    description: `Asks the owner to approve one ${label} message to a group picked by rules, for example not bought for 30 days. The group is looked up when it is sent, and only people who agreed get it. ${channel === "email" ? "Write the whole text; {{first_name|there}} greets each by name." : "The wording must be an approved template."} Use it for work that repeats: it needs no list and no AI. Birthday greetings: rules {"birthdayOn":"today"}, started every day.`,
+    before: async (ctx, i) => {
+      // The approval names the day, so a yes given tomorrow still greets the same people.
+      const today = DateTime.now().setZone(ctx.tz).toFormat("MM-dd"), rules = i.rules.birthdayOn === "today" ? { ...i.rules, birthdayOn: today } : i.rules;
+      const t = channel === "whatsapp" ? (await q<{ category: string }>(`SELECT category FROM message_templates WHERE workspace_id=$1 AND channel='whatsapp' AND name=$2 AND status='approved' ORDER BY updated_at DESC LIMIT 1`, [ctx.workspaceId, i.template]))[0] : { category: "marketing" };
+      const fits = !t || (await segmentContacts(ctx.workspaceId, { ...rules, consent: { channel, purpose: t.category === "marketing" ? "marketing" : "service" } }, 1)).length > 0;
+      return fits ? { input: { ...i, rules }, hours: rules.birthdayOn ? 36 : undefined } : { nothing: "Nobody fits now, so nothing was sent", data: { campaignId: null, eligible: 0 } };
+    },
     run: (ctx, i) => guarded(async () => {
       if (!ctx.userId) return fail("NEEDS_PERSON", "A person must approve this"); const by = actor(ctx); let templateId: string;
       if (channel === "email") {
@@ -47,7 +55,7 @@ for (const [p, channel, label] of [["mail", "email", "email"], ["wa", "whatsapp"
       } else {
         const t = await q<{ id: string }>(`SELECT id FROM message_templates WHERE workspace_id=$1 AND channel='whatsapp' AND name=$2 AND status='approved' ORDER BY updated_at DESC LIMIT 1`, [ctx.workspaceId, i.template]); if (!t[0]) return fail("TEMPLATE", `There is no approved WhatsApp template called "${i.template}"`); templateId = t[0].id;
       }
-      const segmentId = (await saveSegment(ctx.workspaceId, by, `For ${i.name}`.slice(0, 80), i.rules)).id, c = await createCampaign(ctx.workspaceId, by, { channel, name: `${i.name} ${new Date().toISOString().slice(0, 10)}`, templateId, segmentId }), a = await previewAudience(ctx.workspaceId, c.id);
+      const segmentId = (await saveSegment(ctx.workspaceId, by, `For ${i.name}`.slice(0, 72) + (i.rules.birthdayOn ? ` ${i.rules.birthdayOn}` : ""), i.rules)).id, c = await createCampaign(ctx.workspaceId, by, { channel, name: `${i.name} ${new Date().toISOString().slice(0, 10)}`, templateId, segmentId }), a = await previewAudience(ctx.workspaceId, c.id);
       if (!a.eligible) { await campaignControl(ctx.workspaceId, ctx.userId, c.id, "cancel"); return ok({ campaignId: c.id, eligible: 0 }, "Nobody fits now, so nothing was sent"); }
       await approveCampaign(ctx.workspaceId, ctx.userId, c.id, new Date()); return ok({ campaignId: c.id, eligible: a.eligible }, `On its way to ${a.eligible} customer(s)`);
     }),
