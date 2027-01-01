@@ -12,6 +12,8 @@ export type Studio = { id: StudioId; name: string; about: string; open: string; 
 /** A page under its own name, or under the name it has in this studio. */
 const pages = (list: (string | [string, string])[]) => list.map((x) => { const [href, label] = typeof x === "string" ? [x] : x, p = ALL_PAGES.find((y) => y.href === href); if (!p) throw new Error(`No page ${href}`); return { href, label: label ?? p.label, hint: p.hint }; });
 const more = { href: "/more", label: "All", hint: "Everything in this studio" };
+/** The one page both studios share: each sees its own steps of the same mission. */
+const JOINT = { href: "/joint", label: "Shared missions", hint: "One campaign from the offer to paid orders" };
 const ARENA: Area = { id: "arena", label: "Arena", home: "/", visible: 3, pages: pages(["/", "/briefing", "/approvals"]) };
 
 export const STUDIOS: Record<StudioId, Studio> = {
@@ -20,13 +22,13 @@ export const STUDIOS: Record<StudioId, Studio> = {
     areas: [ARENA,
       { id: "discover", label: "Discover", home: "/path", visible: 5, pages: [{ href: "/path", label: "Your path", hint: "From an idea to a first customer, one small step a day" }, ...pages(["/opportunities", "/competitors", "/intelligence", "/seo"])] },
       { id: "create", label: "Create", home: "/studio", visible: 6, pages: pages(["/studio", "/calendar", "/pages", "/library", "/commercial", ["/history", "Published"], "/youtube", "/instagram", "/facebook", "/tiktok"]) },
-      { id: "launchpad", label: "Launchpad", home: "/launches", visible: 6, pages: [...pages(["/launches"]), { href: "/countdown", label: "Launch calendar", hint: "Plan backwards from your launch day" }, ...pages(["/missions", "/campaigns", "/experiments", "/budget"])] },
+      { id: "launchpad", label: "Launchpad", home: "/launches", visible: 6, pages: [...pages(["/launches"]), { href: "/countdown", label: "Launch calendar", hint: "Plan backwards from your launch day" }, JOINT, ...pages(["/missions", "/campaigns", "/experiments", "/budget"])] },
       { id: "more", label: "More", home: "/more", visible: 6, pages: [more, ...pages([["/bots", "Trackers"], ["/crm", "Audience"], "/messaging", ["/partners", "Partnerships"], ["/analytics", "Analytics"], "/conversions", "/attribution", "/reports", ["/commerce", "Monetisation"], "/builder", "/team", "/dna", "/workflows", "/templates", "/agents", "/ai", "/memory", "/plan"])] },
     ] },
   business: { id: "business", name: "Business Studio", about: "Manage customers, sales, operations and profitability.", open: "Open Business Arena", ask: "What needs attention at",
     agents: ["commander", "sales", "crm", "support", "commerce", "mail", "whatsapp", "affiliate", "guardian"], starters: ["commander", "sales", "support", "commerce"], plan: "Look at my sales, customers and money. What are the three things to do first today?",
     areas: [ARENA,
-      { id: "board", label: "Growth Board", home: "/impact", visible: 6, pages: pages(["/impact", "/doctor", "/missions", ["/dashboard", "Launch dashboard"], "/reports", "/attribution", "/conversions"]) },
+      { id: "board", label: "Growth Board", home: "/impact", visible: 6, pages: [...pages(["/impact", "/doctor"]), JOINT, ...pages(["/missions", ["/dashboard", "Launch dashboard"], "/reports", "/attribution", "/conversions"])] },
       { id: "sales", label: "Sales", home: "/sales", visible: 5, pages: pages(["/sales", "/crm", "/messaging", "/commerce"]) },
       { id: "operations", label: "Operations", home: "/today", visible: 6, pages: pages(["/today", "/orders", "/stock", "/calendar", "/import", "/start"]) },
       { id: "more", label: "More", home: "/more", visible: 6, pages: [more, ...pages([["/money", "Finance"], "/dna", ["/campaigns", "Marketing"], ["/departments", "Workforce"], "/team", ["/intelligence", "Intelligence"], ["/partners", "Partnerships"], "/simulator", ["/workflows", "Autopilot"], "/builder", "/templates", "/opportunities", "/competitors", "/library", "/agents", "/ai", "/memory", "/plan"])] },

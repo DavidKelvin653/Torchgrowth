@@ -240,3 +240,9 @@ Next: commission and instalments, a People department once there are real tools 
 - **Migration** `065_guided_path.sql` (3 new tables). **Undo**: the line at its top, after going back to the earlier code.
 - **Tests** T17 to T20 of the spec, see `docs/studios.md`. **Simulated**: nothing. **Not tried**: with a real beginner; the texts are ours.
 - **Next task**: slice 3, connected missions (T15, T16).
+
+## Studios, slice 3: shared missions (1 Jan 2027, branch `business-builder`)
+- **Files** `src/joint/*` (offer and holds, results, service), `/joint`, `/api/joint`, part of `/mine` and `/api/mine`, tool `shared_missions`, `joint_tick` in the worker; changed: publishing gate (`holdPost`), `bringSignup` and `leftList` in customers, team changes end shared access, studio names in mentions, help, forget.
+- **Migration** `066_shared_missions.sql` (5 new tables). **Undo**: the line at its top, after going back to the earlier code.
+- **Tests** T15, T16, half of T20, see `docs/studios.md`; E2E T71 as owner and as restricted marketer. **Simulated**: posts go to the practice account only. **Not tried**: a real campaign, real buyers, a real advertising account.
+- **Next task**: slice 4, TorchRise (T21 to T26).

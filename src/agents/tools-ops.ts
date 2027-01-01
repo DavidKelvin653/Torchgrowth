@@ -1,3 +1,4 @@
+import { forAgents as jointForAgents } from "@/joint/joint";
 import { z } from "zod";
 import { DateTime } from "luxon";
 import { q, q1, tx } from "@/lib/db";
@@ -219,6 +220,12 @@ def({
     const p = ctx.userId ? (await pathView({ ws: ctx.workspaceId, user: ctx.userId, tz: ctx.tz })).path : null; if (!p) return ok({ direction: null }, "No direction chosen yet");
     const t = p.today; return ok({ direction: { title: p.direction.title, audience: p.direction.audience, problem: p.direction.problem, offer: p.direction.offer }, paused: p.paused, launchOn: p.launchOn, steps: p.steps.map((s) => ({ name: s.name, state: s.state, work: s.work?.slice(0, 600) ?? null })), next: t ? { name: t.name, task: t.late ? t.small : t.do, proof: t.proof } : null }, t ? `Next: ${t.name}` : "All steps are done");
   },
+});
+
+def({
+  id: "shared_missions", title: "Shared missions", permission: "read", input: z.object({}).strict(),
+  description: "Campaigns that Growth and Business run together: which product may be promoted now, at which approved price, until when, how many people joined and how many paid. It never holds costs, margins, limits or customers; say so if asked. If mayPromote is false, prepare nothing for it that claims a price or an offer.",
+  async run(ctx) { const l = await jointForAgents(ctx.workspaceId, ctx.userId ?? null); return ok(l, l.length ? `${l.length} shared mission${l.length === 1 ? "" : "s"}` : "No shared missions"); },
 });
 
 def({

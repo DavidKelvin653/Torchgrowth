@@ -29,7 +29,15 @@ const STUDIO_TOOLS: { id: string; label: string; sub: string; agent: AgentKey }[
 type Ctx = { workspaceId: string; userId: string };
 const like = (s: string) => `%${s.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
+/** "@Business.Finance" finds the agent that does that work in that studio. Only the name changes: which agent answers, and what it may do, is decided as always. */
+const STUDIO_NAMES: [name: string, agent: AgentKey][] = [["Business.Commander", "commander"], ["Business.Finance", "commerce"], ["Business.Sales", "sales"], ["Business.Customers", "crm"], ["Business.Support", "support"], ["Business.Partnership", "affiliate"],
+  ["Growth.Commander", "commander"], ["Growth.Scout", "scout"], ["Growth.Creative", "creative"], ["Growth.Tracker", "tracker"], ["Growth.Publisher", "publisher"], ["Growth.Partnership", "affiliate"]];
+
 async function candidates(ctx: Ctx, query: string): Promise<MentionItem[]> {
+  if (/^(growth|business)\./i.test(query.trim())) {
+    const off = new Set((await q<{ agent: string }>(`SELECT agent FROM agent_settings WHERE workspace_id=$1 AND NOT enabled`, [ctx.workspaceId])).map((r) => r.agent));
+    return STUDIO_NAMES.filter(([n]) => n.toLowerCase().startsWith(query.trim().toLowerCase())).map(([label, k]) => ({ type: "agent", id: k, label, sub: AGENTS[k].role, available: !off.has(k), reason: off.has(k) ? "Switched off in AI Engine" : null }));
+  }
   const t = query.trim().toLowerCase();
   const m = (s: string) => !t || s.toLowerCase().includes(t);
   const L = like(t);

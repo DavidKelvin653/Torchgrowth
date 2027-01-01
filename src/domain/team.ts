@@ -38,6 +38,8 @@ export async function changeMember(ws: string, userId: string, memberId: string,
     if (m.role === "owner" && (owners.length === 1 || (await q1(`SELECT 1 FROM workspaces WHERE id=$1 AND owner_id=$2`, [ws, memberId], c)))) throw new AppError("LAST_OWNER", "The brand's owner cannot be removed or changed", 409);
     if (role === "remove") await q(`DELETE FROM workspace_members WHERE workspace_id=$1 AND user_id=$2`, [ws, memberId], c);
     else await q(`UPDATE workspace_members SET role=$3 WHERE workspace_id=$1 AND user_id=$2`, [ws, memberId, GIVEN.parse(role)], c);
+    // Campaigns shared with them end with the role, so coming back later does not bring them back.
+    await q(`UPDATE joint_access SET revoked_at=now() WHERE workspace_id=$1 AND user_id=$2 AND revoked_at IS NULL`, [ws, memberId], c);
     await audit({ workspaceId: ws, actor: `user:${userId}`, action: role === "remove" ? "team.remove" : "team.role", entityType: "user", entityId: memberId, metadata: { from: m.role, to: role } }, c);
   });
 }

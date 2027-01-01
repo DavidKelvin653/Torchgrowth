@@ -88,6 +88,10 @@ async function gate(c: PoolClient, post: PostRow, revisionId: string, now: Date)
     }
   }
 
+  // A launch that is part of a shared mission waits with it: not started, paused, or no longer what was approved.
+  const held = await (await import("@/joint/joint")).holdPost(c, post.workspace_id, post.id);
+  if (held) return { block: { to: "BLOCKED", reason: held } };
+
   if (post.product_id) {
     const prod = await q1<{ facts_version: number; purchase_url: string | null; url_confirmed_at: Date | null; status: string }>(
       `SELECT facts_version, purchase_url, url_confirmed_at, status FROM products WHERE id=$1 AND workspace_id=$2`,

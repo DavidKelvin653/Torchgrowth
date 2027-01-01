@@ -4,6 +4,7 @@ import { q, q1, tx } from "@/lib/db";
 import { env } from "@/lib/env";
 import { AppError, notFound } from "@/lib/errors";
 import { audit } from "@/lib/audit";
+import { leftList } from "./customers";
 import { randomToken, sha256Hex } from "@/lib/crypto";
 import { createPost, transition } from "./posts";
 
@@ -207,8 +208,11 @@ export async function signup(slug: string, raw: unknown) {
 }
 
 export async function removeSignup(slug: string, token: string) {
-  const r = await q1<{ id: string }>(`DELETE FROM launch_signups s USING launches l WHERE l.id=s.launch_id AND l.slug=$1 AND s.removal_hash=$2 RETURNING s.id`, [slug, sha256Hex(token)]);
-  return Boolean(r);
+  return tx(async (c) => {
+    const r = await q1<{ workspace_id: string; email: string; name: string }>(`DELETE FROM launch_signups s USING launches l WHERE l.id=s.launch_id AND l.slug=$1 AND s.removal_hash=$2 RETURNING s.workspace_id, s.email, l.name`, [slug, sha256Hex(token)], c);
+    if (r) await leftList(c, r.workspace_id, r.email, r.name);
+    return Boolean(r);
+  });
 }
 
 export async function deleteSignup(workspaceId: string, actor: string, id: string) {

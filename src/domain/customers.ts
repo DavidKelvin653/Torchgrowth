@@ -234,21 +234,27 @@ export const listSegments = (workspaceId: string) => q<{ id: string; name: strin
 
 // ---- imports, export and erasure -------------------------------------------------------------------
 /** Imports consented waiting-list sign-ups as subscribers with email marketing consent (evidence = the consent text they ticked). */
+export type Signup = { id: string; email: string; name: string | null; consent_text: string; created_at: Date; launch: string };
+/** One person from a waiting list, with the words they agreed to. Doing it again adds nothing. A "send me nothing" from before stays in force. */
+export async function bringSignup(c: PoolClient, workspaceId: string, actor: string, s: Signup) {
+  const { contact, created } = await upsertContact(workspaceId, actor, { email: s.email, name: s.name }, "signup", c);
+  if (await q1(`SELECT 1 FROM interactions WHERE contact_id=$1 AND kind='signup' AND ref_id=$2`, [contact.id, s.id], c)) return { contactId: contact.id, created };
+  await q(`INSERT INTO consents(workspace_id, contact_id, channel, purpose, status, source, evidence, recorded_by, recorded_at) VALUES ($1,$2,'email','marketing','granted',$3,$4,$5,$6)`,
+    [workspaceId, contact.id, launchSource(s.launch), `Ticked: "${s.consent_text}"`.slice(0, 1000), actor, s.created_at], c);
+  await logInteraction(workspaceId, contact.id, "signup", `Joined the "${s.launch}" waiting list`, { refType: "launch_signup", refId: s.id, at: s.created_at }, c);
+  return { contactId: contact.id, created };
+}
+const launchSource = (launch: string) => `launch page: ${launch}`.slice(0, 80);
+/** Someone took their address off a waiting list. If that list is why they get offers, the offers stop too. */
+export async function leftList(c: PoolClient, workspaceId: string, email: string, launch: string) {
+  const r = await q1<{ id: string; status: string; source: string }>(`SELECT c.id, s.status, s.source FROM contacts c JOIN LATERAL (SELECT status, source FROM consents WHERE contact_id=c.id AND channel='email' AND purpose='marketing' ORDER BY recorded_at DESC LIMIT 1) s ON true WHERE c.workspace_id=$1 AND lower(c.email)=lower($2)`, [workspaceId, email], c);
+  if (r?.status === "granted" && r.source === launchSource(launch)) await q(`INSERT INTO consents(workspace_id, contact_id, channel, purpose, status, source, evidence, recorded_by) VALUES ($1,$2,'email','marketing','withdrawn',$3,'Left the waiting list with their own link','system')`, [workspaceId, r.id, r.source], c);
+}
 export async function importLaunchSignups(workspaceId: string, actor: string) {
-  const rows = await q<{ id: string; email: string; name: string | null; consent_text: string; created_at: Date; launch: string }>(
+  const rows = await q<Signup>(
     `SELECT s.id, s.email, s.name, s.consent_text, s.created_at, l.name launch FROM launch_signups s JOIN launches l ON l.id=s.launch_id WHERE s.workspace_id=$1`, [workspaceId]);
   let created = 0;
-  for (const s of rows) {
-    await tx(async (c) => {
-      const { contact, created: isNew } = await upsertContact(workspaceId, actor, { email: s.email, name: s.name }, "signup", c);
-      if (isNew) created++;
-      const already = await q1(`SELECT 1 FROM interactions WHERE contact_id=$1 AND kind='signup' AND ref_id=$2`, [contact.id, s.id], c);
-      if (already) return;
-      await q(`INSERT INTO consents(workspace_id, contact_id, channel, purpose, status, source, evidence, recorded_by, recorded_at) VALUES ($1,$2,'email','marketing','granted',$3,$4,$5,$6)`,
-        [workspaceId, contact.id, `launch page: ${s.launch}`.slice(0, 80), `Ticked: "${s.consent_text}"`.slice(0, 1000), actor, s.created_at], c);
-      await logInteraction(workspaceId, contact.id, "signup", `Joined the "${s.launch}" waiting list`, { refType: "launch_signup", refId: s.id, at: s.created_at }, c);
-    });
-  }
+  for (const s of rows) if ((await tx((c) => bringSignup(c, workspaceId, actor, s))).created) created++;
   await audit({ workspaceId, actor, action: "contacts.import_signups", entityType: "workspace", entityId: workspaceId, metadata: { rows: rows.length, created } });
   return { scanned: rows.length, created };
 }
