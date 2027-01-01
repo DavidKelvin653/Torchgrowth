@@ -1754,8 +1754,8 @@ for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["76
       for (const path of PAGES.filter((_, i) => i % 3 === lane)) {
         await tab.goto(path);
         await tab.waitForLoadState("networkidle");
-        // Fixed-width fonts differ between devices; a wide one must fit too.
-        if (width === 320) await tab.addStyleTag({ content: "code, pre, .font-mono { letter-spacing: .12em; }" });
+        // Fonts differ between devices; a wider one must fit too.
+        if (width === 320) await tab.addStyleTag({ content: "* { letter-spacing: .05em; } code, pre, .font-mono, input[type=date], input[type=time], input[type=datetime-local] { letter-spacing: .12em; }" });
         const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         // Says which part sticks out, so a rare failure can be explained afterwards.
         const wide = overflow <= 1 ? "" : await tab.evaluate(() => [...document.querySelectorAll<HTMLElement>("body *")].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 12).map((e) => `${e.tagName.toLowerCase()}.${String(e.getAttribute("class") ?? "").slice(0, 90)} right=${Math.round(e.getBoundingClientRect().right)} "${(e.textContent ?? "").slice(0, 60)}"`).join("\n"));

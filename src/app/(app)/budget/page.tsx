@@ -32,7 +32,7 @@ export default async function BudgetPage() {
           <b className="ml-3">Meta Ads reporting</b><CapabilityBadge status="unavailable" label="Not available yet" /></div>
         <p className="text-sm text-muted">Torch Growth never holds, charges or spends advertising money. You pay LinkedIn, Meta, Google or TikTok directly in their own ad tools. This planner tells you how much you can afford and whether you are on pace. It does not launch ads.</p>
       </Card>
-      <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="space-y-4">
           {plans.length ? plans.map((p) => {
             const rs = results.filter((r) => r.plan_id === p.id);

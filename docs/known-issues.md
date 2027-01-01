@@ -31,3 +31,10 @@ An entry stays here until its cause is proven and fixed. "It passed again" is no
 **What was tried.** The same video with the same kind of audio, four at a time for 75 seconds: 36 renders, no failure. About 14 GB of memory was free shortly afterwards. So too little memory is possible, but not shown.
 
 **Now in place.** A failed video keeps what `ffmpeg` said, or which signal stopped it, instead of the start of the command (`mediaError` in `src/media/video.ts`). If it happens again, start there.
+
+## KI-3: the month's figure after an expense was missing once (open)
+**What happened.** 1 January 2027, about 09:55 UTC. Browser test T36 added an expense of 1,500, saw it in the list, but did not find ₦24,500 on the page within 20 seconds. What the page showed instead was not kept.
+
+**What is known.** T62 (lessons) had failed earlier in the same run. T36 passed alone right after, in the full runs before and after it, and on GitHub. Whether the figure was wrong, or another test had left money behind, is not known.
+
+**If it happens again.** Keep `test-results` before anything else is run, and read the amounts under "This month".

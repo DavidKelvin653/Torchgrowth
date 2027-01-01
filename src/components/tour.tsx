@@ -5,13 +5,13 @@ import { Check, Pointer, X } from "lucide-react";
 import { LESSONS, isOn, lessonOf, pick, type Find } from "@/lib/lessons";
 import { atLeast, type Role } from "@/lib/roles";
 import { Button } from "./ui";
-import { useApi } from "./client";
+import { useApi, useReady } from "./client";
 
 const START = "torch:lesson", KEPT = "torch:lesson";
 export const startLesson = (id: string) => window.dispatchEvent(new CustomEvent(START, { detail: id }));
 export const startTour = () => startLesson("offer");
 export function ShowMe({ id, children, variant }: { id: string; children: React.ReactNode; variant?: "primary" | "secondary" }) {
-  return <Button type="button" variant={variant} onClick={() => startLesson(id)}><Pointer size={18} aria-hidden /> {children}</Button>;
+  return <Button type="button" variant={variant} inert={!useReady()} onClick={() => startLesson(id)}><Pointer size={18} aria-hidden /> {children}</Button>;
 }
 
 const words = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim(), same = (t: string, w: string | RegExp) => (typeof w === "string" ? t === w : w.test(t));

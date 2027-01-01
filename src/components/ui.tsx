@@ -34,9 +34,9 @@ export function Card({ className, ...p }: ComponentProps<"section">) {
 
 export function CardTitle({ icon, title, subtitle, action }: { icon?: ReactNode; title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="mb-4 flex items-start gap-3">
+    <div className="mb-4 flex flex-wrap items-start gap-3">
       {icon && <div className="mt-0.5 text-ember">{icon}</div>}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-36 flex-1">
         <h2 className={cn("text-[17px] font-bold leading-tight", !icon && "title-bar")}>{title}</h2>
         {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
       </div>

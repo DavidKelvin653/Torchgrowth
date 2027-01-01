@@ -84,7 +84,7 @@ export function PromotionPreview({ posts, plans }: { posts: PromoPost[]; plans: 
       </div>
       <article className="overflow-hidden rounded-[12px] border border-line bg-[#1d2226]" aria-label="Promotion preview">
         <div className="flex items-center justify-between p-3"><b>{p.display_name ?? p.provider}</b><span className="rounded bg-elevated px-2 py-0.5 text-[11px] text-muted">Promoted (preview)</span></div>
-        <p className="line-clamp-4 whitespace-pre-wrap px-3 pb-3">{p.caption}</p>
+        <p className="line-clamp-4 whitespace-pre-wrap [overflow-wrap:anywhere] px-3 pb-3">{p.caption}</p>
         {p.media_asset_id && (p.media_kind?.includes("video") ? <video src={`/api/assets/${p.media_asset_id}/file`} className="w-full bg-black" controls preload="metadata" /> : p.media_kind === "rendered_document" ? null : <img src={`/api/assets/${p.media_asset_id}/file`} alt="" className="w-full" />)}
       </article>
       {plan && <p className="text-muted">{plan.name}: daily budget {plan.currency} {plan.daily.toFixed(2)}{plan.clicks !== null ? `, about ${plan.clicks.toLocaleString("en-GB")} clicks over the plan at your cost per click` : ""}{plan.maxCpc !== null ? `; keep cost per click under ${plan.currency} ${plan.maxCpc.toFixed(2)}` : ""}.</p>}

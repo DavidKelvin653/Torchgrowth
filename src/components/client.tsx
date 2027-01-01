@@ -78,11 +78,12 @@ export function ErrorText({ error }: { error: string | null }) {
 }
 
 const never = () => () => {};
+/** False until the code of the page runs. A button that only works with code must not take a tap before that: the tap would be lost. */
+export const useReady = () => useSyncExternalStore(never, () => true, () => false);
 /**
  * Use this for every form. On a slow phone a form is visible before its code runs, and what someone chooses in that moment stays on
  * screen but is never registered. So the form cannot be touched until it works.
  */
 export function Form(props: React.ComponentProps<"form">) {
-  const ready = useSyncExternalStore(never, () => true, () => false);
-  return <form {...props} inert={!ready} />;
+  return <form {...props} inert={!useReady()} />;
 }
