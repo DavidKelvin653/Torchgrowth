@@ -23,6 +23,8 @@ export type ToolCtx = { workspaceId: string; tz: string; userId: string | null; 
   /** Agent-to-agent delegation: 0 for the agent the owner addressed, 1 inside a consultation (which cannot consult again). */
   /** Said in the approval request, e.g. which workflow asks. */
   purpose?: string;
+  /** Set only by a running workflow. The owner's birthday switch is for one workflow. */
+  workflowId?: string;
   consultDepth?: number; consults?: { n: number };
   /** The independence of whoever asked. A consulted agent never does more than the one that asked it. */ ceiling?: "read" | "draft" | "ask" | "brand" };
 export type ToolOk = { ok: true; data: unknown; summary: string };

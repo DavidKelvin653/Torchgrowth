@@ -3,6 +3,7 @@ import { q, q1, tx } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { AppError } from "@/lib/errors";
 import { log as logLine } from "@/lib/log";
+import { standingYes } from "@/domain/birthday-switch";
 import { AGENTS, type AgentKey } from "./registry";
 import { TOOLS, type ToolCtx, type ToolResult } from "./tools";
 import { gate } from "./autonomy";
@@ -120,7 +121,7 @@ export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknow
     await log(ctx, toolId, parsed.data, "denied", undefined, g.reason, Date.now() - started);
     return { status: "denied", error: g.reason };
   }
-  let hours = 168;
+  let hours = 168; const asked = parsed.data;
   if (tool.before) try {
     const b = await tool.before(ctx, parsed.data);
     if ("nothing" in b) { await log(ctx, toolId, parsed.data, "ok", { summary: b.nothing }, null, Date.now() - started); return { status: "ok", result: { ok: true, data: b.data, summary: b.nothing } }; }
@@ -131,6 +132,11 @@ export async function executeTool(ctx: ToolCtx, toolId: string, rawInput: unknow
     return runChecked(ctx, toolId, parsed.data, started);
   }
   if (g.decision === "approve") {
+    const owner = await standingYes(ctx, toolId, asked);
+    if (owner) {
+      await audit({ workspaceId: ctx.workspaceId, actor: `agent:${ctx.agent}`, action: "birthday_switch.sent", entityType: "workflow", entityId: ctx.workflowId });
+      return runChecked({ ...ctx, userId: owner }, toolId, parsed.data, started);
+    }
     const hash = actionHash(ctx.workspaceId, ctx.agent, toolId, parsed.data);
     const existing = await q1<{ id: string }>(`SELECT id FROM agent_approvals WHERE workspace_id=$1 AND input_hash=$2 AND status IN ('pending','approved')`, [ctx.workspaceId, hash]);
     const id = existing?.id ?? (await q1<{ id: string }>(

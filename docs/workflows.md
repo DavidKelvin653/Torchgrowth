@@ -36,7 +36,15 @@ Limits per workflow: runs a day (50), steps in a run (100), AI tokens in a run (
 ## Birthdays
 Migration `062_birthdays.sql`, tests `tests/integration/birthdays.test.ts` and `tests/unit/month-day.test.ts`, E2E T68. A customer's birthday is a day and a month; the year is never asked or kept. A list fills in a missing one and never changes one; 3/5 is left out when the list does not show whether day or month comes first.
 
-The ready-made workflow **Birthday greetings** looks every morning with the rule `birthdayOn: "today"`. `before` on `mail_send_group` and `wa_send_group` (`src/agents/tools.ts`) runs just before the owner is asked: nobody fits, so nobody is asked; otherwise the request names the day, so a yes on the next day still greets the same people. Such a request ends after 36 hours. Each greeting needs the owner's yes; sending without it would be a new exception to the rule in `CLAUDE.md`, which only the owner can decide.
+The ready-made workflow **Birthday greetings** looks every morning with the rule `birthdayOn: "today"`. `before` on `mail_send_group` and `wa_send_group` (`src/agents/tools.ts`) runs just before the owner is asked: nobody fits, so nobody is asked; otherwise the request names the day, so a yes on the next day still greets the same people. Such a request ends after 36 hours. Each greeting needs the owner's yes.
+
+**The switch "Send without asking me"** (owner's decision of 1 January 2027; off at first, owner only). `src/domain/birthday-switch.ts`, migration 063, tests in `tests/integration/birthdays.test.ts`. It is a standing yes for one workflow and the exact words on the screen. The Guardian asks `standingYes` only at the point where it would ask the owner, so every other check has already passed. The owner is asked as before when:
+- the words, the agent or the workflow are others, or the rules pick people in any other way than `birthdayOn: "today"`; changing the workflow switches it off,
+- it is before 9:00 or after 19:00, or more than 100 people have a birthday (many lists hold 1 January for an unknown day),
+- a greeting already went out today, or one still waits for a yes. The day is taken before sending, so a cut-off is never repeated,
+- the person who switched it on is no longer the owner, or the workflow is off.
+
+Email only. Do not widen it.
 
 ## If something fails
 "If it fails" holds steps that run after a failure, for example a question to the owner. They do not undo anything by themselves: an undo is a normal step with its own approval.

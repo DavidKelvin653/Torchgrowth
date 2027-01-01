@@ -2,6 +2,7 @@ import { z } from "zod";
 import { authed, limit, wsOf } from "@/lib/api";
 import { env } from "@/lib/env";
 import { AppError } from "@/lib/errors";
+import { setBirthdaySwitch } from "@/domain/birthday-switch";
 import { answerStep, controlRun, resolveStep } from "@/workflows/run";
 import { newHook, rollbackWorkflow, runNow, saveWorkflow, setWorkflowStatus, tryOut } from "@/workflows/service";
 
@@ -12,6 +13,7 @@ export const POST = authed(async ({ req, user }) => {
   switch (b.op) {
     case "save": return saveWorkflow(ws.id, user.id, b.workflow);
     case "status": return setWorkflowStatus(ws.id, user.id, ws.timezone, id(), z.enum(["active", "off"]).parse(b.status));
+    case "birthday": return setBirthdaySwitch(ws, user.id, id(), z.boolean().parse(b.on), z.string().max(64).default("").parse(b.hash)); // the owner alone, checked inside
     case "rollback": return rollbackWorkflow(ws.id, user.id, id(), z.number().int().min(1).parse(b.version));
     case "hook": return newHook(ws.id, user.id, id(), env().APP_BASE_URL);
     case "try": return tryOut(ws.id, user.id, id(), request());

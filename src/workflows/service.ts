@@ -73,6 +73,7 @@ export async function saveWorkflow(ws: string, userId: string, raw: unknown) {
     // A changed workflow is off until it was tried and switched on again. Runs that already started keep their version.
     const w = b.id ? await q1<{ id: string; current_version: number }>(`UPDATE workflows SET name=$3, current_version=current_version+1, status='draft', next_run_at=NULL, updated_at=now() WHERE workspace_id=$1 AND id=$2 RETURNING id, current_version`, [ws, b.id, b.name], c)
       : await q1<{ id: string; current_version: number }>(`INSERT INTO workflows(workspace_id, name, created_by) VALUES ($1,$2,$3) RETURNING id, current_version`, [ws, b.name, userId], c);
+    await q(`DELETE FROM birthday_switch WHERE workflow_id=$1`, [w!.id], c); // The owner's standing yes was for the words before.
     await q(`INSERT INTO workflow_versions(workflow_id, workspace_id, version, definition, created_by) VALUES ($1,$2,$3,$4,$5)`, [w!.id, ws, w!.current_version, JSON.stringify(d), `user:${userId}`], c); return w!.id;
   });
   await audit({ workspaceId: ws, actor: `user:${userId}`, action: b.id ? "workflow.updated" : "workflow.created", entityType: "workflow", entityId: id }); return { id };

@@ -110,7 +110,7 @@ class Pass {
       const miss: string[] = [], input = fill(s.input, scope, miss); if (!tool) throw new Fail(`The tool "${s.tool}" is not available`);
       if (r.dry && (!reads || miss.length)) return { input, shown: true, output: { note: miss.length ? `Needs {{${miss[0]}}}, which a try-out does not have` : tool.sensitive ? "Would ask for your approval" : "Would do this" } };
       if (miss.length) throw new Fail(`Nothing was found at {{${miss[0]}}}`);
-      const o: ExecOutcome = await executeTool({ workspaceId: r.workspace_id, tz: r.tz, userId: r.started_by, agent, purpose: `in the workflow "${r.name}"` }, s.tool, input);
+      const o: ExecOutcome = await executeTool({ workspaceId: r.workspace_id, tz: r.tz, userId: r.started_by, agent, workflowId: r.workflow_id, purpose: `in the workflow "${r.name}"` }, s.tool, input);
       if (o.status === "ok") return { input, // A change that worked must not look failed because its answer is long.
         output: { summary: o.result.summary, data: reads || (JSON.stringify(o.result.data) ?? "").length < 100_000 ? (o.result.data as never) : null } };
       if (o.status === "needs_approval") return { input, approval: o.approvalId };

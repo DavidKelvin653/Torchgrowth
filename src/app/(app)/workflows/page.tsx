@@ -6,7 +6,8 @@ import { STARTERS } from "@/workflows/starters";
 import { Badge, Empty, PageHeader, fmtDate } from "@/components/ui";
 import { Editor } from "./editor";
 import { PlanBox } from "../builder/plan-forms";
-import { Hook, Questions, Refresh, RunControls, StartNow, StarterButton, Switches } from "./controls";
+import { birthdaySwitch, greetingOf } from "@/domain/birthday-switch";
+import { BirthdaySwitch, Hook, Questions, Refresh, RunControls, StartNow, StarterButton, Switches } from "./controls";
 import { Outline, starts } from "./outline";
 
 export const metadata = { title: "Workflows" };
@@ -33,9 +34,10 @@ export default async function Workflows({ searchParams }: { searchParams: Promis
   const all = await listWorkflows(ws.id), id = sp.w ?? sp.edit, w = id ? all.find((x) => x.id === id) : undefined;
   if (manage && (sp.new || (sp.edit && w))) return <><PageHeader title={w ? `Change ${w.name}` : "New workflow"} subtitle="Say what starts it and what happens, one step after another." action={back} /><Editor key={w?.id ?? "new"} id={w?.id ?? null} name={w?.name ?? ""} definition={w?.definition ?? null} agents={await choices(ws.id)} /></>;
   const Runs = ({ runs }: { runs: RunView[] }) => (runs.length ? <ul className="mt-1 max-w-3xl divide-y divide-line">{runs.map((r) => <li key={r.id}><Link href={`/workflows?r=${r.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3"><b className="min-w-0 flex-1 basis-40 font-medium">{w ? fmtDate(r.at, tz) : r.name}</b>{r.dry && <Badge>Try-out</Badge>}<S s={r.status} />{!w && <span className="text-sm text-muted">{fmtDate(r.at, tz)}</span>}{r.outcome && <span className="w-full text-sm text-muted">{r.outcome}</span>}</Link></li>)}</ul> : <p className="mt-1 text-muted">It has not run yet.</p>);
-  if (w) { const agents = await choices(ws.id), name = (k: string) => agents.find((a) => a.key === k)?.name ?? "An agent that is not active"; return <><PageHeader title={w.name} subtitle={w.definition.goal || undefined} action={back} />
+  if (w) { const agents = await choices(ws.id), name = (k: string) => agents.find((a) => a.key === k)?.name ?? "An agent that is not active", g = greetingOf(w.definition), sw = g && "hash" in g ? await birthdaySwitch(ws.id) : null; return <><PageHeader title={w.name} subtitle={w.definition.goal || undefined} action={back} />
     <p className="flex flex-wrap items-center gap-2"><S s={w.status} />{starts(w.definition.trigger)}{w.nextAt && <span className="text-muted">Next: {fmtDate(w.nextAt, tz)}</span>}</p>
     {manage && <><Switches w={{ id: w.id, status: w.status, tried: w.tried, versions: w.versions, version: w.version }} />{w.definition.trigger.kind === "webhook" && <Hook id={w.id} has={w.hasHook} />}{w.status === "active" && w.definition.trigger.kind !== "event" && w.definition.trigger.kind !== "webhook" && <StartNow id={w.id} note={w.definition.trigger.kind === "manual"} />}</>}
+    {manage && g && ("hash" in g ? w.tried && <BirthdaySwitch id={w.id} on={sw?.workflow_id === w.id && sw.words_hash === g.hash} hash={g.hash} subject={g.subject} body={g.body} owner={ws.role === "owner"} /> : <p className="mt-4 max-w-xl text-sm text-muted">{g.why}</p>)}
     {manage && <details className="mt-4 max-w-xl"><summary className="cursor-pointer py-1 font-medium">Tell Torch what to change</summary><div className="pt-2"><PlanBox workflowId={w.id} label="Write the change" /></div></details>}
     <h2 className="mt-6 text-xl font-semibold">Steps</h2><p className="text-sm text-muted">{name(w.definition.agent)} does the work unless a step names another agent.</p><Outline d={w.definition} names={Object.fromEntries(agents.map((a) => [a.key, a.name]))} />
     {manage && <p className="mt-3 text-sm"><Link href={`/templates?share=${w.definition.agent.startsWith("custom:") ? w.definition.agent.replace("custom:", "agent:") : `workflow:${w.id}`}`} className="text-ember">Share it with other businesses</Link></p>}
