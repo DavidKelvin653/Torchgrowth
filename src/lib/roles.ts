@@ -38,7 +38,7 @@ export const RULES: Rule[] = [
   { path: at(`arena/conversations(/${id})?(/messages)?`), need: "editor" }, { path: at(`missions(/${id})?`), need: "editor" },
   { path: at("crm/deals"), need: "editor" }, { path: at(`crm/deals/${id}`), need: "editor" }, { path: at("crm/(segments|contacts)"), need: "editor" }, { path: at(`crm/contacts/${id}`), need: "editor", methods: ["PATCH", "POST"] },
   { path: at("(simulator|doctor|memory|links|briefing)"), need: "editor", methods: ["POST"] }, { path: at("proposals"), need: "editor", methods: ["PUT"] },
-  { path: at(`(experiments|findings)(/${id})?`), need: "editor" }, { path: at("launches"), need: "editor" }, { path: at(`launches/(${id}/plan|milestones/${id})`), need: "editor" },
+  { path: at(`(experiments|findings)(/${id})?`), need: "editor" }, { path: at("launches"), need: "editor" }, { path: at("path"), need: "editor" }, { path: at(`launches/(${id}/plan|milestones/${id})`), need: "editor" },
   { path: at("pages"), need: "editor", ops: ["create", "save", "restore"] },
   { path: at("sites"), need: "editor", ops: ["create", "generate", "duplicate", "update", "page.add", "arrange", "page.remove"] },
   { path: at("messaging"), need: "editor", ops: ["template.save", "campaign.create", "campaign.preview", "campaign.report", "sequence.save", "inbox.handover", "inbox.status", "ticket.create", "ticket.update"] },

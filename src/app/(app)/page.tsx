@@ -6,6 +6,7 @@ import { TOOLS } from "@/agents/tools";
 import "@/agents/tools-ops";
 import { StudioChoice } from "@/components/studio";
 import { currentStudio } from "@/domain/studios";
+import { oneLine } from "@/path/path";
 import { STUDIOS } from "@/lib/studios";
 import { catalogue } from "@/ai/gateway";
 import { Arena, type ArenaData } from "./_arena/arena";
@@ -63,7 +64,7 @@ export default async function ArenaPage({ searchParams }: { searchParams: Promis
     approvals: approvals.map((a) => ({ id: a.id, tool: a.tool, input: a.input, reason: a.reason, status: a.status })),
     pendingApprovals: pendingTotal?.n ?? 0,
     missions: { active: missions?.active ?? 0, paused: missions?.paused ?? 0 },
-    studio,
+    studio, path: studio === "growth" ? await oneLine({ ws: ws.id, user: user.id, tz: ws.timezone }) : null,
     agents: [...AGENT_KEYS].sort((a, b) => place(a) - place(b)).map((k) => {
       const act = activity.find((a) => a.agent === k);
       return { key: k, name: AGENTS[k].name, role: AGENTS[k].role, enabled: !disabled.some((d) => d.agent === k), lastActive: act?.last_at.toISOString() ?? null, calls24h: act?.calls ?? 0, working: Boolean(act?.working) };

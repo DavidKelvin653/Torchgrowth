@@ -1786,6 +1786,31 @@ test("T69: two studios, one brand: choose, switch and come back to the same word
   } finally { await on(false); await sql(`UPDATE user_prefs SET studio=NULL`); }
 });
 
+test("T70: from no idea to a first finished task, a way out when stuck, and a launch plan, on a phone", async ({ browser }) => {
+  await sql(`INSERT INTO system_settings(key, value) VALUES ('studios', '{"on":true}') ON CONFLICT (key) DO UPDATE SET value='{"on":true}'`);
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 640 } }), page = await ctx.newPage();
+  const fits = async (what: string) => { await page.addStyleTag({ content: "* { font-family: \"DejaVu Sans\", Verdana, sans-serif !important; }" }); expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), what).toBeLessThanOrEqual(1); };
+  const pick = (name: string) => page.getByRole("button", { name, exact: true }).click(), ask = (name: string) => expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  try {
+    await login(page); await page.goto("/"); await pick("I'm not sure where to start"); await expect(page).toHaveURL(/\/path/);
+    await ask("What's your niche?"); await pick("I'm not sure yet"); await ask("What do you enjoy, or know a lot about?"); await page.getByRole("textbox").fill("football"); await pick("Next"); await ask("What do people already ask you to help with?");
+    // Leaving and coming back goes on at the same question.
+    await expect.poll(async () => (await sql<{ a: Record<string, string> }>(`SELECT answers a FROM paths WHERE status='asking'`))[0]?.a.enjoy).toBe("football"); await page.reload(); await ask("What do people already ask you to help with?"); await pick("Skip");
+    await pick("Only a phone"); await pick("30 minutes"); await pick("No, nothing for now"); await pick("I'd rather not be seen or heard"); await pick("Show my options now"); await ask("Three ways to start"); await expect(page.getByRole("checkbox")).toHaveCount(3); await fits("options");
+    await expect(page.getByText("You mentioned football.").first()).toBeVisible(); await pick("Show other ideas"); await expect(page.getByRole("checkbox")).toHaveCount(3); await page.getByRole("checkbox").first().check(); await page.getByRole("checkbox").nth(1).check(); await pick("Combine these two"); await ask("Make it yours"); await fits("make it yours");
+    await page.getByLabel("Who is it for?").fill("Football fans in my street"); await pick("Start"); const today = page.getByRole("region", { name: "Today's step" }); await expect(today.getByText("Today: Make a first sample")).toBeVisible(); await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0); await fits("today");
+    await expect(today.getByRole("button", { name: "I did it" })).toBeDisabled(); await pick("Show an example"); await expect(today.getByText("A made-up example")).toBeVisible();
+    await pick("I'm stuck"); await page.getByLabel("What is in the way? (optional)").fill("No ideas"); await pick("Show me another way"); await expect(today.getByText(/This is another way in/)).toBeVisible();
+    await today.getByLabel("Your work (you can write it here)").fill("SATURDAY 4 PM. Red Team v Blue Team."); await pick("I did it"); await expect(today.getByText(/Check that people want it/)).toBeVisible(); await expect(page.getByText("You said: SATURDAY 4 PM. Red Team v Blue Team.")).toBeVisible(); await expect(page.getByText("You are done for now.", { exact: false })).toBeVisible();
+    // A day that went by is not a failure.
+    await sql(`UPDATE path_steps SET plan_on=plan_on - 5 WHERE state='active'`); await page.reload(); await expect(today.getByText(/It waited for you/)).toBeVisible();
+    await page.goto("/"); await expect(page.getByRole("link", { name: /Your next step/ })).toBeVisible(); await page.goto("/countdown"); const day = new Date(Date.now() + 60 * 86400_000).toISOString().slice(0, 10); await page.getByLabel("When do you want to launch?").fill(day); await pick("Make the plan"); await expect(page.getByText("Launch day", { exact: true })).toBeVisible(); await expect(page.getByRole("heading", { name: /Not ready yet/ })).toBeVisible(); await fits("calendar");
+    // Another direction: the first one is kept and can be opened again.
+    await page.goto("/path"); await pick("Choose another direction"); await ask("Three ways to start"); await page.getByRole("checkbox").first().check(); await pick("Start with this"); await pick("Start"); const before = page.getByRole("region", { name: "Earlier directions" }); await expect(before).toBeVisible(); await before.getByRole("button", { name: "Go back to this" }).click(); await expect(page.getByText("You said: SATURDAY 4 PM. Red Team v Blue Team.")).toBeVisible();
+    await pick("Do it with me"); await expect(page).toHaveURL(/\/$/); await expect(page.locator("textarea").first()).toHaveValue(/Help me with one small step[\s\S]*Football fans in my street/); await page.locator("textarea").first().fill("");
+  } finally { await sql(`DELETE FROM paths`); await sql(`UPDATE system_settings SET value='{"on":false}' WHERE key='studios'`); await ctx.close(); }
+});
+
 const PAGES = ["/", "/templates", "/templates?v=mine", "/templates?v=review", "/builder", "/plan", "/plan?v=plans", "/plan?v=codes", "/plan?v=settings", "/start", "/import", "/more", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {

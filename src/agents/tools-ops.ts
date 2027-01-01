@@ -12,6 +12,7 @@ import { youtubeAudience } from "@/domain/intelligence";
 import { ANGLES } from "@/content/types";
 import { TEMPLATES } from "@/media/graphics";
 import { resolveRevision, PostInput } from "@/domain/post-input";
+import { view as pathView } from "@/path/path";
 import { MEMORY_KINDS, recallMemory, remember } from "./memory";
 import { registerTool, type AgentTool, type ToolCtx, type ToolResult } from "./tools";
 
@@ -208,6 +209,15 @@ def({
   async run(ctx, i) {
     const m = await recallMemory(ctx.workspaceId, i.query, i.limit);
     return ok(m.map((x) => ({ kind: x.kind, content: x.content, source: x.source, importance: x.importance })), `${m.length} relevant memor${m.length === 1 ? "y" : "ies"}`);
+  },
+});
+
+def({
+  id: "guided_path", title: "Guided path", permission: "read", input: z.object({}).strict(),
+  description: "The direction this person chose in the guided start, which steps are done and the next small step. Use it when they ask what to do next. Only the person marks a step as done.",
+  async run(ctx) {
+    const p = ctx.userId ? (await pathView({ ws: ctx.workspaceId, user: ctx.userId, tz: ctx.tz })).path : null; if (!p) return ok({ direction: null }, "No direction chosen yet");
+    const t = p.today; return ok({ direction: { title: p.direction.title, audience: p.direction.audience, problem: p.direction.problem, offer: p.direction.offer }, paused: p.paused, launchOn: p.launchOn, steps: p.steps.map((s) => ({ name: s.name, state: s.state, work: s.work?.slice(0, 600) ?? null })), next: t ? { name: t.name, task: t.late ? t.small : t.do, proof: t.proof } : null }, t ? `Next: ${t.name}` : "All steps are done");
   },
 });
 

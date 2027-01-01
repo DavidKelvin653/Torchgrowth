@@ -59,6 +59,7 @@ const TOPICS: [RegExp, string[]][] = [
   [/every (day|morning|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday|evening|hour)|automat|by itself|whenever|workflow|each (day|week|month)/, ["plan_work", "workflows_list", "workflow_start", "tell_owner"]],
   [/\bagents?\b|assistant|department|team\b/, ["departments_overview", "template_search", "agent_improve", "plan_work", "consult_agent"]],
   [/how (do|can|to|does)|where (is|do|can)|help|show me how|settings/, ["help_guide"]],
+  [/(what|which) (now|next|should i do)|next step|my path|where do i start|first customer|small step/, ["guided_path"]],
   [/remember|don.t forget|last time|earlier|before\b|previous/, ["recall_memory", "remember_fact"]],
   [/about (my|our|the) (business|company|brand)|who are we|what do we (do|sell)|address|opening hours/, ["business_dna", "suggest_dna", "list_products"]],
   [/health|error|stuck|not working|failed|worker|token|quota|emergency|safe|security|disconnect/, ["operations_health", "bots_status", "autopublish_status", "list_accounts", "pause_autonomous_publishing", "pause_campaign"]],

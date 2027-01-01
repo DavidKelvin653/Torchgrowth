@@ -75,7 +75,7 @@ export function AreaTabs({ pins }: { pins: string[] }) {
   return (
     <div className="mb-6 flex items-center gap-1 border-b border-line">
       <TabStrip area={area} path={path} />
-      {current && <button onClick={() => void toggle()} aria-pressed={pinned} aria-label={pinned ? `Unpin ${current.label}` : `Pin ${current.label}`} title={pinned ? "Unpin" : "Pin to sidebar"} className="ml-auto hidden size-10 shrink-0 place-items-center rounded-full text-muted hover:text-fg lg:grid">{pinned ? <PinOff size={16} /> : <Pin size={16} />}</button>}
+      {current && ALL_PAGES.some((p) => p.href === current.href) && <button onClick={() => void toggle()} aria-pressed={pinned} aria-label={pinned ? `Unpin ${current.label}` : `Pin ${current.label}`} title={pinned ? "Unpin" : "Pin to sidebar"} className="ml-auto hidden size-10 shrink-0 place-items-center rounded-full text-muted hover:text-fg lg:grid">{pinned ? <PinOff size={16} /> : <Pin size={16} />}</button>}
     </div>
   );
 }
@@ -157,7 +157,8 @@ export function CommandPalette() {
     const has = (...x: string[]) => !t || x.some((v) => v.toLowerCase().includes(t));
     const actions = QUICK_ACTIONS.filter((a) => has(a.label)).map((a) => ({ key: `a:${a.label}`, label: a.label, detail: a.hint, href: a.href, group: "Actions" }));
     // Pages of the studio first, under the names they have there. The others can still be found.
-    const named = ALL_PAGES.map((p) => { const a = studio ? areaIn(studio, p.href) : undefined, other = studio && homeStudio(studio, p.href); return { ...p, label: a?.pages.find((x) => x.href === p.href)?.label ?? p.label, known: p.label, area: a?.label ?? (other ? STUDIOS[other].name : p.area), last: Boolean(other) }; }).sort((a, b) => Number(a.last) - Number(b.last));
+    const only = areasFor(studio).flatMap((a) => a.pages.filter((p) => !ALL_PAGES.some((x) => x.href === p.href)).map((p) => ({ ...p, area: a.label })));
+    const named = [...only, ...ALL_PAGES].map((p) => { const a = studio ? areaIn(studio, p.href) : undefined, other = studio && homeStudio(studio, p.href); return { ...p, label: a?.pages.find((x) => x.href === p.href)?.label ?? p.label, known: p.label, area: a?.label ?? (other ? STUDIOS[other].name : p.area), last: Boolean(other) }; }).sort((a, b) => Number(a.last) - Number(b.last));
     const pages = named.filter((p) => has(p.label, p.known, p.hint, p.area)).map((p) => ({ key: `p:${p.href}`, label: p.label, detail: t && !p.last ? p.hint : p.area, href: p.href, group: "Go to" }));
     const help = t.length >= 3 ? [{ key: "help", label: `Help with “${term.trim()}”`, detail: "Help guide", href: `/help?q=${encodeURIComponent(term.trim())}`, group: "Help" }] : [];
     return [...actions, ...(t.length >= 2 ? hits : []), ...pages].slice(0, 39).concat(help);

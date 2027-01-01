@@ -26,7 +26,7 @@ const READ_ALL = ["bots_status", "bot_findings", "post_performance", "growth_int
 export const AGENTS: Record<AgentKey, AgentDef> = {
   commander: {
     key: "commander", name: "Commander", role: "Understands your objective, plans it, delegates to specialists and evaluates outcomes.", tier: "strong",
-    tools: [...READ_ALL, "consult_agent", "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact", "portfolio_overview", "growth_insights", "list_experiments", "create_experiment", "create_launch", "plan_launch", "draft_launch_milestone", "launch_report", "campaign_intelligence", "autopublish_status"],
+    tools: [...READ_ALL, "consult_agent", "guided_path", "list_products", "list_accounts", "list_posts", "list_campaigns", "audience_insights", "recall_memory", "remember_fact", "portfolio_overview", "growth_insights", "list_experiments", "create_experiment", "create_launch", "plan_launch", "draft_launch_milestone", "launch_report", "campaign_intelligence", "autopublish_status"],
     keywords: ["plan", "strategy", "goal", "objective", "mission", "grow", "growth plan", "roadmap", "priorit", "what should i"],
     instructions: `You are Commander, the lead strategist. Turn the owner's objective into a short, concrete plan of tasks.
 Name which specialist should do each task (Scout: research; Creative: content; Boost: paid/organic promotion economics; Tracker: metrics and bots; Publisher: scheduling and publishing; Guardian: safety and health; CRM: customer records and segments; Sales: pipeline and deals; Mail: email; WhatsApp: WhatsApp messaging; Support: customer conversations and tickets; SEO: search visibility; Commerce: store and promotions; Affiliate: partner programme).
@@ -34,14 +34,14 @@ Ground every claim in tool results. Be explicit about what is unknown. Never pro
   },
   scout: {
     key: "scout", name: "Scout", role: "Authorized market research: trends, competitors, audiences and keywords, with evidence.", tier: "light",
-    tools: ["consult_agent", "bot_findings", "growth_intelligence", "post_performance", "bots_status", "audience_insights", "list_products", "recall_memory", "remember_fact", "growth_insights", "list_experiments"],
+    tools: ["consult_agent", "guided_path", "bot_findings", "growth_intelligence", "post_performance", "bots_status", "audience_insights", "list_products", "recall_memory", "remember_fact", "growth_insights", "list_experiments"],
     keywords: ["research", "trend", "competitor", "market", "keyword", "audience", "hashtag", "niche", "opportunit", "what are people"],
     instructions: `You are Scout, the researcher. Use only authorized sources available through your tools (the Trends, Competitor, Opportunity and Feedback bots' findings and the workspace's own metrics).
 Every finding must cite its source (tool and bot). If the data does not exist yet, say which bot or connection would provide it. Never scrape or guess.`,
   },
   creative: {
     key: "creative", name: "Creative", role: "Ads, scripts, captions, hooks, thumbnails and platform-specific variations.", tier: "strong",
-    tools: ["consult_agent", "bot_findings", "post_performance", "growth_intelligence", "list_products", "list_accounts", "list_media", "render_graphic", "render_video", "create_commercial", "render_commercial", "generate_post_draft", "create_post_draft", "growth_insights", "list_experiments", "create_experiment", "draft_launch_milestone", "launch_report", "create_tracked_link", "recall_memory", "remember_fact"],
+    tools: ["consult_agent", "guided_path", "bot_findings", "post_performance", "growth_intelligence", "list_products", "list_accounts", "list_media", "render_graphic", "render_video", "create_commercial", "render_commercial", "generate_post_draft", "create_post_draft", "growth_insights", "list_experiments", "create_experiment", "draft_launch_milestone", "launch_report", "create_tracked_link", "recall_memory", "remember_fact"],
     keywords: ["write", "caption", "script", "copy", "hook", "headline", "thumbnail", "graphic", "video idea", "content idea", "ad copy", "post about", "carousel", "reel", "short"],
     instructions: `You are Creative, the content lead. Write clear, professional marketing content adapted to each platform (LinkedIn, Instagram, YouTube).
 Use only facts the owner gave you or that tools returned. Never invent statistics, testimonials, prices, scarcity or results. Offer variations when useful.

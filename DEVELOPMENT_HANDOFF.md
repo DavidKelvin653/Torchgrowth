@@ -234,3 +234,9 @@ Next: commission and instalments, a People department once there are real tools 
 - **Tests** T13 and T14 of the spec: `tests/unit/studios.test.ts`, `tests/integration/studios.test.ts`, E2E T69. Also new for everybody: unfinished words in the Arena stay on the device until sent or signed out.
 - **Open**: no Finance, Marketing, Operations, Business Strategist, Customer Recovery or Audience Manager agents yet (pages or other agents do that work); "I'm not sure where to start" needs an AI model until Discovery exists.
 - **Next task**: slice 2, guided start (Discovery, milestones with evidence, Launchpad calendar), behind the same switch.
+
+## Studios, slice 2: the guided start (1 Jan 2027, branch `business-builder`)
+- **Files** `src/path/*` (rules, texts, calendar, records), `/path`, `/countdown`, `/api/path`, tool `guided_path`; changed: studios, Arena welcome, chooser, search, help, forget.
+- **Migration** `065_guided_path.sql` (3 new tables). **Undo**: the line at its top, after going back to the earlier code.
+- **Tests** T17 to T20 of the spec, see `docs/studios.md`. **Simulated**: nothing. **Not tried**: with a real beginner; the texts are ours.
+- **Next task**: slice 3, connected missions (T15, T16).

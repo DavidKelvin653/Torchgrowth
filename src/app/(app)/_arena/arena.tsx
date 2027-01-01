@@ -21,7 +21,7 @@ type MentionChip = { type: string; id: string; label: string };
 type Msg = { mentions: MentionChip[]; contributions: { agent: string; kind: string; content: string }[]; id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; status: string; error: string | null; attachments: { assetId: string; name: string; sentToModel: boolean }[];
   toolEvents: { tool: string; status: string; summary?: string; error?: string; approvalId?: string; link?: string }[]; routeReason: string | null; model: string | null; providerLabel: string | null; tokens: number | null; costUsd: number | null; createdAt: string };
 export type ArenaData = {
-  studio: StudioId | null; tz: string; toolLabels: Record<string, string>; models: { ref: string; label: string; tier: string }[]; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
+  studio: StudioId | null; path: { paused: boolean; step: string | null } | null; tz: string; toolLabels: Record<string, string>; models: { ref: string; label: string; tier: string }[]; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
   conversations: { id: string; title: string; updatedAt: string; lastAgent: string | null; messages: number }[];
   current: { id: string; title: string; mode: string; agent: string | null; messages: Msg[] } | null;
   approvals: { id: string; tool: string; input: unknown; reason: string; status: string }[];
@@ -238,7 +238,7 @@ export function Arena({ data }: { data: ArenaData }) {
         )}
 
         <div className="flex-1 space-y-5 pb-4">
-          {messages.length === 0 && !pending ? <Welcome studio={data.studio} name={data.workspaceName} agents={data.agents} onPick={(k) => { setChoice(k); setInput(starterOf(k, data.studio)); taRef.current?.focus(); }} /> : null}
+          {messages.length === 0 && !pending ? <Welcome path={data.path} studio={data.studio} name={data.workspaceName} agents={data.agents} onPick={(k) => { setChoice(k); setInput(starterOf(k, data.studio)); taRef.current?.focus(); }} /> : null}
           {messages.map((m) => <MessageView key={m.id} m={m} approvals={data.approvals} labels={data.toolLabels} />)}
           {pending && !(pending.done && messages.length >= pending.baseCount + 2) && (
             <>
@@ -354,11 +354,12 @@ function ArchiveButton({ id }: { id: string }) {
 
 const STARTERS: AgentKey[] = ["commander", "scout", "tracker", "creative"];
 const starterOf = (k: AgentKey, studio: StudioId | null) => (k === "commander" && studio ? STUDIOS[studio].plan : AGENT_STYLE[k].starter);
-function Welcome({ studio, name, agents, onPick }: { studio: StudioId | null; name: string; agents: ArenaData["agents"]; onPick: (k: AgentKey) => void }) {
+function Welcome({ path, studio, name, agents, onPick }: { path: ArenaData["path"]; studio: StudioId | null; name: string; agents: ArenaData["agents"]; onPick: (k: AgentKey) => void }) {
   return (
     <div className="mx-auto w-full max-w-2xl py-6 sm:py-12">
       <h2 className="text-balance text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{studio ? STUDIOS[studio].ask : "What should we grow for"} {name} today?</h2>
       <p className="mt-2 text-muted">Ask the board, mention one member with @, or let a team debate it.</p>
+      {path && <Link href="/path" className="mt-6 block border-l-2 border-ember pl-4 hover:text-ember"><span className="block text-sm text-muted">{path.step && !path.paused ? "Your next step" : "Your path"}</span><span className="block text-lg font-medium">{path.paused ? "You are taking a break. Carry on when you like." : path.step ?? "Find a direction in a few short questions"}</span></Link>}
       <ul className="mt-6 divide-y divide-line border-y border-line">
         {agents.filter((a) => a.enabled && (studio ? STUDIOS[studio].starters : STARTERS).includes(a.key)).map((a) => (
           <li key={a.key}><button type="button" onClick={() => onPick(a.key)} className="flex min-h-16 w-full items-center gap-3 py-3 text-left hover:text-ember"><AgentAvatar agent={a.key} size={32} /><span className="min-w-0"><span className="block">{starterOf(a.key, studio)}</span><span className="block text-xs text-muted">{a.name}</span></span></button></li>))}
