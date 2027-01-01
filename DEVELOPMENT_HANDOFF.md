@@ -246,3 +246,10 @@ Next: commission and instalments, a People department once there are real tools 
 - **Migration** `066_shared_missions.sql` (5 new tables). **Undo**: the line at its top, after going back to the earlier code.
 - **Tests** T15, T16, half of T20, see `docs/studios.md`; E2E T71 as owner and as restricted marketer. **Simulated**: posts go to the practice account only. **Not tried**: a real campaign, real buyers, a real advertising account.
 - **Next task**: slice 4, TorchRise (T21 to T26).
+
+## Studios, slice 4: TorchRise (1 Jan 2027, branch `business-builder`)
+- **Files** `src/rise/*` (brief, schedule, routine, talk, say, topics), `/rise` (page, rise, evening, setup, voice), `/api/rise`, `/api/rise/calendar`, `/api/public/rise` (two buttons on a locked phone), `rise_tick` in the worker; changed: `public/sw.js`, `src/ops/push.ts` (optional life time of a message), `next.config.ts` (microphone allowed on `/rise` only), `src/components/phone-push.ts` shared with the owner's alerts, which now ask the server whether this phone is on their list. Details and limits: `docs/studios.md`.
+- **Migration** 067, four new tables; undo line at its top. Nothing existing is changed.
+- **Working**: reading, typing, reminders, drafts, evening, pause, ringing on an open page. **Simulated only**: message to a closed phone, speaking, listening. **Planned**: real alarm (needs an Android app), other languages.
+- **Blocker**: someone must try it on the owner's Android phone over HTTPS, which needs the release.
+- **Next task**: slice 5, careers (spec section "Career missions", tests from T27).

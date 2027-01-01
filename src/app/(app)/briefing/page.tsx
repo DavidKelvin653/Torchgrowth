@@ -15,6 +15,7 @@ import { ProposalCard } from "@/components/proposal-card";
 import { OpButton } from "@/components/op-button";
 import { preparedWork } from "@/domain/prepared";
 import { Empty, fmtDate } from "@/components/ui";
+import { studiosOn } from "@/domain/studios";
 import { BriefingSettings } from "./settings";
 
 export const metadata = { title: "Briefing" };
@@ -44,10 +45,10 @@ export default async function BriefingPage({ searchParams }: { searchParams: Pro
   const cur = id ? await q1<{ data: Briefing; created_at: Date }>(`SELECT data, created_at FROM briefings WHERE workspace_id=$1 AND id=$2`, [ws.id, id]) : null;
   const settings = await q1<{ daily: boolean; weekly: boolean; hour: number }>(`SELECT daily, weekly, hour FROM briefing_settings WHERE workspace_id=$1`, [ws.id]) ?? { daily: true, weekly: true, hour: 7 };
   const proposals = (await listProposals(ws.id)).filter((p) => p.status === "pending"), [approvals, ready] = await Promise.all([listApprovals(ws.id), preparedWork(ws.id)]), steps = ready.length;
-  const d = cur?.data, weekly = all.find((x) => x.period === "weekly");
+  const rise = await studiosOn(), d = cur?.data, weekly = all.find((x) => x.period === "weekly");
   // Looked up now, not when the briefing was written, so it can never offer something that is already done.
   const [best] = id && id === all[0]?.id ? await moneyFinder(ws.id, 1) : [];
-  const actions = <div className="flex flex-wrap gap-2"><OpButton path="/api/briefing" body={{ op: "now", period: "daily" }}>Update daily</OpButton><OpButton path="/api/briefing" body={{ op: "now", period: "weekly" }}>Update weekly</OpButton></div>;
+  const actions = <div className="flex flex-wrap gap-2"><OpButton path="/api/briefing" body={{ op: "now", period: "daily" }}>Update daily</OpButton><OpButton path="/api/briefing" body={{ op: "now", period: "weekly" }}>Update weekly</OpButton>{rise && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-ember" href="/rise">Hear it as a morning alarm</Link>}</div>;
   if (!d) return <><h1 className="mb-4 text-3xl font-semibold tracking-tight">Briefing</h1><Empty title="Your first briefing is not ready yet">It arrives at {String(settings.hour).padStart(2, "0")}:00, or create one now.<div className="mt-3 flex justify-center">{actions}</div></Empty><div className="mt-8"><BriefingSettings initial={settings} /></div></>;
   const w = d.week;
   return (

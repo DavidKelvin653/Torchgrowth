@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui";
 import { ErrorText, Form, useAction, useApi } from "@/components/client";
+import { askPush, pushEndpoint, pushState, subscribePush, type PushState } from "@/components/phone-push";
 
 function useOp(path: string) { const api = useApi(), a = useAction(); return { ...a, op: <T = Record<string, unknown>,>(op: string, body: object = {}) => a.run(() => api<T>(path, { body: { op, ...body } })) }; }
 const HEALTH = "/api/system/health", BACKUP = "/api/system/backup", L = "label !mb-0", IN = "input mt-1.5";
@@ -20,23 +21,16 @@ export function KeyBox({ saved }: { saved: boolean }) {
   if (!open) return <Button className="mt-4" variant={saved ? undefined : "primary"} onClick={() => setOpen(true)}>Show the recovery key</Button>;
   return <Form className="mt-4 grid max-w-sm gap-3" onSubmit={(e) => { e.preventDefault(); void op<{ key: string }>("key", { password }).then((r) => { if (r) { setPassword(""); setKey(r.key); } }); }}><label className={L}>Your Torch password<input className={IN} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label><div className="flex gap-2"><Button variant="primary" disabled={busy}>Show</Button><Button type="button" variant="ghost" onClick={() => setOpen(false)}>Close</Button></div><ErrorText error={error} /></Form>;
 }
-type Phone = "checking" | "none" | "home" | "blocked" | "off" | "on";
+type Phone = "checking" | PushState;
 export function PhoneAlerts({ phones }: { phones: number }) {
-  const { op, busy, error, setError } = useOp(HEALTH), [state, setState] = useState<Phone>("checking"), [sent, setSent] = useState<string | null>(null);
-  useEffect(() => { void (async (): Promise<Phone> => {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return /iphone|ipad/i.test(navigator.userAgent) ? "home" : "none";
-    if (Notification.permission === "denied") return "blocked"; const r = await navigator.serviceWorker.getRegistration(); return !r ? "none" : (await r.pushManager.getSubscription()) ? "on" : "off";
-  })().catch((): Phone => "none").then(setState); }, []);
+  const { op, busy, error, setError } = useOp(HEALTH), api = useApi(), [state, setState] = useState<Phone>("checking"), [sent, setSent] = useState<string | null>(null);
+  useEffect(() => { void pushState(async (endpoint) => (await api<{ on: boolean }>(HEALTH, { body: { op: "phone.has", endpoint } })).on).catch((): Phone => "none").then(setState); }, [api]);
   const on = async () => {
-    // Asked first, straight after the tap: a phone ignores the question otherwise.
-    if ((await Notification.requestPermission()) !== "granted") return setState(Notification.permission === "denied" ? "blocked" : "off");
+    const a = await askPush(); if (a !== "granted") return setState(a);
     const k = await op<{ key: string }>("phone.key"); if (!k) return;
-    try {
-      const raw = Uint8Array.from(atob(k.key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)), s = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw }), j = s.toJSON();
-      if (await op("phone.add", { device: { endpoint: s.endpoint, p256dh: j.keys?.p256dh, auth: j.keys?.auth } })) setState("on"); else await s.unsubscribe();
-    } catch { setError("This phone could not turn on alerts. Try again with a connection."); }
+    try { if (await op("phone.add", { device: await subscribePush(k.key) })) setState("on"); } catch { setError("This phone could not turn on alerts. Try again with a connection."); }
   };
-  const off = async () => { const s = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (s && (await op("phone.remove", { endpoint: s.endpoint }))) { await s.unsubscribe(); setState("off"); } };
+  const off = async () => { const endpoint = await pushEndpoint(); if (endpoint && (await op("phone.remove", { endpoint }))) setState("off"); };
   return <div className="mt-4 grid justify-items-start gap-3">{state === "off" && <Button variant="primary" disabled={busy} onClick={() => void on()}>Turn on alerts on this phone</Button>}{state === "on" && <><p>Alerts are on for this phone.</p><Button variant="ghost" disabled={busy} onClick={() => void off()}>Turn off on this phone</Button></>}
     {state === "home" && <p>On an iPhone, first add Torch to your home screen: tap Share, then Add to Home Screen. Open it from there and come back to this page.</p>}{state === "blocked" && <p>Notifications from Torch are blocked on this phone. Allow them in the settings of your browser, then open this page again.</p>}{state === "none" && <p>This browser cannot receive alerts. Open Torch in Chrome on your phone.</p>}
     {phones > 0 && <Button disabled={busy} onClick={() => void op<{ phones: number }>("test").then((r) => { if (r) setSent(`Sent to ${r.phones} ${r.phones === 1 ? "phone" : "phones"}. It should arrive in a few seconds.`); })}>Send a test alert</Button>}{sent && <p role="status">{sent}</p>}<ErrorText error={error} /></div>;

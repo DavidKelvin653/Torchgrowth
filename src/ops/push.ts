@@ -35,10 +35,10 @@ export function vapid(endpoint: string, k: Keys, contact: string, now = Date.now
   const key = createPrivateKey({ format: "jwk", key: { kty: "EC", crv: "P-256", x: b64(pub.subarray(1, 33)), y: b64(pub.subarray(33)), d: k.private } });
   return `vapid t=${body}.${b64(signWith("sha256", Buffer.from(body), { key, dsaEncoding: "ieee-p1363" }))}, k=${k.public}`;
 }
-export async function pushTo(d: Device, message: { title: string; body: string; url: string }, call: typeof fetch = fetch): Promise<"ok" | "gone" | "failed"> {
+export async function pushTo(d: Device, message: { title: string; body: string; url: string } & Record<string, unknown>, call: typeof fetch = fetch, /** After this many seconds the push service gives up on a phone that is off. */ ttl = 86400): Promise<"ok" | "gone" | "failed"> {
   if (!DeviceInput.shape.endpoint.safeParse(d.endpoint).success) return "gone";
   // The contact is this installation's address, never the owner's email: the push service is an outside company.
-  const r = await call(d.endpoint, { method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000), headers: { ttl: "86400", urgency: "high", "content-type": "application/octet-stream", "content-encoding": "aes128gcm", authorization: vapid(d.endpoint, await pushKeys(), env().APP_BASE_URL) }, body: new Uint8Array(seal(d, JSON.stringify(message))) });
+  const r = await call(d.endpoint, { method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000), headers: { ttl: String(ttl), urgency: "high", "content-type": "application/octet-stream", "content-encoding": "aes128gcm", authorization: vapid(d.endpoint, await pushKeys(), env().APP_BASE_URL) }, body: new Uint8Array(seal(d, JSON.stringify(message))) });
   return r.ok ? "ok" : r.status === 404 || r.status === 410 ? "gone" : "failed";
 }
 export async function addDevice(userId: string, raw: unknown) {

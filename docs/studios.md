@@ -22,7 +22,8 @@ Slice 1 of `docs/studios-spec.md` ("Studio foundation"). Two ways to look at one
 | Business: Business Strategist, Customer Recovery | No agent of that name: planned |
 | Discover, Create, Launchpad, Growth Board | Existing pages under these names, plus "Your path" and "Launch calendar" |
 | Connected missions | Working as "Shared missions", see below |
-| TorchRise, career, professional tools, device widgets, member network, rewards | Planned, nothing built |
+| TorchRise | Working on pages and in tests, not yet tried on a real phone, see below |
+| Career, professional tools, device widgets, member network, rewards | Planned, nothing built |
 | Tracker with ranked evidence (Phase 1 of the spec) | Planned. The existing tracking bots are under Trackers |
 
 ## Guided start (slice 2)
@@ -50,8 +51,32 @@ Slice 1 of `docs/studios-spec.md` ("Studio foundation"). Two ways to look at one
 - **Not built**: sending complaints to support and partnership proposals to a reviewer from inside a mission (the inbox and Partners do that today), choosing another accountable person than the one who made it, a currency of costs other than the mission's.
 - Spec tests: T15, T16 and the first half of T20 in `tests/integration/joint.test.ts`, E2E T71.
 
+## TorchRise (slice 4)
+`/rise` (beside Briefing in both studios), code in `src/rise`, tables in `migrations/067_torchrise.sql`, `rise_tick` every minute. One routine per person. Nothing here asks a model, sends to a customer, publishes, pays or approves.
+- **Briefing** (`brief.ts`): read fresh at every opening with the person's rights, never stored. One thing first, with its source, period and last change. "Why?" gives the comparison and says what it does not prove. Practice chats, test payments and the practice account never count. Old figures carry their date; with nothing recorded it says so and offers the next task.
+- **Talking** (`talk.ts`, `say.ts`): fixed rules in English. Unclear times are asked for. Publishing words become a private draft. Paying, messaging and approving are refused with the place to do it. "Set" is said only after it is stored.
+- **Voice** (`voice.ts`): the browser's own. Off until "Talk" and a yes; ends at a pause, can be interrupted with a button, stops on Stop, silence twice, leaving the page or a locked screen. Torch keeps no sound. Chrome may send the sound to Google; the page says so. Uncertain words are shown for checking, not acted on.
+- **Ringing** (`schedule.ts`, `routine.ts`): each moment is claimed once in the database, then sent to the one phone that was chosen. At most three snoozes. More than 20 minutes late it comes silently, after 6 hours not at all. Quiet hours silence reminders and the evening, never the chosen wake time. Home time or the phone's time when travelling.
+- **Locked phone**: fixed words only. Snooze and Turn off work without opening Torch, with a key that lasts an hour and signs nobody in.
+- **Evening**: writes to exactly the step that was on the screen, or keeps a private note for a shared mission. It never counts missed days.
+- **Pause** takes back planned mornings and evenings. Reminders set one by one stay. Losing access to the business ends its rings.
+
+### What was tried, and how
+| | In tests (pretended clock, message service, microphone, voice) | On a real phone |
+|---|---|---|
+| Ring on the open page, snooze, turn off | Yes | Not tried |
+| Ring while Torch is closed | Yes, up to handing the message over | Not tried |
+| Restart, clock change, travel, double delivery | Yes | Not tried |
+| Denied notifications, no voice support | Yes | Not tried |
+| Speaking and listening, accents, noise | Only what the page does with the words | Not tried |
+| Calendar file | Its content | Not opened in a calendar app |
+
+**Limits of a web app**: a closed web app cannot set a real alarm. The phone may delay or silence the message (Do Not Disturb, battery saving, no internet). The page says so and offers the phone's calendar. A guaranteed alarm needs an Android app, which does not exist.
+**Not built**: speech in Hausa, Igbo or Yoruba; interrupting by voice alone; "after breakfast" as a learned time; an alarm sound while Torch is closed and offline other than by the calendar; competitor comparisons beyond what the trackers noticed.
+- Spec tests: T22 to T26, and T21 except for the real device, in `tests/integration/rise.test.ts`, `tests/unit/rise.test.ts`, `tests/unit/rise-phone.test.ts`, E2E T72.
+
 ## Undo
-Untick the switch: menus return at once. To remove it for good, go back to the earlier code and run the lines at the top of `migrations/066_shared_missions.sql`, `migrations/065_guided_path.sql` and `migrations/064_studios.sql`.
+Untick the switch: menus return at once. To remove it for good, go back to the earlier code and run the lines at the top of `migrations/067_torchrise.sql`, `migrations/066_shared_missions.sql`, `migrations/065_guided_path.sql` and `migrations/064_studios.sql`.
 
 ## Next task
-Slice 4, TorchRise (T21 to T26): a morning routine, what a phone allows and what it does not.
+Slice 5, careers (T27 onwards, "First usable slice" in the spec): career start, a free editable CV and portfolio to download, one saved opportunity, a daily coaching task and a capped starter reward (none issued during development).

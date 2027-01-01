@@ -24,6 +24,6 @@ it("gives viewers no way to change brand data, and every rule matches a real end
   const all = endpoints();
   expect(all.length).toBeGreaterThan(90);
   const open = all.filter((e) => ![...PERSONAL, ...INSTALLATION].some((r) => r.test(e.path)));
-  expect(open.filter((e) => needed(e.path, e.method) === "viewer").map((e) => e.path)).toEqual(["/api/notifications/read"]);
+  expect(open.filter((e) => needed(e.path, e.method) === "viewer").map((e) => e.path)).toEqual(["/api/notifications/read", "/api/rise" /* their own alarm and notes; rise.test.ts holds that a mission needs an Editor */]);
   for (const r of [...RULES.map((x) => x.path), ...PERSONAL, ...INSTALLATION]) expect(all.some((e) => r.test(e.path)), String(r)).toBe(true);
 });

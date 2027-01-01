@@ -1,0 +1,69 @@
+"use client";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Button, cn } from "@/components/ui";
+import { ErrorText, Form, useAction, useApi } from "@/components/client";
+import { askPush, pushState, subscribePush, type PushState } from "@/components/phone-push";
+import { TOPIC_LABELS } from "@/rise/topics";
+import type { Routine } from "@/rise/routine";
+import { canListen, canSpeak } from "./voice";
+
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], API = "/api/rise", L = "label", none = () => () => undefined;
+const LANGS = [["en-NG", "English (Nigeria)"], ["en-GB", "English (UK)"], ["en-US", "English (US)"]] as const;
+type Form1 = Omit<Routine, "id" | "active" | "workspaceId">;
+const first = (tz: string): Form1 => ({ days: [1, 2, 3, 4, 5], wakeAt: "06:30", eveningAt: null, timezone: tz, travel: "stay", speak: false, voice: null, lang: "en-NG", rate: 1, volume: 60, snooze: 10, quietFrom: "22:00", quietTo: "05:00", topics: Object.keys(TOPIC_LABELS) as Form1["topics"] });
+const name = () => { const u = navigator.userAgent; return `${/android/i.test(u) ? "Android" : /iphone/i.test(u) ? "iPhone" : /ipad/i.test(u) ? "iPad" : /windows/i.test(u) ? "Windows" : /mac/i.test(u) ? "Mac" : "Computer"} · ${/edg/i.test(u) ? "Edge" : /firefox/i.test(u) ? "Firefox" : /samsungbrowser/i.test(u) ? "Samsung Internet" : /chrome/i.test(u) ? "Chrome" : /safari/i.test(u) ? "Safari" : "Browser"}`; };
+const voicesNow = () => (canSpeak() ? window.speechSynthesis.getVoices() : []);
+
+export function Setup({ routine, device, tz, ring, hear }: { routine: Routine | null; device: { label: string; endpoint: string } | null; tz: string; ring: (volume: number) => Promise<boolean>; hear: (r: Form1) => boolean }) {
+  const api = useApi(), { run, busy, error, setError } = useAction(), [f, setF] = useState<Form1>(() => { if (!routine) return first(tz); const { id: _i, active: _a, workspaceId: _w, ...x } = routine; return x; }), [more, setMore] = useState(false), [note, setNote] = useState<string | null>(null), [phone, setPhone] = useState<PushState | "checking">("checking"), [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]), [erase, setErase] = useState(false);
+  const set = <K extends keyof Form1>(k: K, v: Form1[K]) => setF((x) => ({ ...x, [k]: v })), post = <T,>(op: string, b: object = {}) => run(() => api<T>(API, { body: { op, ...b } })), endpoint = device?.endpoint;
+  useEffect(() => { void pushState(async (e) => e === endpoint).catch((): PushState => "none").then(setPhone); }, [endpoint]);
+  useEffect(() => { if (!canSpeak()) return; const g = () => setVoices(voicesNow()); queueMicrotask(g); window.speechSynthesis.addEventListener?.("voiceschanged", g); return () => window.speechSynthesis.removeEventListener?.("voiceschanged", g); }, []);
+  const thisPhone = async (asked?: Awaited<ReturnType<typeof askPush>>) => {
+    const a = asked ?? (await askPush()); if (a !== "granted") { setPhone(a); return false; }
+    try { const k = await api<{ key: string }>(API, { body: { op: "phone.key" } }); if (await post("phone.use", { device: await subscribePush(k.key), label: name() })) { setPhone("on"); return true; } } catch { setError("This phone could not be set up to ring. Your routine is saved. Try again with a connection."); } return false;
+  };
+  const save = async () => { const wants = phone === "off" && !device, a = wants ? await askPush() : null; if (!(await post("save", { ...f, timezone: f.timezone || tz }))) return; if (a) await thisPhone(a); setNote("Saved."); setMore(false); };
+  const down = (file: string, text: string) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text])); a.download = file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  const voice = voices.find((v) => v.name === f.voice);
+  return <section aria-label="Your routine" className="mt-10 border-t border-line pt-6"><h2 className="text-xl font-semibold">Your routine</h2>
+    <Form className="mt-3 grid gap-5" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <div className="flex flex-wrap items-end gap-4"><label><span className={L}>Wake me at</span><input type="time" required className="input w-36" value={f.wakeAt} onChange={(e) => set("wakeAt", e.target.value)} /></label>
+        <fieldset><legend className={L}>On</legend><div className="flex flex-wrap gap-1">{DAYS.map((d, i) => { const on = f.days.includes(i + 1); return <button key={d} type="button" aria-pressed={on} onClick={() => set("days", on ? f.days.filter((x) => x !== i + 1) : [...f.days, i + 1].sort())} className={cn("min-h-11 min-w-11 rounded-[10px] border px-2 text-sm", on ? "border-ember bg-ember/10 font-medium" : "border-line text-muted")}>{d}</button>; })}</div></fieldset></div>
+      <label className="flex min-h-11 flex-wrap items-center gap-3"><input type="checkbox" className="size-5 accent-ember" checked={f.eveningAt !== null} onChange={(e) => set("eveningAt", e.target.checked ? "19:00" : null)} /><span className="min-w-0 flex-1">Ask me in the evening how it went</span>{f.eveningAt !== null && <input type="time" aria-label="Evening time" required className="input w-32" value={f.eveningAt} onChange={(e) => set("eveningAt", e.target.value)} />}</label>
+      <button type="button" aria-expanded={more} className="min-h-11 justify-self-start text-sm font-medium text-ember" onClick={() => setMore(!more)}>{more ? "Fewer choices" : "More choices"}</button>
+      {more && <div className="grid gap-5 border-l-2 border-line pl-4">
+        <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-ember" checked={f.speak} onChange={(e) => set("speak", e.target.checked)} />Read it aloud when I open it</label>
+        <div className="grid gap-4 sm:grid-cols-2"><label><span className={L}>Language I speak</span><select className="input" value={f.lang} onChange={(e) => set("lang", e.target.value)}>{LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label><span className={L}>Voice</span><select className="input" value={f.voice ?? ""} onChange={(e) => set("voice", e.target.value || null)}><option value="">My phone&apos;s own choice</option>{voices.filter((v) => v.lang.startsWith("en")).map((v) => <option key={v.voiceURI} value={v.name}>{v.name}</option>)}</select>{voice && !voice.localService && <span className="mt-1 block text-sm text-muted">This voice needs the internet: its maker receives the words it reads.</span>}</label>
+          <label><span className={L}>Speed</span><select className="input" value={f.rate} onChange={(e) => set("rate", Number(e.target.value))}>{[[0.7, "Slow"], [1, "Normal"], [1.2, "Fast"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}{![0.7, 1, 1.2].includes(f.rate) && <option value={f.rate}>{f.rate}</option>}</select></label>
+          <label><span className={L}>Volume on this page: {f.volume}%</span><input type="range" min={0} max={100} step={10} className="h-11 w-full accent-ember" value={f.volume} onChange={(e) => set("volume", Number(e.target.value))} /></label>
+          <label><span className={L}>Snooze for</span><select className="input" value={f.snooze} onChange={(e) => set("snooze", Number(e.target.value) as 10)}>{[5, 10, 15, 30].map((n) => <option key={n} value={n}>{n} minutes</option>)}</select></label>
+          <label><span className={L}>When I travel</span><select className="input" value={f.travel} onChange={(e) => set("travel", e.target.value as "stay")}><option value="stay">Stay on {f.timezone.replace(/_/g, " ")} time</option><option value="follow">Follow the time of my phone</option></select></label></div>
+        <fieldset><legend className={L}>No sound between</legend><div className="flex flex-wrap items-center gap-2"><input type="time" aria-label="Quiet from" required className="input !w-36" value={f.quietFrom} onChange={(e) => set("quietFrom", e.target.value)} /><span>and</span><input type="time" aria-label="Quiet until" required className="input !w-36" value={f.quietTo} onChange={(e) => set("quietTo", e.target.value)} /></div><p className="mt-1 text-sm text-muted">Reminders and the evening question then come quietly. Your wake time always rings.</p></fieldset>
+        <fieldset><legend className={L}>Tell me about</legend><div className="grid sm:grid-cols-2">{(Object.entries(TOPIC_LABELS) as [Form1["topics"][number], string][]).map(([k, l]) => <label key={k} className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-ember" checked={f.topics.includes(k)} onChange={(e) => set("topics", e.target.checked ? [...f.topics, k] : f.topics.filter((t) => t !== k))} />{l}</label>)}</div></fieldset>
+        <div className="flex flex-wrap gap-2"><Button type="button" onClick={async () => setNote((await ring(f.volume)) ? "That is the tone of an open page." : "This browser made no sound. Check the volume of your phone.")}>Test the alarm sound</Button><Button type="button" onClick={() => setNote(hear(f) ? null : "This browser cannot speak.")}>Test the voice</Button></div></div>}
+      <div className="flex flex-wrap gap-2"><Button variant="primary" disabled={busy || !f.days.length || !f.topics.length}>{routine?.active ? "Save" : routine ? "Save and start again" : "Turn it on"}</Button>{routine?.active && <Button type="button" disabled={busy} onClick={() => void post("pause").then((r) => r && setNote("Paused. Nothing will wake you. Your missions and campaigns go on, and reminders you set yourself stay."))}>Pause</Button>}{routine && !routine.active && <Button type="button" disabled={busy} onClick={() => void post("resume")}>Resume</Button>}</div>
+    </Form>{note && <p role="status" className="mt-3 text-sm text-muted">{note}</p>}<ErrorText error={error} />
+
+    <h3 className="mt-8 font-semibold">How it reaches you</h3>
+    <p className="mt-1">{device ? <>It rings on <b className="font-medium">{device.label}</b>{phone === "on" ? ", this phone" : ""}.</> : "No phone is chosen. It rings only while this page is open."}</p>
+    {phone === "blocked" && <p className="mt-1 text-sm text-warn">Notifications from Torch are blocked on this phone. Allow them in your browser&apos;s settings for this site, or use your calendar{routine ? " below" : " once your routine is on"}.</p>}{phone === "home" && <p className="mt-1 text-sm text-muted">On an iPhone, first add Torch to your home screen: tap Share, then Add to Home Screen. Open it from there.</p>}{phone === "none" && <p className="mt-1 text-sm text-muted">This browser cannot receive messages while Torch is closed. {routine ? "Use your calendar below." : "Turn your routine on, and you can add it to your calendar."}</p>}
+    <div className="mt-3 flex flex-wrap gap-2">{phone === "off" && routine && <Button disabled={busy} onClick={() => void thisPhone()}>{device ? "Ring on this phone instead" : "Ring on this phone"}</Button>}{device && <Button disabled={busy} onClick={() => void post("phone.test").then((r) => r && setNote(`A test was sent to ${device.label}. Lock the phone and see whether you hear it.`))}>Send a test alarm</Button>}{routine && <Button asChild><a href="/api/rise/calendar" download>Add to my phone&apos;s calendar</a></Button>}</div>
+    <Limits phone={phone} />
+    {routine && <div className="mt-6 flex flex-wrap gap-x-5 text-sm"><button type="button" disabled={busy} className="min-h-11 text-ember" onClick={() => void run(() => api<{ text: string }>(API, { body: { op: "mine" } }), { refresh: false }).then((r) => r && down("torchrise.json", r.text))}>Download what TorchRise keeps</button>{erase ? <span className="flex flex-wrap items-center gap-3">Delete your routine, reminders, drafts and notes?<Button size="sm" variant="danger" disabled={busy} onClick={() => void post("forget").then((r) => { if (r) { setErase(false); setF(first(tz)); setNote("Deleted. Nothing will wake you."); } })}>Delete</Button><Button size="sm" onClick={() => setErase(false)}>Keep</Button></span> : <button type="button" className="min-h-11 text-muted" onClick={() => setErase(true)}>Delete all of it</button>}</div>}
+  </section>;
+}
+
+/** What this phone and browser can do, as far as the browser says. Nothing here is called certain that Torch cannot see. */
+function Limits({ phone }: { phone: PushState | "checking" }) {
+  const listen = useSyncExternalStore(none, canListen, () => false), speak = useSyncExternalStore(none, canSpeak, () => false);
+  const rows: [string, string, string][] = [
+    ["While this page is open", "Yes", "A tone from the page itself, also without internet. Your phone must stay awake."],
+    ["While Torch is closed", phone === "on" ? "Usually" : phone === "off" ? "After you choose this phone" : "No", "It comes as a browser message, not as a real alarm clock. Do Not Disturb, battery saving or no internet can make it late or silent."],
+    ["Without internet, Torch closed", "With your calendar", "Your phone's calendar rings by itself. If you change the time here, add it again and remove the old one."],
+    ["Read aloud", speak ? "Yes" : "No", speak ? "With the voices on this phone." : "You can read everything as text."],
+    ["Listen to you", listen ? "Yes" : "No", listen ? "After your yes. Most browsers need the internet for it." : "You can type everything instead."],
+  ];
+  return <details className="mt-4"><summary className="min-h-11 cursor-pointer py-2 text-sm font-medium">What this phone can do</summary><p className="text-sm text-warn">For something you must not miss, set your phone&apos;s own alarm clock too.</p><dl className="mt-2 divide-y divide-line">{rows.map(([a, b, c]) => <div key={a} className="py-3"><div className="flex justify-between gap-4"><dt>{a}</dt><dd className="shrink-0 font-medium">{b}</dd></div><dd className="text-sm text-muted">{c}</dd></div>)}</dl></details>;
+}
