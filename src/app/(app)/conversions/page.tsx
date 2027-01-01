@@ -20,7 +20,7 @@ export default async function ConversionsPage({ searchParams }: { searchParams: 
       <PageHeader title="Conversion Analytics" subtitle={`First-party tracking: Torch short links count clicks (no IP addresses or personal data), and you or your shop record sales. Last ${days} days.`} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[["Tracked links", String(s.links.length)], ["Human clicks", String(s.links.reduce((n, l) => n + l.human_clicks, 0))], ["Sales recorded", String(s.totals.conversions)], ["Revenue recorded", s.totals.revenue.toLocaleString("en-GB")]].map(([l, v]) => (
-          <div key={l} className="card p-4"><p className="text-2xl font-extrabold">{v}</p><p className="mt-1 text-sm text-muted">{l}</p></div>
+          <div key={l} className="card p-4"><p className="tile-figure font-extrabold">{v}</p><p className="mt-1 text-sm text-muted">{l}</p></div>
         ))}
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -41,7 +41,7 @@ export default async function ConversionsPage({ searchParams }: { searchParams: 
           <Card><CardTitle title="Record a conversion" subtitle="From your shop, app store or sign-up dashboard (e.g. Selar). Your site can also send them through the signed webhook." /><ConversionForm codes={s.links.map((l) => ({ code: l.code, label: l.label || l.code }))} campaigns={campaigns} /></Card>
           <Card>
             <CardTitle icon={<Webhook size={20} />} title="Automatic sales (webhook)" action={env().CONVERSION_WEBHOOK_SECRET ? <Badge tone="ok">enabled</Badge> : <Badge tone="warn">off</Badge>} />
-            <p className="text-sm text-muted">If your shop can send signed webhooks, set <code>CONVERSION_WEBHOOK_SECRET</code> on the server and POST JSON <code>{`{"workspaceId","ref","occurredAt","amount","currency","linkCode"}`}</code> to <code className="break-all">{base}/api/webhooks/conversions</code> with header <code>X-Torch-Signature: sha256=&lt;HMAC of body&gt;</code>. Workspace ID: <code className="break-all">{ws.id}</code></p>
+            <p className="text-sm text-muted [overflow-wrap:anywhere]">If your shop can send signed webhooks, set <code>CONVERSION_WEBHOOK_SECRET</code> on the server and POST JSON <code>{`{"workspaceId","ref","occurredAt","amount","currency","linkCode"}`}</code> to <code className="break-all">{base}/api/webhooks/conversions</code> with header <code>X-Torch-Signature: sha256=&lt;HMAC of body&gt;</code>. Workspace ID: <code className="break-all">{ws.id}</code></p>
           </Card>
         </div>
       </div>

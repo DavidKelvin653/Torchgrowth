@@ -18,7 +18,7 @@ export default async function PortfolioPage() {
       <PageHeader title="Brand Portfolio" subtitle="All brands you manage, side by side. Each brand stays isolated: its accounts, content, memory, budgets and analytics are separate. Last 30 days, real stored data only." />
       <Card className="mb-4">
         <CardTitle icon={<Layers size={20} />} title="Portfolio totals" />
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">{stats.map(([k, v]) => <div key={k} className="rounded-[12px] border border-line p-3"><dt className="text-xs text-muted">{k}</dt><dd className="text-xl font-extrabold">{v}</dd></div>)}</dl>
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">{stats.map(([k, v]) => <div key={k} className="rounded-[12px] border border-line p-3"><dt className="text-xs text-muted">{k}</dt><dd className="tile-figure font-extrabold">{v}</dd></div>)}</dl>
         <p className="mt-2 text-xs text-muted">Revenue is summed as recorded, in each brand's own currency.</p>
       </Card>
       <Card>

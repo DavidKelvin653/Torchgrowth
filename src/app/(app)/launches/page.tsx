@@ -38,7 +38,7 @@ export default async function Launches({ searchParams }: { searchParams: Promise
             <Card>
               <CardTitle title={launch.name} subtitle={`Launch ${fmtDate(launch.launch_at, ws.timezone)} · ${launch.objective}`} />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[["Sign-ups", report.signups], ["Beta testers", report.betaTesters], ["Via referral", report.referredSignups], ["Landing clicks", report.landingClicks]].map(([k, v]) => (
-                <div key={k} className="rounded-[12px] border border-line p-3"><p className="text-xs text-muted">{k}</p><p className="text-2xl font-bold tabular-nums">{v}</p></div>))}</div>
+                <div key={k} className="rounded-[12px] border border-line p-3"><p className="text-xs text-muted">{k}</p><p className="tile-figure font-bold tabular-nums">{v}</p></div>))}</div>
               <p className="mt-2 text-xs text-muted">Click → sign-up rate: {report.clickToSignupRate === null ? "no tracked clicks yet" : `${(report.clickToSignupRate * 100).toFixed(1)}%`} · Launch posts: {report.posts.drafted} drafted, {report.posts.published} published, {report.posts.exposure} exposure, {report.posts.engagements} engagements. {report.note}</p>
               {report.bySource.length > 0 && <p className="mt-2 text-sm">Sources: {report.bySource.map((s) => `${s.source} ${s.n}`).join(" · ")}</p>}
               {report.topReferrers.length > 0 && <p className="mt-1 text-sm">Top referrers: {report.topReferrers.map((r) => `${r.who} (${r.n})`).join(" · ")}</p>}

@@ -19,7 +19,7 @@ function Stat({ label, value, icon, href, tone }: { label: string; value: number
     <div className="card flex h-full items-center gap-3 p-4 transition-colors hover:border-ember/40">
       <div className={`icon-tile size-12 shrink-0 ${tone ?? "text-ember"}`}>{icon}</div>
       <div className="min-w-0">
-        <p className="text-2xl font-extrabold leading-none">{value}</p>
+        <p className="tile-figure font-extrabold leading-none">{value}</p>
         <p className="mt-1 text-sm text-muted">{label}</p>
       </div>
     </div>
@@ -33,7 +33,7 @@ function Tile({ label, value, icon, href }: { label: string; value: number | str
   const body = (
     <div className="stat-tile flex h-full items-center gap-3 p-3 sm:gap-4 sm:p-4">
       <div className="stat-icon size-11 shrink-0 sm:size-14">{icon}</div>
-      <div className="min-w-0"><p className="text-sm leading-tight text-fg/90 sm:text-[15px]">{label}</p><p className="text-2xl font-extrabold tabular-nums sm:text-3xl">{value}</p></div>
+      <div className="min-w-0"><p className="text-sm leading-tight text-fg/90 sm:text-[15px]">{label}</p><p className="tile-figure font-extrabold tabular-nums sm:text-3xl">{value}</p></div>
     </div>
   );
   return href ? <Link href={href} className="block">{body}</Link> : body;
@@ -85,7 +85,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     <>
       <div className="mb-5 flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-[30px]">Welcome back, {firstName} <span aria-hidden>👋</span></h1>
+          <h1 className="tile-figure font-extrabold tracking-tight sm:text-[30px]">Welcome back, {firstName} <span aria-hidden>👋</span></h1>
           <p className="mt-1 text-sm text-muted sm:text-[15px]">Here&apos;s what&apos;s happening with {ws.name} today. Every figure comes from this app&apos;s own records.</p>
         </div>
         <Button asChild variant="primary" size="lg"><Link href="/launches"><Plus size={20} /> New launch</Link></Button>
@@ -171,7 +171,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       ) : (
         <section className="panel-hot mb-4 flex flex-wrap items-center gap-4 p-5 sm:p-6">
           <Rocket aria-hidden className="size-14 shrink-0 text-ember-2 drop-shadow-[0_0_20px_rgba(255,106,39,.9)]" strokeWidth={1.5} />
-          <div className="min-w-0 flex-1"><h2 className="text-xl font-bold">Plan your first launch</h2><p className="mt-1 text-sm text-fg/85">A waiting-list page with consent-based sign-ups, a dated launch schedule from your approved product facts, and a live countdown here.</p></div>
+          <div className="min-w-44 flex-1"><h2 className="text-xl font-bold">Plan your first launch</h2><p className="mt-1 text-sm text-fg/85">A waiting-list page with consent-based sign-ups, a dated launch schedule from your approved product facts, and a live countdown here.</p></div>
           <Button asChild variant="primary"><Link href="/launches"><Plus size={18} /> New launch</Link></Button>
         </section>
       )}

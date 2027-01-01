@@ -32,6 +32,10 @@ code { overflow-wrap: anywhere; }
 .input { width: 100%; min-height: 44px; background: var(--color-elevated); border: 1px solid var(--color-line); border-radius: var(--radius-ctl); padding: 10px 12px; color: var(--color-fg); font-size: 15px; }
 .input:focus { border-color: var(--color-ember); outline: none; box-shadow: 0 0 0 3px rgba(255,106,39,.2); }
 .label { display: block; font-size: 13px; font-weight: 600; color: var(--color-muted); margin-bottom: 6px; }
+/* One big amount. It shrinks with the screen, so a large sum still fits on a small phone. */
+.figure { font-size: clamp(1.75rem, 9vw, 3rem); line-height: 1.05; font-weight: 600; overflow-wrap: anywhere; }
+/* A number in a small tile, two beside each other on a phone. */
+@layer components { .tile-figure { font-size: clamp(1.1rem, 5.5vw, 1.5rem); line-height: 1.3; overflow-wrap: anywhere; } }
 textarea.input { min-height: 120px; line-height: 1.5; }
 
 /* ---- Polish pass: depth, glow and torch flame (all CSS, no images) ---- */

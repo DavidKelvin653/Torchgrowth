@@ -23,7 +23,7 @@ export default async function Impact({ searchParams }: { searchParams: Promise<{
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><h1 className="text-sm text-muted">Revenue, last {days} days</h1><p className="mt-1 text-5xl font-semibold tracking-tight">{m(r.cur.revenue)}</p>
+        <div><h1 className="text-sm text-muted">Revenue, last {days} days</h1><p className="mt-1 figure tracking-tight">{m(r.cur.revenue)}</p>
           <p className="mt-2 text-muted">{r.revenueChange === null ? "No earlier period to compare" : `${Math.round(Math.abs(r.revenueChange) * 100)}% ${r.revenueChange >= 0 ? "more" : "less"} than the ${days} days before`}</p></div>
         <nav aria-label="Period" className="flex gap-1 rounded-[12px] bg-elevated p-1">{[7, 30, 90].map((d) => <Link key={d} href={`/impact?days=${d}`} aria-current={d === days ? "page" : undefined} className="flex min-h-9 items-center rounded-[9px] px-3 text-sm text-muted aria-[current]:bg-surface aria-[current]:text-fg">{d} days</Link>)}</nav>
       </div>

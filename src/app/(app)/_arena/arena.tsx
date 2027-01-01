@@ -192,7 +192,7 @@ export function Arena({ data }: { data: ArenaData }) {
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Button size="sm" className="lg:hidden" onClick={() => setHistoryOpen((v) => !v)} aria-expanded={historyOpen}><PanelLeft size={16} /> History</Button>
           <div className="order-first min-w-0 basis-full sm:order-none sm:basis-0 sm:flex-1">
-            <h1 className="truncate text-2xl font-extrabold tracking-tight sm:text-[34px]">{data.current?.title ?? "Arena"}</h1>
+            <h1 className="truncate tile-figure font-extrabold tracking-tight sm:text-[34px]">{data.current?.title ?? "Arena"}</h1>
           </div>
           {data.current && <ArchiveButton id={data.current.id} />}
           {(data.missions.active > 0 || data.missions.paused > 0) && <Link href="/missions"><Badge tone={data.missions.paused ? "warn" : "ember"}>{data.missions.active ? `${data.missions.active} mission${data.missions.active > 1 ? "s" : ""} running` : ""}{data.missions.active && data.missions.paused ? " · " : ""}{data.missions.paused ? `${data.missions.paused} paused` : ""}</Badge></Link>}
@@ -379,7 +379,7 @@ function RightRail({ data }: { data: ArenaData }) {
         </> : <p className="mt-1.5 text-sm text-fg/80">No mission running. Describe a goal in Mission mode.</p>}
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Link href="/approvals" className="card p-3 hover:border-ember/50"><ShieldCheck size={18} className="text-ember" aria-hidden /><p className="mt-1 text-xs text-muted">Pending approvals</p><p className="text-2xl font-extrabold tabular-nums">{data.pendingApprovals}</p></Link>
+        <Link href="/approvals" className="card p-3 hover:border-ember/50"><ShieldCheck size={18} className="text-ember" aria-hidden /><p className="mt-1 text-xs text-muted">Pending approvals</p><p className="tile-figure font-extrabold tabular-nums">{data.pendingApprovals}</p></Link>
         <Link href="/ai" className="card p-3 hover:border-ember/50"><Coins size={18} className="text-ember" aria-hidden /><p className="mt-1 text-xs text-muted">AI use today</p>
           <p className="text-lg font-extrabold tabular-nums">{data.usage.tokens.toLocaleString("en")}<span className="text-xs font-normal text-muted"> tok</span></p>
           <p className="text-[11px] text-muted">{tokPct !== null ? `${tokPct}% of daily limit` : "No daily limit set"}{data.usage.costUsd ? ` · $${data.usage.costUsd.toFixed(2)}` : ""}</p></Link>

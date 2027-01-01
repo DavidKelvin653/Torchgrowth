@@ -23,10 +23,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <Card className="ember-glow">
               <CardTitle icon={<Newspaper size={20} />} title={`Report for ${r.report_date}`} subtitle={`${r.data.timezone} · generated ${fmtDate(r.created_at, ws.timezone)}`} />
               <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div><p className="text-2xl font-extrabold">{r.data.published.reduce((n, p) => n + p.posts - p.mock, 0)}</p><p className="text-muted">Real posts published</p></div>
-                <div><p className="text-2xl font-extrabold">{r.data.metrics.exposure.toLocaleString("en-GB")}</p><p className="text-muted">Impressions/views captured</p></div>
-                <div><p className="text-2xl font-extrabold">{r.data.conversions.count}</p><p className="text-muted">Sales ({r.data.conversions.humanClicks} link clicks)</p></div>
-                <div><p className="text-2xl font-extrabold">{r.data.ads.spend === null ? "—" : r.data.ads.spend.toLocaleString("en-GB")}</p><p className="text-muted">Ad spend recorded</p></div>
+                <div><p className="tile-figure font-extrabold">{r.data.published.reduce((n, p) => n + p.posts - p.mock, 0)}</p><p className="text-muted">Real posts published</p></div>
+                <div><p className="tile-figure font-extrabold">{r.data.metrics.exposure.toLocaleString("en-GB")}</p><p className="text-muted">Impressions/views captured</p></div>
+                <div><p className="tile-figure font-extrabold">{r.data.conversions.count}</p><p className="text-muted">Sales ({r.data.conversions.humanClicks} link clicks)</p></div>
+                <div><p className="tile-figure font-extrabold">{r.data.ads.spend === null ? "—" : r.data.ads.spend.toLocaleString("en-GB")}</p><p className="text-muted">Ad spend recorded</p></div>
               </div>
               {r.data.published.length > 0 && <p className="mt-3 text-sm">{r.data.published.map((p) => `${p.platform}: ${p.posts}${p.mock ? ` (${p.mock} mock)` : ""}`).join(" · ")}</p>}
             </Card>

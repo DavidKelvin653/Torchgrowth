@@ -847,7 +847,7 @@ test("T64: a long message, name or link never makes a page wider than the phone"
   const ask = "00000000-0000-4000-8000-000000000064"; await sql(`INSERT INTO support_questions(id, workspace_id, user_id) SELECT '${ask}', w.id, u.id FROM (SELECT id FROM workspaces ORDER BY created_at LIMIT 1) w, users u WHERE u.email='owner@e2e.test'`); await sql(`INSERT INTO support_messages(id, workspace_id, question_id, from_support, body) SELECT gen_random_uuid(), workspace_id, id, x, 'This page: ${url}' FROM support_questions, (VALUES (true),(false)) v(x) WHERE id='${ask}'`);
   // A prepared message with the link of an order: the link has no spaces to break at.
   await sql(`INSERT INTO prepared_work(workspace_id, kind, key, contact_id, data) SELECT workspace_id, 'nudge', 't64', id, '{"text":"Hello, please look at your order and tell us yes: https://web-production-aac6bf9a.up.railway.app/o/${"a1b2c3d4".repeat(6)}"}'::jsonb FROM contacts WHERE phone='+2348035550064'`);
-  for (const w of [320, 390]) { await page.setViewportSize({ width: w, height: 780 }); for (const p of ["/today", "/messaging?tab=inbox", `/messaging?tab=inbox&t=${t!.id}`, "/help", "/help/desk", "/crm", "/money", "/orders"]) { await page.goto(p); await page.waitForLoadState("networkidle"); if (p === "/today") { await expect(page.getByText(/tell us yes/)).toBeVisible(); await expect(page.getByText(long, { exact: false }).first()).toBeAttached(); } expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${p} at ${w}`).toBeLessThanOrEqual(0); } }
+  for (const w of [320, 390]) { await page.setViewportSize({ width: w, height: 780 }); for (const p of ["/today", "/messaging?tab=inbox", `/messaging?tab=inbox&t=${t!.id}`, "/help", "/help/desk", "/crm", "/money", "/orders"]) { await page.goto(p); await page.waitForLoadState("networkidle"); if (p === "/today") { /* The worker may put away this message in between: it belongs to no order. */ await expect(async () => { await sql(`UPDATE prepared_work SET status='open' WHERE key='t64'`); await page.reload(); await expect(page.getByText(/tell us yes/)).toBeVisible({ timeout: 2000 }); }).toPass({ timeout: 40_000 }); await page.waitForLoadState("networkidle"); await expect(page.getByText(long, { exact: false }).first()).toBeAttached(); } expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${p} at ${w}`).toBeLessThanOrEqual(0); } }
   await expect(page.getByText(/tell us yes/)).toHaveCount(0); await sql(`DELETE FROM prepared_work WHERE key='t64'`); await sql(`DELETE FROM support_questions WHERE id='${ask}'`);
   await sql(`UPDATE inbox_threads SET status='closed', waiting_since=NULL WHERE id='${t!.id}'`);
 });
@@ -1468,9 +1468,12 @@ test("T46: Torch reads an order from a chat by itself, and one tap creates and s
 
 test("T26: worker offline is shown", async ({ page }) => {
   await login(page);
-  await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
-  await page.goto("/dashboard");
-  await expect(page.getByText("Worker offline").first()).toBeVisible();
+  // The real worker runs beside this test and may report itself in between, so both are done again.
+  await expect(async () => {
+    await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
+    await page.goto("/dashboard");
+    await expect(page.getByText("Worker offline").first()).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 40_000 });
 });
 
 test("T41: fashion pack, from set-up to a gown that is ready, on a phone", async ({ page, browser }) => {
@@ -1754,12 +1757,14 @@ for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["76
       for (const path of PAGES.filter((_, i) => i % 3 === lane)) {
         await tab.goto(path);
         await tab.waitForLoadState("networkidle");
-        // Fonts differ between devices; a wider one must fit too.
-        if (width === 320) await tab.addStyleTag({ content: "* { letter-spacing: .05em; } code, pre, .font-mono, input[type=date], input[type=time], input[type=datetime-local] { letter-spacing: .12em; }" });
+        // Few phones have our own font; a much wider one must fit too.
+        if (width === 320) await tab.addStyleTag({ content: "* { font-family: \"DejaVu Sans\", Verdana, sans-serif !important; letter-spacing: .03em; } code, pre, .font-mono, input[type=date], input[type=time], input[type=datetime-local] { letter-spacing: .12em; }" });
+        // And a big sum must fit in every place that shows a number in large type.
+        if (width === 320) await tab.evaluate(() => document.querySelectorAll(".figure, .tile-figure").forEach((e) => { e.textContent = "₦88,888,888.50"; }));
         const overflow = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         // Says which part sticks out, so a rare failure can be explained afterwards.
-        const wide = overflow <= 1 ? "" : await tab.evaluate(() => [...document.querySelectorAll<HTMLElement>("body *")].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 12).map((e) => `${e.tagName.toLowerCase()}.${String(e.getAttribute("class") ?? "").slice(0, 90)} right=${Math.round(e.getBoundingClientRect().right)} "${(e.textContent ?? "").slice(0, 60)}"`).join("\n"));
-        expect(overflow, `${path} overflows by ${overflow}px at ${width}px\n${wide}`).toBeLessThanOrEqual(1);
+        const wide = overflow <= 1 ? "" : await tab.evaluate(() => [...document.querySelectorAll<HTMLElement>("body *")].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1 && !e.closest("nav, .overflow-x-auto")).slice(0, 12).map((e) => `${e.tagName.toLowerCase()}.${String(e.getAttribute("class") ?? "").slice(0, 90)} right=${Math.round(e.getBoundingClientRect().right)} "${(e.textContent ?? "").slice(0, 60)}"`).join("\n"));
+        expect.soft(overflow, `${path} overflows by ${overflow}px at ${width}px\n${wide}`).toBeLessThanOrEqual(1);
         if (label === "390" || label === "1440") {
           const name = path === "/" ? "arena" : path.slice(1).replace(/\W+/g, "-");
           fs.mkdirSync("docs/screenshots", { recursive: true });

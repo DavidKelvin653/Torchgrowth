@@ -60,7 +60,7 @@ function Result({ r, currency }: { r: SimResult; currency: string | null }) {
   return (
     <>
       <p className="text-sm text-muted">Realistic change in profit</p>
-      <p className="mt-1 text-5xl font-semibold tracking-tight">{fmt(r.scenarios[1]!.profit, currency)}</p>
+      <p className="mt-1 figure tracking-tight">{fmt(r.scenarios[1]!.profit, currency)}</p>
       <p className="mt-2 text-muted">With these assumptions, {Math.round(r.chanceOfProfit * 100)}% of {r.draws.toLocaleString("en-GB")} simulated outcomes end above zero.</p>
       <dl className="mt-6 grid grid-cols-3 gap-4 border-y border-line py-4">{r.scenarios.map((s) => <div key={s.name}><dt className="text-xs text-muted sm:text-sm">{s.name}</dt><dd className="mt-1 text-lg font-semibold sm:text-xl">{fmt(s.profit, currency)}</dd></div>)}</dl>
       <figure className="mt-6"><figcaption className="mb-2 flex justify-between gap-3 text-sm"><span className="font-medium">Spread of outcomes</span><span className="text-muted">{b ? `${fmt(b.from, currency)} to ${fmt(b.to, currency)}: ${(b.share * 100).toFixed(1)}%` : ""}</span></figcaption>

@@ -19,10 +19,10 @@ export default async function Commerce() {
     <>
       <PageHeader title="Store & Partners" subtitle="Commerce and Affiliate. Torch does not run your checkout or move money: orders come from your store's signed webhook or your entries, promotions mirror codes you create in your shop, and commissions are a ledger you settle yourself." />
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {perf.currencies.length ? perf.currencies.map((c) => <div key={c.currency} className="stat-tile p-4"><p className="text-sm">Revenue, 30 days</p><p className="text-2xl font-extrabold tabular-nums">{c.currency} {c.revenue.toLocaleString("en")}</p><p className="text-xs text-fg/75">{c.orders} orders · AOV {c.averageOrder ?? "—"} · {c.refunds} refunds</p></div>)
+        {perf.currencies.length ? perf.currencies.map((c) => <div key={c.currency} className="stat-tile p-4"><p className="text-sm">Revenue, 30 days</p><p className="tile-figure font-extrabold tabular-nums">{c.currency} {c.revenue.toLocaleString("en")}</p><p className="text-xs text-fg/75">{c.orders} orders · AOV {c.averageOrder ?? "—"} · {c.refunds} refunds</p></div>)
           : <div className="stat-tile col-span-2 p-4"><p className="text-sm">No orders in the last 30 days</p><p className="text-xs text-fg/75">{perf.source}</p></div>}
-        <div className="stat-tile p-4"><p className="text-sm">Repeat customers</p><p className="text-2xl font-extrabold">{perf.repeatRate === null ? "—" : `${perf.repeatRate}%`}</p></div>
-        <div className="stat-tile p-4"><p className="text-sm">Carts recovered</p><p className="text-2xl font-extrabold">{perf.carts.recovered}/{perf.carts.abandoned}</p><p className="text-xs text-fg/75">{perf.carts.recoveryRate === null ? "" : `${perf.carts.recoveryRate}%`}</p></div>
+        <div className="stat-tile p-4"><p className="text-sm">Repeat customers</p><p className="tile-figure font-extrabold">{perf.repeatRate === null ? "—" : `${perf.repeatRate}%`}</p></div>
+        <div className="stat-tile p-4"><p className="text-sm">Carts recovered</p><p className="tile-figure font-extrabold">{perf.carts.recovered}/{perf.carts.abandoned}</p><p className="text-xs text-fg/75">{perf.carts.recoveryRate === null ? "" : `${perf.carts.recoveryRate}%`}</p></div>
       </div>
       <div className="mt-4 grid gap-4 xl:grid-cols-2">
         <Card><CardTitle icon={<ShoppingBag size={20} />} title="Orders" subtitle="Your store can report orders and carts to the signed webhook below (same signature as conversions)." />
