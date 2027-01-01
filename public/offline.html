@@ -3,7 +3,18 @@
 <title>Offline · Torch Growth</title>
 <style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:radial-gradient(80% 60% at 80% 0%,rgba(255,106,39,.22),transparent 60%),#0B0D10;color:#F5F6F8;font-family:Inter,system-ui,sans-serif;text-align:center;padding:24px}
 .c{max-width:360px;border:1px solid #2B3038;background:#14171C;border-radius:16px;padding:28px}h1{font-size:22px;margin:12px 0 6px}p{color:#A6AFBB;line-height:1.5}
-button{margin-top:16px;min-height:44px;padding:0 20px;border:0;border-radius:10px;font-weight:700;font-size:15px;background:linear-gradient(90deg,#FF6A27,#FF8A3D);color:#120a05}</style></head>
+button{margin-top:16px;min-height:44px;padding:0 20px;border:0;border-radius:10px;font-weight:700;font-size:15px;background:linear-gradient(90deg,#FF6A27,#FF8A3D);color:#120a05}#g{text-align:left}#g h2{font-size:17px;margin:24px 0 0}#g section{border-top:1px solid #2B3038;margin-top:12px;padding-top:12px;overflow-wrap:anywhere}#g small{display:block;color:#A6AFBB}#g p{margin:4px 0}</style></head>
 <body><main class="c"><img src="/icon.svg" width="56" height="56" alt=""><h1>You're offline</h1>
 <p>Torch needs a connection to open this page. Forms you had started are kept on this phone. Messages, payments and scheduled posts keep arriving while you are away.</p>
-<button onclick="location.reload()">Try again</button></main></body></html>
+<button onclick="location.reload()">Try again</button><div id="g"></div></main><script>
+// The last look at "At a glance", if this phone still has one. Text only, and never without its age.
+try {
+  var x = JSON.parse(localStorage.getItem("tg-glance") || "null"), g = document.getElementById("g"), add = function (tag, text, to) { var e = document.createElement(tag); e.textContent = text; to.appendChild(e); return e; };
+  if (x && x.until <= Date.now()) localStorage.removeItem("tg-glance");
+  else if (x) {
+    var m = Math.max(0, Math.floor((Date.now() - new Date(x.v.at).getTime()) / 60000)), age = m < 60 ? m + " min" : m < 2880 ? Math.floor(m / 60) + " h" : Math.floor(m / 1440) + " days";
+    add("h2", "Your last look", g); add("p", "From " + age + " ago. It may have changed since.", g);
+    x.v.tiles.forEach(function (t) { var s = add("section", "", g); add("b", t.name, s); add("small", t.scope, s); t.lines.forEach(function (l) { add("p", l, s); }); });
+  }
+} catch (e) { /* nothing kept */ }
+</script></body></html>

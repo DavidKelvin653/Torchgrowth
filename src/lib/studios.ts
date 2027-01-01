@@ -15,7 +15,8 @@ const more = { href: "/more", label: "All", hint: "Everything in this studio" };
 /** The one page both studios share: each sees its own steps of the same mission. */
 const JOINT = { href: "/joint", label: "Shared missions", hint: "One campaign from the offer to paid orders" };
 const RISE = { href: "/rise", label: "TorchRise", hint: "A morning alarm, a short briefing and an evening check-in" };
-const ARENA: Area = { id: "arena", label: "Arena", home: "/", visible: 4, pages: [...pages(["/", "/briefing"]), RISE, ...pages(["/approvals"])] };
+const GLANCE = { href: "/glance", label: "At a glance", hint: "Small tiles with what matters now, from any of your businesses" };
+const ARENA: Area = { id: "arena", label: "Arena", home: "/", visible: 5, pages: [...pages(["/", "/briefing"]), RISE, ...pages(["/approvals"]), GLANCE] };
 
 export const STUDIOS: Record<StudioId, Studio> = {
   growth: { id: "growth", name: "Growth Studio", about: "Find an idea, build an audience and launch your work.", open: "Open Growth Arena", ask: "What should we grow for",

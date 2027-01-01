@@ -14,6 +14,7 @@ import { setupOf, steps } from "@/domain/setup";
 import { planNotice, planOf } from "@/domain/plans";
 import { LogoutButton } from "./logout-button";
 import { Connection } from "@/components/drafts";
+import { LookGuard } from "@/components/look-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -37,7 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (ws?.role === "staff") return (
     <AppProvider value={{ user: user.id, csrf: user.csrfToken, workspaceId: ws.id, tz: ws.timezone }}>
       <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-white/[.06] bg-bg/85 px-4 py-2.5 backdrop-blur sm:px-6"><Logo compact />{workspaces.length > 1 ? <WorkspaceSwitcher workspaces={workspaces} current={ws.id} /> : <b className="min-w-0 truncate font-semibold">{ws.name}</b>}<div className="ml-auto flex items-center gap-2"><InstallButton /><HelpLink always /><LogoutButton /></div></header>
-      <Connection />
+      <Connection /><LookGuard user={user.id} workspaces={workspaces.filter((w) => w.role !== "staff").map((w) => w.id)} />
       <main className="mx-auto max-w-[1280px] px-4 pb-16 pt-6 sm:px-6">{children}</main>
     </AppProvider>
   );
@@ -108,7 +109,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           </header>
           <StudioSwitch className="px-4 pt-3 sm:px-6 lg:hidden" />
-          <Connection />
+          <Connection /><LookGuard user={user.id} workspaces={workspaces.filter((w) => w.role !== "staff").map((w) => w.id)} />
           <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-4 sm:px-6 md:pb-10"><AreaTabs pins={pins} />{notice && <p className="mb-4 rounded-[10px] border border-line px-3 text-sm"><Link href="/plan" className="flex min-h-11 items-center underline underline-offset-2">{notice}</Link></p>}{children}</main>
         </div>
       </div>

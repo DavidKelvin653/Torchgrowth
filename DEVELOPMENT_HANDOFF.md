@@ -260,3 +260,10 @@ Next: commission and instalments, a People department once there are real tools 
 - **Rule to keep**: career tables never get a workspace, and nothing of them goes into an audit entry, an agent, the Arena or a business export.
 - **Working**: everything in `docs/studios.md`, "Careers". **Simulated only**: other sites' pages, GitHub, the coach's model. **Planned**: widgets, member network, partners, verified skills.
 - **Next task**: widgets inside Torch (T36, T37; T38 needs an Android app), then the member network (T34, T35), then the Tracker workstream.
+
+## Studios, slice 6: at a glance and sharing (1 Jan 2027, branch `business-builder`)
+- **Files** `src/glance/glance.ts`, `/glance`, `/api/glance`, `/share`, `/share-in` (drops what arrives without the phone's part), `src/components/look-guard.tsx`, `src/lib/phone.ts` (the last look), `public/sw.js` (version 2), `public/offline.html`, `public/manifest.webmanifest` (`share_target`).
+- **Also fixed**: on a short phone the bottom menu covered "Sign out" in the account menu, and an empty date box stopped "I applied" on the career page; and two workers at the same moment could plan one TorchRise alarm too many (seen on GitHub for commit 576c455, reproduced, now one at a time).
+- **Migration** 069, one table, undo line at its top.
+- **Working**: everything in `docs/studios.md`, "At a glance". **Simulated only**: the phone's share sheet and lock. **Planned**: home-screen widgets and the floating shortcut, both need a native app.
+- **Next task**: member network (T34, T35), then the Tracker workstream.

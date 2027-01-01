@@ -37,6 +37,9 @@ describe("T21: when it rings (simulated clock and push service)", () => {
     await tick("2027-01-04T05:29:00Z"); expect(sent).toEqual([]); await Promise.all([tick("2027-01-04T05:30:10Z"), tick("2027-01-04T05:30:10Z"), tick("2027-01-04T05:30:11Z")]); await tick("2027-01-04T05:31:00Z");
     expect(sent).toHaveLength(1); expect(sent[0]).toMatchObject({ to: device(2).endpoint, ttl: 1200, m: { silent: false, alarm: true } }); expect(await rings()).toEqual([{ kind: "morning", status: "sent", delivery: "phone", due: "01-04 05:30" }, { kind: "morning", status: "planned", delivery: null, due: "01-05 05:30" }]);
   });
+  it("plans one next morning however many workers plan at the same moment", async () => {
+    await saveRoutine(ws, owner, base, at("2027-01-04T04:00:00Z")); for (let d = 4; d < 28; d++) { await Promise.all(Array.from({ length: 6 }, () => tick(`2027-01-${String(d).padStart(2, "0")}T05:30:10Z`))); expect((await rings()).filter((r) => r.status === "planned"), `after 1/${d}`).toHaveLength(1); }
+  });
   it("snoozes three times at most, from the page or a locked phone, and ends when told", async () => {
     await saveRoutine(ws, owner, base, at("2027-01-04T04:00:00Z")); await chooseDevice(owner, device(1), "A"); await tick("2027-01-04T05:30:00Z"); const key = sent[0]!.m.answer as string, id = key && (await riseView(owner, at("2027-01-04T05:31:00Z"))).recent[0]!.id;
     expect(await answerWithKey(key, "snooze", at("2027-01-04T05:31:20Z"))).toEqual({ at: "2027-01-04T05:41:00.000Z" }); expect(await answer(owner, id, "snooze", at("2027-01-04T05:31:30Z"))).toEqual({ at: "2027-01-04T05:41:00.000Z" }); // a second press changes nothing

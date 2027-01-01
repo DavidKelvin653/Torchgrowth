@@ -1950,3 +1950,32 @@ test("T73: a career from nothing to a CV, a saved role, practice and a link that
     expect((await sql<{ n: string }>(`SELECT (SELECT count(*) FROM posts) || '/' || (SELECT count(*) FROM outbound_messages) n`))[0]!.n).toBe(n!.n);
   } finally { await sql(`DELETE FROM careers`); await sql(`UPDATE system_settings SET value='{"on":false}' WHERE key='studios'`); await ctx.close(); }
 });
+
+test("T74: tiles that cover their figures, a last look without a connection, and a share that can be cancelled, on a phone", async ({ browser }) => {
+  await sql(`INSERT INTO system_settings(key, value) VALUES ('studios', '{"on":true}') ON CONFLICT (key) DO UPDATE SET value='{"on":true}'`);
+  const ctx = await browser.newContext({ viewport: { width: 320, height: 640 }, timezoneId: "Africa/Lagos" }), page = await ctx.newPage(); page.setDefaultTimeout(15000);
+  // The part that lives on a phone is pretended here; the real one is tested in tests/unit/look.test.ts.
+  await ctx.addInitScript(() => { Object.defineProperty(navigator, "serviceWorker", { value: { register: async () => undefined, controller: { postMessage: (_m: string, [p]: MessagePort[]) => p!.postMessage({ text: "Ask Bola on 0803 123 4567 about ₦50,000", image: null }) } } }); });
+  const fits = async (what: string) => { await page.addStyleTag({ content: "* { font-family: \"DejaVu Sans\", Verdana, sans-serif !important; }" }); expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), what).toBeLessThanOrEqual(1); if (SHOT) await page.screenshot({ path: `${SHOT}/${what}.png`, fullPage: true }); };
+  const [ws] = await sql<{ id: string }>(`SELECT id FROM workspaces ORDER BY created_at LIMIT 1`), ref = `glance-${Date.now()}`;
+  await sql(`INSERT INTO payments(workspace_id, source, mode, reference, expected, amount, currency, status, receipt_token, paid_at) VALUES ($1,'cash','manual',$2,4321000,4321000,'GHS','confirmed',$2,now())`, [ws!.id, ref]);
+  const [n] = await sql<{ n: string }>(`SELECT (SELECT count(*) FROM posts) || '/' || (SELECT count(*) FROM outbound_messages) || '/' || (SELECT count(*) FROM messages) n`);
+  const kept = () => page.evaluate(() => localStorage.getItem("tg-glance") ?? "");
+  try {
+    await login(page); await page.goto("/glance"); await page.getByRole("button", { name: "Use the usual four" }).click(); await expect(page.getByRole("region", { name: /^Morning briefing/ })).toBeVisible(); await fits("glance");
+    await page.getByRole("button", { name: "Change the tiles" }).click(); await page.getByLabel("What should it show?").selectOption("business"); await page.getByRole("button", { name: "Business Studio" }).last().click(); await page.getByRole("button", { name: "Add it" }).click(); const t = page.getByRole("region", { name: /^Live business/ }); await expect(t.getByLabel("Size")).toBeVisible(); await fits("edit"); await page.getByRole("button", { name: "Done" }).click();
+    // Covered until a tap, and covered again when the page is left.
+    await expect(t.getByText("Your figures are hidden.")).toBeVisible(); expect(await page.content()).not.toContain("43,210"); await t.getByRole("button", { name: "Show" }).click(); await expect(t.getByText(/43,210/)).toBeVisible(); await fits("shown"); expect(await kept()).not.toContain("43,210");
+    await page.evaluate(() => { Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); Object.defineProperty(document, "hidden", { value: false, configurable: true }); }); await expect(t.getByText(/43,210/)).toHaveCount(0);
+    // Without a connection it says so and keeps the last look; the page for that moment shows its age.
+    await ctx.setOffline(true); await page.getByRole("button", { name: "Read again" }).click(); await expect(page.getByText(/Torch could not be reached. This is from/)).toBeVisible(); await ctx.setOffline(false); await page.goto("/offline.html"); await expect(page.getByText(/^From \d+ min ago/)).toBeVisible(); await expect(page.getByText("Your figures are hidden.")).toBeVisible(); await fits("offline");
+    // A tile opens its own page in its own studio.
+    await page.goto("/glance"); await t.getByRole("button", { name: "Open the report" }).click(); await page.waitForURL(/\/money\?view=report/); await expect(page.getByRole("button", { name: "Business Studio" }).first()).toHaveAttribute("aria-pressed", "true");
+    await page.goto("/glance"); await page.getByRole("region", { name: /^Talk to Torch/ }).getByRole("button", { name: "Open" }).click(); await page.waitForURL(/\/rise\?talk=1/); await expect(page.getByText("Press Talk to begin.")).toBeVisible();
+    // Shared from another app: seen first, private details covered, and cancelling leaves nothing behind.
+    await page.goto("/share?in=1"); const box = page.getByLabel("What Torch would get"); await expect(box).toHaveValue("Ask Bola on [phone number] about ₦50,000"); await fits("share-in"); await page.getByRole("button", { name: "Cancel" }).click(); await expect(page.getByText("Cancelled. Nothing was sent or kept.")).toBeVisible(); await expect(box).toHaveValue("");
+    await page.goto("/"); expect(await page.evaluate(() => Object.values(localStorage).join())).not.toContain("50,000"); await page.goto("/share?in=1"); await expect(box).not.toHaveValue(""); await page.getByRole("button", { name: "Put it in the Arena" }).click(); await page.waitForURL((u) => u.pathname === "/"); await expect(page.locator("textarea").first()).toHaveValue(/Ask Bola on \[phone number\]/);
+    expect(await sql(`SELECT (SELECT count(*) FROM posts) || '/' || (SELECT count(*) FROM outbound_messages) || '/' || (SELECT count(*) FROM messages) n`)).toEqual([n]);
+    await page.goto("/glance"); await expect(t).toBeVisible(); expect(await kept()).toContain("Live business"); await page.getByRole("button", { name: "Account menu" }).click(); await page.getByRole("menuitem", { name: "Sign out" }).click(); await page.waitForURL("**/login"); expect(await kept()).toBe("");
+  } finally { await sql(`DELETE FROM payments WHERE reference=$1`, [ref]); await sql(`DELETE FROM glance_tiles`); await sql(`DELETE FROM system_settings WHERE key='studios'`); await sql(`UPDATE user_prefs SET studio=NULL`); await ctx.close(); }
+});

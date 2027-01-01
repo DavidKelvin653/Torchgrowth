@@ -243,7 +243,7 @@ export function ProfileMenu({ email, role }: { email: string; role: string }) {
         <span className="hidden text-left leading-tight xl:block"><span className="block max-w-[160px] truncate text-sm font-semibold">{name}</span><span className="block text-xs text-muted">{role}</span></span>
       </button>
       {open && (
-        <div role="menu" className="card absolute right-0 top-12 z-50 w-64 p-2">
+        <div role="menu" className="card absolute right-0 top-12 z-50 max-h-[calc(100dvh-9.5rem)] w-64 overflow-y-auto p-2 md:max-h-[calc(100dvh-5rem)]">
           <p className="truncate px-3 py-2 text-xs text-muted" title={email}>Signed in as<br /><span className="text-sm text-fg">{email}</span></p>
           {ACCOUNT_PAGES.map((p) => <Link key={p.href} role="menuitem" href={p.href === "/help" ? helpHref(path) : p.href} aria-current={isActive(path, p.href) ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-10 items-center rounded-[10px] px-3 text-sm hover:bg-elevated aria-[current]:text-ember">{p.label}</Link>)}
           {studio && <Link role="menuitem" href="/career?view=benefits" onClick={() => setOpen(false)} className="flex min-h-10 items-center rounded-[10px] px-3 text-sm hover:bg-elevated">My benefits</Link>}

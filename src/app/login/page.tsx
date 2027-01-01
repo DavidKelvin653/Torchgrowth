@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { SESSION_COOKIE, sessionFromToken } from "@/lib/auth";
 import { q1 } from "@/lib/db";
 import { SupportLine } from "@/components/support-line";
+import { LookGuard } from "@/components/look-guard";
 import { LoginForm } from "./login-form";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,7 @@ export default async function LoginPage() {
           </div>
         </div>
         {owner?.n ? (
-          <><LoginForm /><SupportLine /><p className="mt-2 text-sm text-muted"><a className="inline-flex min-h-11 items-center underline underline-offset-2" href="/status">Does Torch work right now?</a></p></>
+          <><LookGuard user={null} workspaces={[]} /><LoginForm /><SupportLine /><p className="mt-2 text-sm text-muted"><a className="inline-flex min-h-11 items-center underline underline-offset-2" href="/status">Does Torch work right now?</a></p></>
         ) : (
           <div className="text-sm text-muted">
             <p className="mb-2 font-semibold text-fg">No owner account yet.</p>

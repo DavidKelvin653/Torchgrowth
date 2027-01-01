@@ -1,7 +1,7 @@
 /* Torch Growth service worker.
  * Privacy rule: never cache pages, API responses, media or anything user-specific.
  * Cached: only public build assets (content-hashed /_next/static/*), icons and a static offline page. */
-const VERSION = "tg-v1";
+const VERSION = "tg-v2";
 const PRECACHE = ["/offline.html", "/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -12,10 +12,20 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
+let held = null;
+self.addEventListener("message", (event) => {
+  if (event.data !== "torch:shared" || !event.ports[0]) return;
+  event.ports[0].postMessage(held && Date.now() - held.at < 300000 ? { text: held.text, image: held.image } : null); held = null;
+});
+
 self.addEventListener("fetch", (event) => {
-  const req = event.request;
+  const req = event.request, url = new URL(req.url);
+  if (req.method === "POST" && url.origin === self.location.origin && url.pathname === "/share-in") {
+    // Something shared from another app. It stays in this phone's memory until the page shows it, and goes to no server.
+    event.respondWith(req.formData().then((f) => { const s = (k) => String(f.get(k) || "").slice(0, 8000), file = f.get("image"); held = { at: Date.now(), text: [s("title"), s("text"), s("url")].filter((x, i, a) => x && !a.slice(0, i).some((y) => y.includes(x))).join("\n\n"), image: file && file.size ? file : null }; }).catch(() => undefined).then(() => Response.redirect("/share?in=1", 303)));
+    return;
+  }
   if (req.method !== "GET") return;
-  const url = new URL(req.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return; // network only, never cached
 
   if (req.mode === "navigate") {

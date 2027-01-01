@@ -23,9 +23,11 @@ Slice 1 of `docs/studios-spec.md` ("Studio foundation"). Two ways to look at one
 | Discover, Create, Launchpad, Growth Board | Existing pages under these names, plus "Your path" and "Launch calendar" |
 | Connected missions | Working as "Shared missions", see below |
 | TorchRise | Working on pages and in tests, not yet tried on a real phone, see below |
-| Career: first usable slice and professional tools | Working, see "Careers" below. The home-screen preview is not built |
+| Career: first usable slice and professional tools | Working, see "Careers" below. The home-screen preview is "At a glance" |
 | Coaching credits | Working, off until the owner sets how many may be given out |
-| Device widgets, member network, partner offers, verified skills | Planned, nothing built |
+| Widgets as a page inside Torch, sharing from other apps | Working, see "At a glance" below |
+| Tiles on the phone's home screen, floating shortcut | Planned, need an Android or iPhone app |
+| Member network, partner offers, verified skills | Planned, nothing built |
 | Tracker with ranked evidence (Phase 1 of the spec) | Planned. The existing tracking bots are under Trackers |
 
 ## Guided start (slice 2)
@@ -105,9 +107,26 @@ Slice 5, careers (T27 onwards, "First usable slice" in the spec): career start, 
 | T27, T29, T31, T32, T33 | PASS in automatic tests (pages of other sites were pretended) |
 | T28 | PASS: no secret and no employment in a draft. Publishing uses the existing approval, tested there |
 | T30 | PASS for text and privacy. Voice uses the same browser parts as TorchRise and was not tried on a real phone |
-| T39 | PASS for career, path and TorchRise. Widgets are not built |
-| T34 to T38 | Not built |
+| T39 | PASS for career, path, TorchRise and the tiles |
 
 **Not done**: reading real vacancy pages and GitHub from a running server, the AI coach with a real model, testimonials, disputes about a claim, company research, a list of openings from a partner. **Undo**: first line of migration 068, and take the page out of `studios.ts`.
 
-**Next**: widgets inside Torch (T36, T37), then the member network (T34, T35), then the Tracker workstream.
+## At a glance (slice 6)
+`/glance`, code in `src/glance/glance.ts`, migration 069. Only while the studios are on. Fixed rules, no model, no cost.
+
+- **Tiles**: morning briefing, live business (confirmed payments of 7 days, or one shared mission), next step (path or career), opportunities (the radar's list or saved roles), talk to Torch, agent activity. Three sizes, an order, up to twelve. "Use the usual four" sets it up in one tap.
+- **Scope**: each tile keeps its own business, studio and mission and says so. Opening one switches the page to that business; the other tiles keep theirs.
+- **Private**: names and figures are not even sent to the phone until a tap, unless somebody chose "Always shown". A tap's answer is covered again when the page is left or the phone is locked. "Never here" refuses even the tap.
+- **Rights**: every read checks the person's place in that business again. Leaving it, or the "Own customers" role, takes the tiles away.
+- **Without a connection**: `public/offline.html` shows the last look with its age, for three days at most, with private tiles by name only. Signing out, another person on this phone or a business that is gone removes it. A phone that stays offline cannot learn that a business is gone until it is online again.
+- **Sharing from another app** (`/share`): the installed app receives text, a link or a picture. `public/sw.js` holds it in the phone's memory for five minutes and gives it to the page once; no server sees it. Phone numbers, email addresses and keys are covered first, names are not. "Put it in the Arena" only fills the box there. Cancel leaves nothing behind. This works without the studios switch.
+
+| Test | State |
+|---|---|
+| T36 | PASS in the page. On a phone's home screen: not built |
+| T37 | PASS in the page. A phone's real lock screen was not tried |
+| T38 | Sharing PASS with a pretended phone. The floating shortcut needs an Android app, so refusing it cannot be tested; sharing does not depend on it |
+
+**Not done**: real home-screen widgets and the floating shortcut (a web app cannot make them), sharing tried on a real phone. iPhones do not offer web apps as a place to share to. **Undo**: first line of migration 069, take the page out of `studios.ts` and `share_target` out of the manifest.
+
+**Next**: the member network (T34, T35), then the Tracker workstream.

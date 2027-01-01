@@ -31,6 +31,8 @@ async function plan(r: Row, now: Date, c?: Queryable) {
     await q(`INSERT INTO rise_occurrences(user_id, workspace_id, kind, due_at, ring_at) VALUES ($1,$2,$3,$4,$4) ON CONFLICT DO NOTHING`, [r.user_id, r.workspace_id, kind, at], c);
   }
 }
+/** One at a time for one person: two at the same moment would plan the day after as well. */
+const planAlone = (userId: string, now: Date) => tx(async (c) => { const r = await q1<Row>(`SELECT * FROM rise_routines WHERE user_id=$1 FOR UPDATE`, [userId], c); if (r) await plan(r, now, c); });
 const drop = (userId: string, c?: Queryable) => q(`UPDATE rise_occurrences SET status='cancelled' WHERE user_id=$1 AND kind<>'reminder' AND status IN ('planned','snoozed')`, [userId], c);
 
 export async function saveRoutine(ws: { id: string }, userId: string, raw: unknown, now = new Date()) {
@@ -55,7 +57,7 @@ export async function phoneIn(userId: string, zone: string, now = new Date()) {
 }
 export async function nextOnly(userId: string, id: string, minutes: number | null, now = new Date()) {
   const r = await q1(minutes === null ? `UPDATE rise_occurrences SET status='dismissed', answered_at=now() WHERE id=$2 AND user_id=$1 AND status IN ('planned','snoozed') AND $3::int IS NULL AND $4::timestamptz IS NOT NULL RETURNING 1` : `UPDATE rise_occurrences SET ring_at=ring_at + make_interval(mins => $3) WHERE id=$2 AND user_id=$1 AND status='planned' AND ring_at + make_interval(mins => $3) > $4 AND abs(extract(epoch FROM ring_at + make_interval(mins => $3) - due_at)) <= 10800 RETURNING 1`, [userId, id, minutes, now]);
-  if (!r) throw new AppError("PASSED", "That one can no longer be changed that way", 409); const row = await routineRow(userId); if (row) await plan(row, now);
+  if (!r) throw new AppError("PASSED", "That one can no longer be changed that way", 409); await planAlone(userId, now);
 }
 
 export type Occurrence = { id: string; kind: "morning" | "evening" | "reminder"; workspaceId: string; at: string; text: string | null; status: string; delivery: string | null; snoozes: number };
@@ -123,7 +125,7 @@ export async function riseTick(o: { now?: Date; send?: Send } = {}) {
       const to = age > 6 * 3600_000 ? "none" : await ring(x, hush, now, send); n++; await q(`UPDATE rise_occurrences SET delivery=$2 WHERE id=$1 AND delivery='none'`, [x.id, to]);
     } catch (e) { log("warn", "rise ring failed", { id: x.id, err: (e as Error).message }); }
   }
-  for (const r of await q<Row>(`SELECT r.* FROM rise_routines r JOIN workspace_members m ON m.user_id=r.user_id AND m.workspace_id=r.workspace_id AND m.role<>'staff' JOIN users u ON u.id=r.user_id AND u.disabled_at IS NULL JOIN workspaces w ON w.id=r.workspace_id AND w.status='ACTIVE' WHERE r.active AND (SELECT count(DISTINCT o.kind) FROM rise_occurrences o WHERE o.user_id=r.user_id AND o.kind<>'reminder' AND o.status IN ('planned','snoozed')) < CASE WHEN r.evening_at IS NULL THEN 1 ELSE 2 END LIMIT 1000`)) try { await plan(r, now); } catch (e) { log("warn", "rise plan failed", { err: (e as Error).message }); }
+  for (const r of await q<Row>(`SELECT r.* FROM rise_routines r JOIN workspace_members m ON m.user_id=r.user_id AND m.workspace_id=r.workspace_id AND m.role<>'staff' JOIN users u ON u.id=r.user_id AND u.disabled_at IS NULL JOIN workspaces w ON w.id=r.workspace_id AND w.status='ACTIVE' WHERE r.active AND (SELECT count(DISTINCT o.kind) FROM rise_occurrences o WHERE o.user_id=r.user_id AND o.kind<>'reminder' AND o.status IN ('planned','snoozed')) < CASE WHEN r.evening_at IS NULL THEN 1 ELSE 2 END LIMIT 1000`)) try { await planAlone(r.user_id, now); } catch (e) { log("warn", "rise plan failed", { err: (e as Error).message }); }
   await q(`DELETE FROM rise_occurrences WHERE status NOT IN ('planned','snoozed') AND due_at < $1::timestamptz - interval '60 days'`, [now]);
   return n;
 }
