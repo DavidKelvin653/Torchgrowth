@@ -46,3 +46,9 @@ export function StudiosPreview({ on }: { on: boolean }) {
   const api = useApi(), router = useRouter(), { run, busy, error } = useAction();
   return <><label className="flex items-start gap-3"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={on} onChange={(e) => { const to = e.target.checked; void run(async () => { await api("/api/system/studios", { body: { on: to } }); router.refresh(); }); }} /><span><span className="block font-medium">Show two studios</span><span className="block text-sm text-muted">Everybody here chooses between Growth Studio and Business Studio. Only the menus change. Switch it off and the menus are as before.</span></span></label><ErrorText error={error} /></>;
 }
+
+/** How many AI coaching credits may be given out on the career pages, over everybody. The AI cost is paid by each person's own business. */
+export function CareerCredits({ cap, given }: { cap: number; given: number }) {
+  const api = useApi(), router = useRouter(), { run, busy, error } = useAction(), [n, setN] = useState(String(cap));
+  return <form className="mt-5 border-t border-line pt-4" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/system/careers", { body: { cap: Number(n) } }); router.refresh(); }); }}><label><span className="label">Coaching credits to give out in total</span><span className="flex gap-2"><input className="input" type="number" inputMode="numeric" min={0} max={100000} value={n} onChange={(e) => setN(e.target.value)} /><Button disabled={busy || n === "" || Number(n) === cap}>Save</Button></span></label><p className="mt-2 text-sm text-muted">For new people on Your career. 0 gives none. {given} given out so far. One credit is one answer read by the AI model of the person&apos;s own business, within its limits.</p><ErrorText error={error} /></form>;
+}

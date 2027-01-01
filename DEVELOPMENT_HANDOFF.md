@@ -253,3 +253,10 @@ Next: commission and instalments, a People department once there are real tools 
 - **Working**: reading, typing, reminders, drafts, evening, pause, ringing on an open page. **Simulated only**: message to a closed phone, speaking, listening. **Planned**: real alarm (needs an Android app), other languages.
 - **Blocker**: someone must try it on the owner's Android phone over HTTPS, which needs the release.
 - **Next task**: slice 5, careers (spec section "Career missions", tests from T27).
+
+## Studios, slice 5: careers (1 Jan 2027, branch `business-builder`)
+- **Files** `src/career/*`, `/career` (one page, eight views), `/c/[token]` (shared link), `/api/career`, `/api/career/file`, `/api/career/business` (draft to a business, AI coach), `/api/system/careers` (credit limit), `career_tick` in the worker; changed: `src/rise/brief.ts` (topic "Your career"), `next.config.ts` (microphone also on `/career`), `src/lib/zip.ts` (three fixed names a Word file needs), Settings, account menu, help, roles, plans, export list.
+- **Migration** 068: twelve new tables, one new default in `rise_routines`; undo line at its top.
+- **Rule to keep**: career tables never get a workspace, and nothing of them goes into an audit entry, an agent, the Arena or a business export.
+- **Working**: everything in `docs/studios.md`, "Careers". **Simulated only**: other sites' pages, GitHub, the coach's model. **Planned**: widgets, member network, partners, verified skills.
+- **Next task**: widgets inside Torch (T36, T37; T38 needs an Android app), then the member network (T34, T35), then the Tracker workstream.

@@ -33,6 +33,7 @@ const config: NextConfig = {
     return [
       { source: "/:path*", headers: securityHeaders },
       // The microphone only on the one page where someone can talk, and only after they ask for it.
+      { source: "/career", headers: [{ key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" }] },
       { source: "/rise", headers: [{ key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" }] },
       // The service worker must always be revalidated so fixes reach installed apps promptly.
       { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Content-Type", value: "application/javascript; charset=utf-8" }] },

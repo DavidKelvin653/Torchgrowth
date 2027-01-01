@@ -134,7 +134,7 @@ describe("work that needs no model", () => {
   it("only these files may ask a model: a schedule, a bot, a report or a sum is ordinary software", () => {
     const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(d, e.name)] : []));
     const asks = walk("src").filter((f) => /\b(engineGenerate|engineObject|engineStream|runAgent|streamAgent|runCustom|meterAudio)\(/.test(fs.readFileSync(f, "utf8"))).sort();
-    expect(asks).toEqual(["src/agents/collab.ts", "src/agents/context.ts", "src/agents/custom.ts", "src/agents/evolve.ts", "src/agents/missions.ts", "src/agents/planner.ts", "src/agents/run.ts", "src/agents/tests.ts", "src/agents/tools-ops.ts", "src/ai/compare.ts", "src/ai/engine.ts", "src/app/api/arena/conversations/[id]/messages/route.ts", "src/app/api/builder/route.ts", "src/domain/prepared.ts", "src/domain/site-ai.ts", "src/messaging/voice.ts", "src/workflows/run.ts"]);
+    expect(asks).toEqual(["src/agents/collab.ts", "src/agents/context.ts", "src/agents/custom.ts", "src/agents/evolve.ts", "src/agents/missions.ts", "src/agents/planner.ts", "src/agents/run.ts", "src/agents/tests.ts", "src/agents/tools-ops.ts", "src/ai/compare.ts", "src/ai/engine.ts", "src/app/api/arena/conversations/[id]/messages/route.ts", "src/app/api/builder/route.ts", /* one comment for one credit, only when the person taps */ "src/career/credits.ts", "src/domain/prepared.ts", "src/domain/site-ai.ts", "src/messaging/voice.ts", "src/workflows/run.ts"]);
   });
 });
 

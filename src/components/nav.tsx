@@ -225,7 +225,7 @@ export function BottomNav({ decisions }: { decisions: number }) {
 export function ProfileMenu({ email, role }: { email: string; role: string }) {
   const path = usePathname();
   const signOut = useSignOut();
-  const [open, setOpen] = useState(false);
+  const { studio = null } = useApp(), [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
@@ -246,6 +246,7 @@ export function ProfileMenu({ email, role }: { email: string; role: string }) {
         <div role="menu" className="card absolute right-0 top-12 z-50 w-64 p-2">
           <p className="truncate px-3 py-2 text-xs text-muted" title={email}>Signed in as<br /><span className="text-sm text-fg">{email}</span></p>
           {ACCOUNT_PAGES.map((p) => <Link key={p.href} role="menuitem" href={p.href === "/help" ? helpHref(path) : p.href} aria-current={isActive(path, p.href) ? "page" : undefined} onClick={() => setOpen(false)} className="flex min-h-10 items-center rounded-[10px] px-3 text-sm hover:bg-elevated aria-[current]:text-ember">{p.label}</Link>)}
+          {studio && <Link role="menuitem" href="/career?view=benefits" onClick={() => setOpen(false)} className="flex min-h-10 items-center rounded-[10px] px-3 text-sm hover:bg-elevated">My benefits</Link>}
           <button role="menuitem" onClick={() => { setOpen(false); startTour(); }} className="flex min-h-10 w-full items-center rounded-[10px] px-3 text-left text-sm hover:bg-elevated">Walkthrough</button>
           <ThemePicker />
           <button role="menuitem" className="flex min-h-11 w-full items-center gap-2 rounded-[10px] px-3 text-left text-sm text-ember hover:bg-elevated"

@@ -23,7 +23,9 @@ Slice 1 of `docs/studios-spec.md` ("Studio foundation"). Two ways to look at one
 | Discover, Create, Launchpad, Growth Board | Existing pages under these names, plus "Your path" and "Launch calendar" |
 | Connected missions | Working as "Shared missions", see below |
 | TorchRise | Working on pages and in tests, not yet tried on a real phone, see below |
-| Career, professional tools, device widgets, member network, rewards | Planned, nothing built |
+| Career: first usable slice and professional tools | Working, see "Careers" below. The home-screen preview is not built |
+| Coaching credits | Working, off until the owner sets how many may be given out |
+| Device widgets, member network, partner offers, verified skills | Planned, nothing built |
 | Tracker with ranked evidence (Phase 1 of the spec) | Planned. The existing tracking bots are under Trackers |
 
 ## Guided start (slice 2)
@@ -80,3 +82,32 @@ Untick the switch: menus return at once. To remove it for good, go back to the e
 
 ## Next task
 Slice 5, careers (T27 onwards, "First usable slice" in the spec): career start, a free editable CV and portfolio to download, one saved opportunity, a daily coaching task and a capped starter reward (none issued during development).
+
+## Careers (slice 5)
+"Your career" (`/career`), code in `src/career`, migration 068. Only while the studios are on. Everything is fixed rules except the AI coach.
+
+**Whose it is.** The records belong to a person. No table has a business in it, no business export, audit entry, agent or Arena chat holds them, and no role opens them. Whoever can read the database itself, or its backups, can technically read them.
+
+**What it does**
+- **Discovery**: five career goals, 16 roles and 42 skills in our own words (`catalogue.ts`). Three roles to compare, each with its reason. No statement about demand or pay.
+- **What you did**: typed, pasted and sorted, or read from a public GitHub project (facts about the project only). Two ticks: "This is true" and "I may show this". Without them it stays out of CVs, posts and links.
+- **CV** as PDF and Word, versions for one vacancy (order changes, facts never), portfolio as one file, a letter with open places that only the person can fill.
+- **Jobs**: paste text or a link. A page's own vacancy data is read first. LinkedIn, Indeed, Glassdoor and Meta are never read by us. Fit in words, never a score. Warnings when it asks for money or bank details. Saved links are looked at again every few days; a closed one stops its reminders.
+- **Applied** needs the person's own word for when and how. Torch sends nothing.
+- **Posts** out of confirmed work; to go online through Torch it becomes a normal draft in the business, with the normal approval.
+- **People**, a first message to copy, one follow-up. **Practice** typed or spoken, with fixed feedback.
+- **Share**: a link for one reader, 7, 30 or 90 days, stopped at once. Only its fingerprint is stored. Skills are "Self-reported" or "Evidence attached"; the database has no "verified".
+- **Plan** of 60 to 180 days, ticked from what is recorded, one task a day, and a line in TorchRise.
+- **Coaching credits** (`credits.ts`): 5 + 2, once per person, never above the owner's total (Settings, 0 at first). One credit is one AI comment, paid by the AI of a business the person owns and never an employer's. It comes back when no comment arrives.
+
+| Test | State |
+|---|---|
+| T27, T29, T31, T32, T33 | PASS in automatic tests (pages of other sites were pretended) |
+| T28 | PASS: no secret and no employment in a draft. Publishing uses the existing approval, tested there |
+| T30 | PASS for text and privacy. Voice uses the same browser parts as TorchRise and was not tried on a real phone |
+| T39 | PASS for career, path and TorchRise. Widgets are not built |
+| T34 to T38 | Not built |
+
+**Not done**: reading real vacancy pages and GitHub from a running server, the AI coach with a real model, testimonials, disputes about a claim, company research, a list of openings from a partner. **Undo**: first line of migration 068, and take the page out of `studios.ts`.
+
+**Next**: widgets inside Torch (T36, T37), then the member network (T34, T35), then the Tracker workstream.

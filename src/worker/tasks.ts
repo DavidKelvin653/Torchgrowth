@@ -54,6 +54,7 @@ export const taskList: TaskList = {
   retention_tick: async () => { const n = await (await import("@/domain/retention")).retentionTick(); if (n) log("info", "old customer data removed", { n }); },
   report_tick: async () => { await (await import("@/payments/report")).reportTick(); },
   rise_tick: async () => { await (await import("@/rise/routine")).riseTick(); },
+  career_tick: async () => { await (await import("@/career/store")).checkJobs(); },
   joint_tick: async () => { await (await import("@/joint/joint")).jointTick(); },
   support_tick: async () => { await (await import("@/domain/support")).supportTick(); },
   daily_ops: async () => {
@@ -225,6 +226,7 @@ export const crontab = [
   "36 * * * * bills_tick ?max=1&jobKey=bills_tick&jobKeyMode=replace",
   "41 * * * * report_tick ?max=1&jobKey=report_tick&jobKeyMode=replace",
   "* * * * * rise_tick ?max=1&jobKey=rise_tick&jobKeyMode=replace",
+  "47 * * * * career_tick ?max=1&jobKey=career_tick&jobKeyMode=replace",
   "*/10 * * * * joint_tick ?max=1&jobKey=joint_tick&jobKeyMode=replace",
   "*/10 * * * * support_tick ?max=1&jobKey=support_tick&jobKeyMode=replace",
   "26 0 * * * retention_tick ?max=1&jobKey=retention_tick&jobKeyMode=replace",

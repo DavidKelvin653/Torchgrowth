@@ -1,0 +1,33 @@
+"use client";
+import { useState } from "react";
+import { Button } from "@/components/ui";
+import { ErrorText, Form } from "@/components/client";
+import { cvGaps, type Cv } from "@/career/rules";
+import type { Version, View } from "@/career/store";
+import { dateOf, useCareer } from "./op";
+
+export function Cvs({ me }: { me: View }) {
+  const c = useCareer(), [open, setOpen] = useState<string | null>(null), v = me.cvs.find((x) => x.id === open), un = me.items.filter((i) => !i.confirmed_at).length, show = me.items.some((i) => i.confirmed_at && i.cleared && i.kind !== "education" && i.kind !== "certificate");
+  if (v) return <Edit key={v.updated_at} v={v} close={() => setOpen(null)} />;
+  return <><section><h2 className="text-xl font-semibold">Your CV</h2><p className="mt-1 text-muted">Torch puts it together from the facts you confirmed, in your words. It adds nothing.</p>
+    {un > 0 && <p className="mt-2 text-sm text-warn">{un} {un === 1 ? "entry is" : "entries are"} left out until you confirm the facts under You.</p>}
+    {me.cvs.length > 0 && <ul className="mt-4 divide-y divide-line border-y border-line">{me.cvs.map((x) => <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div className="min-w-0 flex-1 basis-52"><p className="font-medium">{x.name}</p><p className="text-sm text-muted">Changed on {dateOf(x.updated_at)}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" aria-label={`Edit ${x.name}`} onClick={() => setOpen(x.id)}>Edit</Button><Files id={x.id} /></div></li>)}</ul>}
+    <Button className="mt-4" variant="primary" disabled={c.busy} onClick={async () => { const r = await c.op<{ id: string }>("cv.make"); if (r) setOpen(r.id); }}>{me.cvs.length ? "Make a new version" : "Make my CV"}</Button><p className="mt-2 text-sm text-muted">For one vacancy, open it under Jobs. Torch then puts what they ask for first.</p></section>
+    <section className="mt-12"><h2 className="text-xl font-semibold">Your portfolio</h2><p className="mt-1 text-muted">{show ? "One page with your work: the problem, what you did, how you checked it. It opens in any browser." : "It shows work that you confirmed and may show. There is none yet."}</p>{show && <Button asChild className="mt-4"><a href="/api/career/file?what=portfolio">Download portfolio</a></Button>}</section><ErrorText error={c.error} /></>;
+}
+const Files = ({ id }: { id: string }) => <><Button asChild size="sm"><a href={`/api/career/file?what=cv&id=${id}`}>PDF</a></Button><Button asChild size="sm"><a href={`/api/career/file?what=cv&id=${id}&as=docx`}>Word</a></Button></>;
+/** Every word can be changed here. What is changed stays in this version only. */
+function Edit({ v, close }: { v: Version; close: () => void }) {
+  const [cv, setCv] = useState<Cv>(v.content), [name, setName] = useState(v.name), [dirty, setDirty] = useState(false), c = useCareer(), set = (p: Partial<Cv>) => { setDirty(true); setCv({ ...cv, ...p }); }, gaps = cvGaps(cv);
+  const entry = (s: number, e: number, p: Partial<Cv["sections"][0]["entries"][0]> | null) => set({ sections: cv.sections.map((x, i) => (i !== s ? x : { ...x, entries: x.entries.flatMap((y, k) => (k !== e ? [y] : p ? [{ ...y, ...p }] : [])) })).filter((x) => x.entries.length) });
+  const save = () => c.op("cv.save", { id: v.id, name, content: cv });
+  return <section><button className="min-h-11 text-sm underline underline-offset-2" onClick={() => { if (!dirty || confirm("Leave without saving your changes?")) close(); }}>All versions</button>
+    {gaps.length > 0 && <ul className="mb-4 list-disc pl-5 text-sm text-warn">{gaps.map((g) => <li key={g}>{g}</li>)}</ul>}
+    <Form className="grid gap-4" onSubmit={async (e) => { e.preventDefault(); if (await save()) close(); }}>
+      <label><span className="label">Name of this version (only for you)</span><input className="input" maxLength={160} value={name} onChange={(e) => { setDirty(true); setName(e.target.value); }} /></label>
+      <label><span className="label">Your name</span><input className="input" maxLength={120} value={cv.name} onChange={(e) => set({ name: e.target.value })} /></label><label><span className="label">Headline</span><input className="input" maxLength={200} value={cv.headline} onChange={(e) => set({ headline: e.target.value })} /></label>
+      <label><span className="label">How to reach you, one on each line</span><textarea className="input" value={cv.contact.join("\n")} onChange={(e) => set({ contact: e.target.value.split("\n") })} /></label><label><span className="label">About</span><textarea className="input min-h-24" maxLength={2000} value={cv.about} onChange={(e) => set({ about: e.target.value })} /></label>
+      <label><span className="label">Skills, with commas between them</span><textarea className="input" value={cv.skills.join(",")} onChange={(e) => set({ skills: e.target.value.split(",") })} onBlur={() => set({ skills: cv.skills.map((s) => s.trim()).filter(Boolean) })} /></label>
+      {cv.sections.map((s, i) => <fieldset key={s.title} className="grid gap-4 border-t border-line pt-4"><legend className="sr-only">{s.title}</legend><p aria-hidden className="text-lg font-semibold">{s.title}</p>{s.entries.map((e, k) => <div key={k} className="grid gap-2"><div className="grid gap-2 sm:grid-cols-[2fr_2fr_1fr]"><input aria-label={`${s.title} ${k + 1}, title`} className="input" value={e.title} maxLength={200} onChange={(x) => entry(i, k, { title: x.target.value })} /><input aria-label={`${s.title} ${k + 1}, where`} className="input" placeholder="Where" value={e.sub} maxLength={200} onChange={(x) => entry(i, k, { sub: x.target.value })} /><input aria-label={`${s.title} ${k + 1}, when`} className="input" placeholder="When" value={e.when} maxLength={60} onChange={(x) => entry(i, k, { when: x.target.value })} /></div><textarea aria-label={`${s.title} ${k + 1}, what you did`} className="input min-h-24" value={e.lines.join("\n")} onChange={(x) => entry(i, k, { lines: x.target.value.split("\n") })} /><button type="button" className="min-h-11 justify-self-start text-sm underline underline-offset-2" onClick={() => entry(i, k, null)}>Leave out of this version</button></div>)}</fieldset>)}
+      <ErrorText error={c.error} /><div className="flex flex-wrap gap-2"><Button variant="primary" disabled={c.busy}>Save</Button>{!dirty && <Files id={v.id} />}<Button type="button" variant="ghost" className="text-bad" disabled={c.busy} onClick={async () => { if (confirm("Delete this version?") && (await c.op("cv.remove", { id: v.id }))) close(); }}>Delete</Button></div>{dirty && <p className="text-sm text-muted">Save first, then download.</p>}</Form></section>;
+}
