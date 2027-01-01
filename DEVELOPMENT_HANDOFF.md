@@ -226,3 +226,11 @@ Rules in `docs/money-and-whatsapp.md`, "Paying in parts". Migration `052_instalm
 `src/domain/week.ts`; rules in `docs/sales-engine.md`. No migration, no AI, no cost. The existing weekly briefing was extended, not doubled.
 
 Next: commission and instalments, a People department once there are real tools for it, the briefing on the owner's phone (needs live email or WhatsApp).
+
+## Studios, slice 1: the foundation (1 Jan 2027, branch `business-builder`)
+- **Spec** `docs/studios-spec.md` (owner's, v3.0). What is working, simulated or planned: `docs/studios.md`.
+- **Files** `src/lib/studios.ts` (menus and agents per studio), `src/domain/studios.ts` (switch and choice), `src/components/studio.tsx` (cards, switcher, "part of the other studio" line, settings switch), `src/app/(app)/more`, `src/app/api/system/studios`; changed: layout, nav, Arena, Settings, prefs, sign-out, roles, help.
+- **Migration** `064_studios.sql`, one nullable column. **Undo**: untick "Show two studios" in Settings; the two lines to remove it are in the migration.
+- **Tests** T13 and T14 of the spec: `tests/unit/studios.test.ts`, `tests/integration/studios.test.ts`, E2E T69. Also new for everybody: unfinished words in the Arena stay on the device until sent or signed out.
+- **Open**: no Finance, Marketing, Operations, Business Strategist, Customer Recovery or Audience Manager agents yet (pages or other agents do that work); "I'm not sure where to start" needs an AI model until Discovery exists.
+- **Next task**: slice 2, guided start (Discovery, milestones with evidence, Launchpad calendar), behind the same switch.

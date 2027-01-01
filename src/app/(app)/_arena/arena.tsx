@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Activity, Archive, Bot, Contact, Handshake, Mail, LifeBuoy, Search, ShoppingBag, Share2, Flag, Scale, Users, MessageCircle, ArrowUp, Check, Crown, ImagePlus, LoaderCircle, MessageSquare, Palette, PanelLeft, Paperclip, Plus, Send, ShieldCheck, Telescope, TrendingUp, X, AtSign, Sparkles, GitBranch, Coins, MousePointerClick } from "lucide-react";
 import { Form, ApiError, ErrorText, useAction, useApi, useApp } from "@/components/client";
 import { Badge, Button, cn } from "@/components/ui";
+import { useDraft } from "@/components/drafts";
+import { STUDIOS, type StudioId } from "@/lib/studios";
 import { Markdown } from "./markdown";
 
 type AgentKey = "commander" | "scout" | "creative" | "boost" | "tracker" | "publisher" | "guardian" | "crm" | "sales" | "mail" | "whatsapp" | "support" | "seo" | "commerce" | "affiliate";
@@ -19,7 +21,7 @@ type MentionChip = { type: string; id: string; label: string };
 type Msg = { mentions: MentionChip[]; contributions: { agent: string; kind: string; content: string }[]; id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; status: string; error: string | null; attachments: { assetId: string; name: string; sentToModel: boolean }[];
   toolEvents: { tool: string; status: string; summary?: string; error?: string; approvalId?: string; link?: string }[]; routeReason: string | null; model: string | null; providerLabel: string | null; tokens: number | null; costUsd: number | null; createdAt: string };
 export type ArenaData = {
-  tz: string; toolLabels: Record<string, string>; models: { ref: string; label: string; tier: string }[]; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
+  studio: StudioId | null; tz: string; toolLabels: Record<string, string>; models: { ref: string; label: string; tier: string }[]; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
   conversations: { id: string; title: string; updatedAt: string; lastAgent: string | null; messages: number }[];
   current: { id: string; title: string; mode: string; agent: string | null; messages: Msg[] } | null;
   approvals: { id: string; tool: string; input: unknown; reason: string; status: string }[];
@@ -75,7 +77,9 @@ export function Arena({ data }: { data: ArenaData }) {
   const router = useRouter();
   const api = useApi();
   const { csrf, workspaceId } = useApp();
-  const [input, setInput] = useState("");
+  // What someone was writing is still there after looking at another page or studio.
+  const words = useDraft(`arena:${data.current?.id ?? "new"}`, ""), input = words.value;
+  const setInput = (v: string | ((t: string) => string)) => { const t = typeof v === "function" ? v(input) : v; if (t) words.set(t); else words.reset(); };
   const [mode, setMode] = useState<Mode>("chat");
   const [modelRef, setModelRef] = useState("");
   const [team, setTeam] = useState<AgentKey[]>([]);
@@ -234,7 +238,7 @@ export function Arena({ data }: { data: ArenaData }) {
         )}
 
         <div className="flex-1 space-y-5 pb-4">
-          {messages.length === 0 && !pending ? <Welcome name={data.workspaceName} agents={data.agents} onPick={(k) => { setChoice(k); setInput(AGENT_STYLE[k].starter); taRef.current?.focus(); }} /> : null}
+          {messages.length === 0 && !pending ? <Welcome studio={data.studio} name={data.workspaceName} agents={data.agents} onPick={(k) => { setChoice(k); setInput(starterOf(k, data.studio)); taRef.current?.focus(); }} /> : null}
           {messages.map((m) => <MessageView key={m.id} m={m} approvals={data.approvals} labels={data.toolLabels} />)}
           {pending && !(pending.done && messages.length >= pending.baseCount + 2) && (
             <>
@@ -349,14 +353,15 @@ function ArchiveButton({ id }: { id: string }) {
 }
 
 const STARTERS: AgentKey[] = ["commander", "scout", "tracker", "creative"];
-function Welcome({ name, agents, onPick }: { name: string; agents: ArenaData["agents"]; onPick: (k: AgentKey) => void }) {
+const starterOf = (k: AgentKey, studio: StudioId | null) => (k === "commander" && studio ? STUDIOS[studio].plan : AGENT_STYLE[k].starter);
+function Welcome({ studio, name, agents, onPick }: { studio: StudioId | null; name: string; agents: ArenaData["agents"]; onPick: (k: AgentKey) => void }) {
   return (
     <div className="mx-auto w-full max-w-2xl py-6 sm:py-12">
-      <h2 className="text-balance text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">What should we grow for {name} today?</h2>
+      <h2 className="text-balance text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{studio ? STUDIOS[studio].ask : "What should we grow for"} {name} today?</h2>
       <p className="mt-2 text-muted">Ask the board, mention one member with @, or let a team debate it.</p>
       <ul className="mt-6 divide-y divide-line border-y border-line">
-        {agents.filter((a) => a.enabled && STARTERS.includes(a.key)).map((a) => (
-          <li key={a.key}><button type="button" onClick={() => onPick(a.key)} className="flex min-h-16 w-full items-center gap-3 py-3 text-left hover:text-ember"><AgentAvatar agent={a.key} size={32} /><span className="min-w-0"><span className="block">{AGENT_STYLE[a.key].starter}</span><span className="block text-xs text-muted">{a.name}</span></span></button></li>))}
+        {agents.filter((a) => a.enabled && (studio ? STUDIOS[studio].starters : STARTERS).includes(a.key)).map((a) => (
+          <li key={a.key}><button type="button" onClick={() => onPick(a.key)} className="flex min-h-16 w-full items-center gap-3 py-3 text-left hover:text-ember"><AgentAvatar agent={a.key} size={32} /><span className="min-w-0"><span className="block">{starterOf(a.key, studio)}</span><span className="block text-xs text-muted">{a.name}</span></span></button></li>))}
       </ul>
       <p className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm"><Link href="/briefing" className="text-ember">Read today&apos;s briefing</Link><Link href="/approvals" className="text-ember">See decisions</Link><Link href="/team" className="text-ember">Meet the whole team</Link></p>
     </div>

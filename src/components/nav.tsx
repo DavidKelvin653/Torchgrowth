@@ -2,14 +2,16 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ChartNoAxesCombined, ChevronDown, CircleHelp, Flame, LayoutGrid, LogOut, Monitor, Moon, Pin, PinOff, Rocket, Search, Sun } from "lucide-react";
-import { ACCOUNT_PAGES, ALL_PAGES, AREAS, QUICK_ACTIONS, areaOf, isActive, type Area } from "@/lib/nav-map";
+import { Bot, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardList, Compass, Flame, Handshake, LayoutGrid, LogOut, Monitor, Moon, PenLine, Pin, PinOff, Rocket, Search, Sun } from "lucide-react";
+import { ACCOUNT_PAGES, ALL_PAGES, QUICK_ACTIONS, isActive, type Area } from "@/lib/nav-map";
+import { STUDIOS, areaIn, areasFor, homeStudio } from "@/lib/studios";
 import { cn } from "./ui";
-import { useApi } from "./client";
+import { useApi, useApp } from "./client";
+import { OtherStudio } from "./studio";
 import { useSignOut } from "./drafts";
 import { startTour } from "./tour";
 
-const ICON: Record<string, typeof Flame> = { arena: Flame, growth: Rocket, workspace: LayoutGrid, insights: ChartNoAxesCombined, agents: Bot };
+const ICON: Record<string, typeof Flame> = { arena: Flame, growth: Rocket, workspace: LayoutGrid, insights: ChartNoAxesCombined, agents: Bot, discover: Compass, create: PenLine, launchpad: Rocket, board: ChartNoAxesCombined, sales: Handshake, operations: ClipboardList, more: LayoutGrid };
 const OPEN_PALETTE = "torch:palette";
 const PINS_CHANGED = "torch:pins";
 export const openPalette = () => window.dispatchEvent(new Event(OPEN_PALETTE));
@@ -22,12 +24,12 @@ export function HelpLink({ always = false }: { always?: boolean }) {
 /** Desktop and tablet: five destinations, then the owner's pins. */
 export function SideNav({ pins, decisions }: { pins: string[]; decisions: number }) {
   const path = usePathname();
-  const area = areaOf(path);
+  const { studio = null } = useApp(), area = areaIn(studio, path);
   const live = usePins(pins);
   const pinned = live.map((h) => ALL_PAGES.find((p) => p.href === h)).filter((p) => p !== undefined);
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
-      {AREAS.map((a) => { const I = ICON[a.id]!; const on = area?.id === a.id; return (
+      {areasFor(studio).map((a) => { const I = ICON[a.id]!; const on = area?.id === a.id; return (
         <Link key={a.id} href={a.home} aria-current={on ? "page" : undefined} title={a.label}
           className={cn("relative flex min-h-11 items-center gap-3 rounded-[12px] px-3 text-[15px] font-medium text-muted transition-colors hover:bg-white/[.05] hover:text-fg md:justify-center lg:justify-start", on && "bg-white/[.07] text-fg")}>
           {on && <span aria-hidden className="absolute inset-y-2.5 left-0 w-[3px] rounded-full bg-ember" />}
@@ -60,8 +62,8 @@ export function AreaTabs({ pins }: { pins: string[] }) {
   const path = usePathname();
   const api = useApi();
   const live = usePins(pins);
-  const area = areaOf(path);
-  if (!area || path === "/") return null;
+  const { studio = null } = useApp(), area = areaIn(studio, path);
+  if (!area) return <OtherStudio />; if (path === "/") return null;
   const current = area.pages.find((p) => isActive(path, p.href));
   const pinned = current ? live.includes(current.href) : false;
   const toggle = async () => {
@@ -128,6 +130,7 @@ type Row = { key: string; label: string; detail: string; href: string; group: st
 export function CommandPalette() {
   const api = useApi();
   const router = useRouter();
+  const { studio = null } = useApp();
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState("");
   const [hits, setHits] = useState<Row[]>([]);
@@ -153,10 +156,12 @@ export function CommandPalette() {
     const t = term.trim().toLowerCase();
     const has = (...x: string[]) => !t || x.some((v) => v.toLowerCase().includes(t));
     const actions = QUICK_ACTIONS.filter((a) => has(a.label)).map((a) => ({ key: `a:${a.label}`, label: a.label, detail: a.hint, href: a.href, group: "Actions" }));
-    const pages = ALL_PAGES.filter((p) => has(p.label, p.hint, p.area)).map((p) => ({ key: `p:${p.href}`, label: p.label, detail: t ? p.hint : p.area, href: p.href, group: "Go to" }));
+    // Pages of the studio first, under the names they have there. The others can still be found.
+    const named = ALL_PAGES.map((p) => { const a = studio ? areaIn(studio, p.href) : undefined, other = studio && homeStudio(studio, p.href); return { ...p, label: a?.pages.find((x) => x.href === p.href)?.label ?? p.label, known: p.label, area: a?.label ?? (other ? STUDIOS[other].name : p.area), last: Boolean(other) }; }).sort((a, b) => Number(a.last) - Number(b.last));
+    const pages = named.filter((p) => has(p.label, p.known, p.hint, p.area)).map((p) => ({ key: `p:${p.href}`, label: p.label, detail: t && !p.last ? p.hint : p.area, href: p.href, group: "Go to" }));
     const help = t.length >= 3 ? [{ key: "help", label: `Help with “${term.trim()}”`, detail: "Help guide", href: `/help?q=${encodeURIComponent(term.trim())}`, group: "Help" }] : [];
     return [...actions, ...(t.length >= 2 ? hits : []), ...pages].slice(0, 39).concat(help);
-  }, [term, hits]);
+  }, [term, hits, studio]);
   if (!open) return null;
   const go = (r?: Row) => { if (!r) return; close(); router.push(r.href); };
   return (
@@ -203,11 +208,11 @@ function ThemePicker() {
 /** Mobile: the same five destinations. */
 export function BottomNav({ decisions }: { decisions: number }) {
   const path = usePathname();
-  const area = areaOf(path);
+  const { studio = null } = useApp(), area = areaIn(studio, path);
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-      {AREAS.map((a) => { const I = ICON[a.id]!; const on = area?.id === a.id; return (
-        <Link key={a.id} href={a.home} aria-current={on ? "page" : undefined} className={cn("relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted", on && "text-fg")}>
+      {areasFor(studio).map((a) => { const I = ICON[a.id]!; const on = area?.id === a.id; return (
+        <Link key={a.id} href={a.home} aria-current={on ? "page" : undefined} className={cn("relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 text-center text-[11px] font-medium leading-tight text-muted", on && "text-fg")}>
           <I size={21} aria-hidden className={on ? "text-ember" : undefined} />{a.label}
           {a.id === "arena" && decisions > 0 && <span className="absolute right-[calc(50%-20px)] top-2 size-2 rounded-full bg-ember" aria-label={`${decisions} decisions waiting`} />}
         </Link>); })}

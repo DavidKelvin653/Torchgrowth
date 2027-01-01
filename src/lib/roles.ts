@@ -26,7 +26,7 @@ const at = (p: string) => new RegExp(`^/api/${p}$`);
 /** About the signed-in person, not a brand. */
 export const PERSONAL = [at("auth/logout"), at("prefs"), at("workspaces/select"), at("team/accept"), at("errors")];
 /** Affects the whole installation: only its owner. */
-export const INSTALLATION = [at("system/stop"), at("hosting"), at("workspaces"), at("signup"), at("plans"), at("ai/builtin"), at("templates/review"), at("help/desk"), at("system/(backup|health|privacy)")];
+export const INSTALLATION = [at("system/stop"), at("hosting"), at("workspaces"), at("signup"), at("plans"), at("ai/builtin"), at("templates/review"), at("help/desk"), at("system/(backup|health|privacy|studios)")];
 
 export const RULES: Rule[] = [
   { path: at(`team(/${id})?`), need: "owner" }, { path: at("autonomy"), need: "owner" }, { path: at(`workspaces/${id}`), need: "owner" },

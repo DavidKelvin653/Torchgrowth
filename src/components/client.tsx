@@ -1,10 +1,11 @@
 "use client";
+import type { StudioId } from "@/lib/studios";
 import { createContext, useCallback, useContext, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { isOnce } from "@/lib/once-paths";
 import { actionKey } from "@/lib/phone";
 
-type Ctx = { user: string; csrf: string; workspaceId: string | null; tz: string };
+type Ctx = { user: string; csrf: string; workspaceId: string | null; tz: string; /** Which studio is open, or null while there are none or nothing is chosen. */ studio?: StudioId | null };
 const AppCtx = createContext<Ctx>({ user: "", csrf: "", workspaceId: null, tz: "Africa/Lagos" });
 
 export function AppProvider({ value, children }: { value: Ctx; children: React.ReactNode }) {

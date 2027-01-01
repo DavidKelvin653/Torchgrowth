@@ -1,0 +1,53 @@
+"use client";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
+import { readDraft, saveDraft } from "@/lib/phone";
+import { BriefcaseBusiness, Rocket } from "lucide-react";
+import { STUDIOS, STUDIO_IDS, areaIn, homeStudio, type StudioId } from "@/lib/studios";
+import { Button, cn } from "./ui";
+import { ErrorText, useAction, useApi, useApp, useReady } from "./client";
+
+const ICONS = { growth: Rocket, business: BriefcaseBusiness };
+/** Where someone was in each studio, on this device and for this brand only. */
+function useOpenStudio() {
+  const api = useApi(), router = useRouter(), path = usePathname(), { user, workspaceId, studio } = useApp(), { run, busy, error } = useAction();
+  const key = (s: StudioId) => `torch:view:${user}:${workspaceId}:${s}`;
+  const open = (to: StudioId, remember?: boolean, stay = false) => void run(async () => {
+    let last = "/";
+    try { if (studio && areaIn(studio, path)) sessionStorage.setItem(key(studio), path + window.location.search); last = sessionStorage.getItem(key(to)) ?? "/"; } catch { /* storage is off: start in the Arena */ }
+    await api("/api/prefs", { body: { studio: to, ...(remember === undefined ? {} : { studioNext: remember }) } });
+    if (!stay && last !== path + window.location.search) router.push(last);
+    router.refresh();
+  });
+  return { open, busy, error };
+}
+
+/** Always in the header. Switching changes the menus: the brand, its records and everybody's rights stay the same. */
+export function StudioSwitch({ className }: { className?: string }) {
+  const { studio } = useApp(), { open, busy, error } = useOpenStudio(), ready = useReady(); if (!studio) return null;
+  return <div className={className}><div role="group" aria-label="Studio" inert={!ready} className="grid grid-cols-2 gap-1 rounded-[12px] bg-elevated p-1">
+    {STUDIO_IDS.map((s) => { const I = ICONS[s]; return <button key={s} type="button" disabled={busy} aria-pressed={studio === s} onClick={() => { if (s !== studio) open(s); }} className={cn("flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3 text-sm font-medium text-muted", studio === s && "bg-surface text-fg shadow")}><I size={16} aria-hidden className={studio === s ? "text-ember" : undefined} />{STUDIOS[s].name.replace(" Studio", "")}<span className="sr-only"> Studio</span></button>; })}</div><ErrorText error={error} /></div>;
+}
+
+/** A link from elsewhere opens every page in any studio. This says where the page belongs. */
+export function OtherStudio() {
+  const { studio } = useApp(), path = usePathname(), { open, busy, error } = useOpenStudio(), other = studio && homeStudio(studio, path); if (!other) return null;
+  return <div className="mb-6 border-b border-line pb-3"><p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted">This page is part of {STUDIOS[other].name}.<Button type="button" size="sm" disabled={busy} onClick={() => open(other, undefined, true)}>Switch to it</Button></p><ErrorText error={error} /></div>;
+}
+
+/** Written in the Arena for the person to send, so nothing is asked of a model before they want it. */
+const UNSURE = "I'm not sure where to start. Ask me a few short questions about my interests, skills, time and money. Then suggest one small first step.";
+
+export function StudioChoice({ name }: { name: string }) {
+  const { user, workspaceId } = useApp(), unsure = () => { const k = `${user}:${workspaceId}:arena:new`; if (!readDraft(k)) saveDraft(k, UNSURE); open("growth", next); };
+  const { open, busy, error } = useOpenStudio(), ready = useReady(), [next, setNext] = useState(false);
+  return <div className="mx-auto w-full max-w-4xl py-6 sm:py-14"><h1 className="text-balance text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">Where do you want to work?</h1><p className="mt-2 text-muted">Both open {name}, with the same agents and records. You can switch at any time.</p>
+    <div inert={!ready} className="mt-8 grid gap-4 sm:grid-cols-2">{STUDIO_IDS.map((s) => { const x = STUDIOS[s], I = ICONS[s]; return <button key={s} type="button" disabled={busy} onClick={() => open(s, next)} className="group flex min-h-44 flex-col rounded-[18px] border border-line bg-surface p-6 text-left transition-colors hover:border-ember/60 disabled:opacity-60 sm:min-h-64"><I size={28} className="text-ember" aria-hidden /><span className="mt-4 block text-2xl font-semibold tracking-tight">{x.name}</span><span className="mt-1 block text-muted">{x.about}</span><span className="mt-auto block pt-5 font-medium text-ember">{x.open}</span></button>; })}</div>
+    <p className="mt-5"><button type="button" disabled={busy || !ready} onClick={unsure} className="min-h-11 text-left font-medium text-ember">I&apos;m not sure where to start</button></p>
+    <label className="mt-2 flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" className="size-5" checked={next} onChange={(e) => setNext(e.target.checked)} />Open the same one next time</label><ErrorText error={error} /></div>;
+}
+
+export function StudiosPreview({ on }: { on: boolean }) {
+  const api = useApi(), router = useRouter(), { run, busy, error } = useAction();
+  return <><label className="flex items-start gap-3"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={on} onChange={(e) => { const to = e.target.checked; void run(async () => { await api("/api/system/studios", { body: { on: to } }); router.refresh(); }); }} /><span><span className="block font-medium">Show two studios</span><span className="block text-sm text-muted">Everybody here chooses between Growth Studio and Business Studio. Only the menus change. Switch it off and the menus are as before.</span></span></label><ErrorText error={error} /></>;
+}

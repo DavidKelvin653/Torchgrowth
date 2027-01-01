@@ -8,6 +8,8 @@ import { AreaTabs, BottomNav, CommandPalette, HelpLink, ProfileMenu, SearchTrigg
 import { Badge } from "@/components/ui";
 import { Tour } from "@/components/tour";
 import { ROLE_INFO } from "@/lib/roles";
+import { StudioSwitch } from "@/components/studio";
+import { currentStudio } from "@/domain/studios";
 import { setupOf, steps } from "@/domain/setup";
 import { planNotice, planOf } from "@/domain/plans";
 import { LogoutButton } from "./logout-button";
@@ -39,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main className="mx-auto max-w-[1280px] px-4 pb-16 pt-6 sm:px-6">{children}</main>
     </AppProvider>
   );
+  const { studio } = ws ? await currentStudio(user.id) : { studio: null };
   const worker = await workerStatus();
   const unread = ws ? await q1<{ n: number }>(`SELECT count(*)::int n FROM notifications WHERE workspace_id=$1 AND read_at IS NULL`, [ws.id]) : null;
   const stop = await q1<{ value: { stopped: boolean } }>(`SELECT value FROM system_settings WHERE key='global_stop'`);
@@ -54,7 +57,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const daysLeft = project ? Math.ceil((project.launch_at.getTime() - Date.now()) / 86400_000) : 0;
   const workerBadge = worker.state === "online" ? <Badge tone="ok">● Worker online · up {formatUptime(worker.startedAt)}</Badge> : worker.state === "offline" ? <Badge tone="bad">● Worker offline</Badge> : <Badge tone="warn">● Worker not started</Badge>;
   return (
-    <AppProvider value={{ user: user.id, csrf: user.csrfToken, workspaceId: ws?.id ?? null, tz: ws?.timezone ?? "Africa/Lagos" }}>
+    <AppProvider value={{ user: user.id, csrf: user.csrfToken, workspaceId: ws?.id ?? null, tz: ws?.timezone ?? "Africa/Lagos", studio }}>
       <div className="md:grid md:grid-cols-[76px_1fr] lg:grid-cols-[232px_1fr]">
         <aside className="sidebar sticky top-0 hidden h-dvh flex-col gap-5 overflow-y-auto border-r border-white/[.06] p-3 md:flex lg:p-4">
           <div className="hidden lg:block"><Logo /></div>
@@ -89,6 +92,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-white/[.06] bg-bg/85 px-4 py-2.5 backdrop-blur sm:gap-3 sm:px-6">
             <div className="md:hidden"><Logo compact /></div>
             {workspaces.length > 0 && <div className="lg:hidden"><WorkspaceSwitcher workspaces={workspaces} current={ws?.id ?? null} /></div>}
+            <StudioSwitch className="hidden shrink-0 lg:block" />
             <div className="hidden flex-1 lg:block"><SearchTrigger /></div>
             <div className="ml-auto flex items-center gap-2">
               <div className="lg:hidden"><SearchTrigger /></div>
@@ -103,6 +107,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <ProfileMenu email={user.email} role={ws ? ROLE_INFO[ws.role].label : "Owner"} />
             </div>
           </header>
+          <StudioSwitch className="px-4 pt-3 sm:px-6 lg:hidden" />
           <Connection />
           <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-4 sm:px-6 md:pb-10"><AreaTabs pins={pins} />{notice && <p className="mb-4 rounded-[10px] border border-line px-3 text-sm"><Link href="/plan" className="flex min-h-11 items-center underline underline-offset-2">{notice}</Link></p>}{children}</main>
         </div>

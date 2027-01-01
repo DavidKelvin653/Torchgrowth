@@ -1748,7 +1748,45 @@ test("T44: someone with the Own customers role reaches only the chats given to t
   await ctx.close();
 });
 
-const PAGES = ["/", "/templates", "/templates?v=mine", "/templates?v=review", "/builder", "/plan", "/plan?v=plans", "/plan?v=codes", "/plan?v=settings", "/start", "/import", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
+test("T69: two studios, one brand: choose, switch and come back to the same words, on a phone and a computer", async ({ browser }) => {
+  const on = (v: boolean) => sql(`INSERT INTO system_settings(key, value) VALUES ('studios', $1) ON CONFLICT (key) DO UPDATE SET value=$1`, [JSON.stringify({ on: v })]);
+  const counts = () => sql(`SELECT (SELECT count(*)::int FROM workspaces) w, (SELECT count(*)::int FROM workspace_members) m, (SELECT count(*)::int FROM campaigns) c, (SELECT count(*)::int FROM social_connections) a`);
+  const before = await counts();
+  try {
+    for (const size of [{ width: 320, height: 640 }, { width: 1280, height: 900 }]) {
+      const phone = size.width < 768, ctx = await browser.newContext({ viewport: size }), page = await ctx.newPage(); await login(page);
+      const main = page.getByRole("navigation", { name: "Main" }).filter({ visible: true }), pick = page.getByRole("group", { name: "Studio" }).filter({ visible: true });
+      await on(false); await page.goto("/settings"); await expect(pick).toHaveCount(0);
+      await page.getByRole("switch", { name: /Show two studios/ }).click(); await expect(page.getByRole("switch", { name: /Show two studios/ })).toBeChecked();
+      await page.goto("/"); await expect(page.getByRole("heading", { name: "Where do you want to work?" })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+      const cards = [page.getByRole("button", { name: /Open Growth Arena/ }), page.getByRole("button", { name: /Open Business Arena/ })], [a, b] = [(await cards[0]!.boundingBox())!, (await cards[1]!.boundingBox())!];
+      if (phone) expect(b.y).toBeGreaterThanOrEqual(a.y + a.height); else { expect(b.y).toBe(a.y); expect(b.x).toBeGreaterThan(a.x); }
+      // With the keyboard alone: the whole card is one button.
+      await cards[0]!.focus(); await page.keyboard.press("Enter"); await expect(page.getByRole("heading", { name: /^What should we grow for/ })).toBeVisible();
+      for (const label of ["Arena", "Discover", "Create", "Launchpad", "More"]) await expect(main.getByRole("link", { name: label, exact: true })).toBeVisible();
+      await expect(main.getByRole("link", { name: "Sales", exact: true })).toHaveCount(0);
+      if (phone) expect((await page.locator("header").first().boundingBox())!.height).toBeLessThan(80);
+      const box = page.locator("textarea").first(); await box.fill("Half a thought about my launch");
+      await page.goto("/calendar"); await pick.getByRole("button", { name: "Business Studio" }).click();
+      await expect(page.getByRole("heading", { name: /^What needs attention at/ })).toBeVisible(); await expect(box).toHaveValue("Half a thought about my launch");
+      await main.getByRole("link", { name: "Sales", exact: true }).click(); await expect(page).toHaveURL(/\/sales/);
+      // Back to where I was in the other one, and a link to any page still opens it.
+      await pick.getByRole("button", { name: "Growth Studio" }).click(); await expect(page).toHaveURL(/\/calendar/);
+      await page.goto("/orders"); await expect(page.getByText("This page is part of Business Studio.")).toBeVisible(); await page.getByRole("button", { name: "Switch to it" }).click();
+      await expect(page.getByText("This page is part of Business Studio.")).toHaveCount(0); await expect(page).toHaveURL(/\/orders/);
+      for (const studio of ["Business Studio", "Growth Studio"]) for (const path of ["/", "/more"]) {
+        await page.goto(path); if (await pick.getByRole("button", { name: studio }).getAttribute("aria-pressed") !== "true") { await pick.getByRole("button", { name: studio }).click(); await expect(pick.getByRole("button", { name: studio })).toHaveAttribute("aria-pressed", "true"); await page.goto(path); }
+        await page.addStyleTag({ content: "* { font-family: \"DejaVu Sans\", Verdana, sans-serif !important; letter-spacing: .03em; }" });
+        expect(await page.evaluate(() => Math.max(document.documentElement.scrollWidth - window.innerWidth, ...[...document.querySelectorAll<HTMLElement>("nav[aria-label=Main] a")].filter((e) => e.offsetParent !== null || e.getBoundingClientRect().height > 0).map((e) => e.scrollWidth - e.clientWidth))), `${studio} ${path}`).toBeLessThanOrEqual(1);
+      }
+      await on(false); await page.goto("/"); await expect(main.getByRole("link", { name: "Workspace", exact: true })).toBeVisible(); await page.locator("textarea").first().fill(""); await ctx.close();
+    }
+    expect(await counts()).toEqual(before);
+  } finally { await on(false); await sql(`UPDATE user_prefs SET studio=NULL`); }
+});
+
+const PAGES = ["/", "/templates", "/templates?v=mine", "/templates?v=review", "/builder", "/plan", "/plan?v=plans", "/plan?v=codes", "/plan?v=settings", "/start", "/import", "/more", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });

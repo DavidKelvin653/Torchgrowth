@@ -1,9 +1,12 @@
 import { requireWs } from "@/lib/page";
 import { q, q1 } from "@/lib/db";
 import { getConversation, listConversations } from "@/agents/conversations";
-import { AGENTS, AGENT_KEYS } from "@/agents/registry";
+import { AGENTS, AGENT_KEYS, type AgentKey } from "@/agents/registry";
 import { TOOLS } from "@/agents/tools";
 import "@/agents/tools-ops";
+import { StudioChoice } from "@/components/studio";
+import { currentStudio } from "@/domain/studios";
+import { STUDIOS } from "@/lib/studios";
 import { catalogue } from "@/ai/gateway";
 import { Arena, type ArenaData } from "./_arena/arena";
 
@@ -11,8 +14,9 @@ export const metadata = { title: "Arena" };
 
 /** Torch Arena: the chat-first home. All data is real; nothing is generated until the owner sends a message. */
 export default async function ArenaPage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
-  const { ws } = await requireWs();
-  const sp = await searchParams;
+  const { ws, user } = await requireWs();
+  const sp = await searchParams, { on, studio } = await currentStudio(user.id);
+  if (on && !studio && !sp.c) return <StudioChoice name={ws.name} />;
   const conversations = await listConversations(ws.id);
   const selectedId = sp.c && /^[0-9a-f-]{36}$/.test(sp.c) && conversations.some((c) => c.id === sp.c) ? sp.c : null;
   const current = selectedId ? await getConversation(ws.id, selectedId) : null;
@@ -38,6 +42,8 @@ export default async function ArenaPage({ searchParams }: { searchParams: Promis
   const intel = await q1<{ clicks: number; conversions: number }>(
     `SELECT (SELECT count(*)::int FROM link_clicks c JOIN tracked_links l ON l.id=c.link_id WHERE l.workspace_id=$1 AND c.device <> 'bot' AND c.clicked_at > now() - interval '7 days') clicks,
             (SELECT count(*)::int FROM conversions WHERE workspace_id=$1 AND occurred_at > now() - interval '7 days') conversions`, [ws.id]);
+  // The studio's own agents first; nobody is taken away.
+  const first = studio ? STUDIOS[studio].agents : AGENT_KEYS, place = (k: AgentKey) => (first.includes(k) ? first.indexOf(k) : first.length + AGENT_KEYS.indexOf(k));
   const data: ArenaData = {
     activeMission: activeMission ?? null,
     usage: { tokens: usage?.tokens ?? 0, costUsd: usage?.cost ? Number(usage.cost) : 0, tokenLimit: usage?.daily_token_limit ?? null, costLimitUsd: usage?.daily_cost_limit_usd ? Number(usage.daily_cost_limit_usd) : null },
@@ -57,7 +63,8 @@ export default async function ArenaPage({ searchParams }: { searchParams: Promis
     approvals: approvals.map((a) => ({ id: a.id, tool: a.tool, input: a.input, reason: a.reason, status: a.status })),
     pendingApprovals: pendingTotal?.n ?? 0,
     missions: { active: missions?.active ?? 0, paused: missions?.paused ?? 0 },
-    agents: AGENT_KEYS.map((k) => {
+    studio,
+    agents: [...AGENT_KEYS].sort((a, b) => place(a) - place(b)).map((k) => {
       const act = activity.find((a) => a.agent === k);
       return { key: k, name: AGENTS[k].name, role: AGENTS[k].role, enabled: !disabled.some((d) => d.agent === k), lastActive: act?.last_at.toISOString() ?? null, calls24h: act?.calls ?? 0, working: Boolean(act?.working) };
     }),
