@@ -4,6 +4,9 @@ import { q } from "@/lib/db";
 import { listBots } from "@/domain/bots/runtime";
 import { BOTS } from "@/domain/bots/registry";
 import { Card, CapabilityBadge, PageHeader, fmtDate } from "@/components/ui";
+import { listenOn } from "@/listen/listen";
+import { Button } from "@/components/ui";
+import Link from "next/link";
 import { BotControls } from "./controls";
 
 export const metadata = { title: "Tracking Bots" };
@@ -17,7 +20,7 @@ export default async function BotsPage() {
   const avail = await Promise.all(bots.map((b) => BOTS[b.bot].availability(ws.id)));
   return (
     <>
-      <PageHeader title="Tracking Bots" subtitle="Ten lightweight bots on the server worker. Each runs on its own schedule, keeps its state and logs every run. They read and analyse; they never publish, spend, like, follow or comment." />
+      <PageHeader title="Tracking Bots" subtitle="Ten lightweight bots on the server worker. Each runs on its own schedule, keeps its state and logs every run. They read and analyse; they never publish, spend, like, follow or comment." action={(await listenOn()) ? <Button asChild><Link href="/listen">Open Listening</Link></Button> : undefined} />
       <div className="grid gap-4 xl:grid-cols-2">
         {bots.map((b, i) => {
           const def = BOTS[b.bot];

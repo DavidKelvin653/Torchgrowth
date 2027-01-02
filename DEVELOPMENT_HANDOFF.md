@@ -274,3 +274,10 @@ Next: commission and instalments, a People department once there are real tools 
 - **Rule to keep**: contact details and the private brief leave the database only for an accepted introduction. A block is checked in every list and every action, in both directions.
 - **Working**: everything in `docs/studios.md`, "Member network". **Planned**: groups, events, partner offers, live partners.
 - **Next task**: the Tracker workstream, sections 1 to 8 of `docs/studios-spec.md`.
+
+## Tracker workstream, phase 1: Listening (2 Jan 2027, branch `business-builder`)
+- **Files** `src/listen/rules.ts` (labels, scores, checks of a text), `read.ts` (one public page), `listen.ts` (everything stored), `fixtures.ts` (made-up example), `/listen`, `/api/listen`, `/api/system/listen`, worker task `listen_tick` (hourly), agent tool `listening` (read only).
+- **Migration** 071, six tables, undo line at its top. `spend_cap` can only be 0.
+- **Rule to keep**: nothing in `src/listen` imports anything that publishes, sends or spends. A yes belongs to one hash of text, place, name, day and cost.
+- **Working, simulated, planned, and the state of T01 to T12**: `docs/studios.md`, "Listening".
+- **Next task**: phase 2 needs a connected source and account from the owner. Until then: outcomes with consent (T09) and the Partnership handoff (T07).

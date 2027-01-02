@@ -148,4 +148,25 @@ Slice 5, careers (T27 onwards, "First usable slice" in the spec): career start, 
 
 **Not done**: groups, events, mentoring records, partner redemptions, a second moderator besides the owner, an appeal inside Torch (support instead), news by phone or email when somebody asks (the morning briefing says it). **Before opening it to real people**: terms of use and somebody who checks every day. **Undo**: first line of migration 070.
 
-**Next**: the Tracker workstream (T01 to T12).
+**Next**: built, see "Listening" below.
+
+## Listening (Tracker workstream, phase 1)
+`/listen`, code in `src/listen`, migration 071, one switch "Open Listening" in Settings, off at first. Opened from the Bots page.
+
+- **In**: links that a person pastes (each public page read once), pasted text, a person's own numbers, and once an hour what the business's own bots found. Reddit, X, YouTube, LinkedIn and others that close their pages to programs are never read: the person pastes the text. Torch does not search the internet.
+- **Sorting**: fixed rules give the ten labels and five scores with a reason each (weights 6, 5, 4, 3, 2). The same page or words count once; nearly the same words join one card, and a person can take them apart. No model is asked.
+- **Answer**: a free starting text with gaps to fill in, or Creative writes it when the person taps (uses the AI budget). Fixed checks stop a yes for: unread or forbidding rules of the place, too little evidence, unproven or strong claims, a hidden tie to the product, brackets left over, phone numbers and email addresses, any cost, a person who is not to be contacted, a paused mission.
+- **Yes**: a manager's, for one exact text, place, name, day and cost, for seven days. Any change takes it back. Torch has no way to post: the person posts it and says so. "Not sure" has to be looked up before the text can be approved again. One answer for each card, held by the database.
+- **Agents**: Commander, Scout, Creative and Tracker can read the best cards (`listening`), with strangers' words marked as data. They cannot approve or record.
+- **Time**: texts of strangers are emptied after 90 days (7 to 365), or at once when a person says they were deleted at their source.
+
+| Test | State |
+|---|---|
+| T01, T02, T06, T08, T10, T11 | PASS in automatic tests |
+| T03 | PASS for closed, private, busy, missing and empty pages. Expired credentials do not arise: no account is connected |
+| T04, T05 | PASS for the yes and for the record of what a person posted. Posting through a provider is NOT BUILT, so a provider's timeout was not tested |
+| T07 | PASS for the block by name, one answer only and no cost. Handing creators to the Partnership agent is NOT BUILT |
+| T09 | PART: 6%, duplicates and unknown visitors. Consent, a seven-day window and unmatched events are NOT BUILT |
+| T12 | PASS: the full suites ran with it |
+
+**Simulated**: the example mission, twelve made-up things for the ten jobs. **Phase 2 and 3, not built**: a connected source, posting through an account, Partnership handoff, experiments, measured outcomes, digests, quiet hours. They need accounts that only the owner can connect. **The TorchForge pilot has not begun.** **Undo**: second line of migration 071.

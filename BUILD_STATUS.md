@@ -4,6 +4,7 @@ Last updated: 17 Dec 2026 (session 8: MVP 4 Phases A–D, Facebook Pages + TikTo
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
+Branch business-builder, Listening, phase 1 of the Tracker workstream (2 Jan 2027): unit and integration 1142 PASS, browser 63 PASS (T76 new), build PASS; closed until the owner opens it; it posts nothing; no source or account connected; KI-1, KI-2 and KI-3 open; Yes tests NOT PASSED
 Branch business-builder, member network and help elsewhere, slice 7 of docs/studios-spec.md (2 Jan 2027): unit and integration 1122 PASS, browser 62 PASS (T75 new), build PASS; both closed until the owner opens them; no partner connected; no real members; KI-1, KI-2 and KI-3 open; Yes tests NOT PASSED
 Branch business-builder, widgets inside Torch and sharing from other apps, slice 6 of docs/studios-spec.md (1 Jan 2027): unit+integration 1109 PASS in one full run, E2E 61 PASS in one full run, lint, types and build PASS; the commit before it failed one TorchRise check on GitHub, a real fault that is repaired here; no home-screen widget or floating shortcut (they need a native app); not tried on a real phone; only with the studios switch; KI-1, KI-2 and KI-3 open; Yes tests NOT PASSED
 Branch business-builder, careers, slice 5 of docs/studios-spec.md with the professional tools (1 Jan 2027): unit+integration 1099 PASS in one full run, E2E 60 PASS in one full run, lint, types and build PASS; pages of other sites and the AI coach's model were pretended; not tried with a real model, a real microphone or a real phone; coaching credits at 0; only with the studios switch; KI-1, KI-2 and KI-3 open; Yes tests NOT PASSED
@@ -194,4 +195,4 @@ Automatic tests only. Nothing here was tried by real members or on a real phone,
 | Careers and professional tools | T27 to T33, T39 | DONE; voice on a real phone and the AI coach with a real model PENDING |
 | Widgets inside Torch, sharing | T36, T37, T38 | DONE as a page; real home-screen widgets and the floating shortcut NOT BUILT (need a native app), real phone PENDING |
 | Member network, partner handoffs | T34, T35 | DONE, closed by default; groups, events, partner offers and live partners NOT BUILT |
-| Tracker workstream | T1 to T12 | NOT BUILT |
+| Tracker workstream | T01 to T12 | PHASE 1 DONE (Listening), closed by default; T07 and T09 in part; connected sources, posting, measured outcomes and digests NOT BUILT |

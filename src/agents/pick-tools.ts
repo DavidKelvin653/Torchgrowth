@@ -46,6 +46,7 @@ const TOPICS: [RegExp, string[]][] = [
   [/\bbots?\b|tracking|track(er)?\b/, ["bots_status", "bot_findings", "bot_run", "bot_configure", "create_tracked_link"]],
   [/competitor|trend|market|audience|niche|research|what are people/, ["bot_findings", "audience_insights", "growth_intelligence", "growth_insights", "post_performance"]],
   [/experiment|a\/b|test two|try two/, ["create_experiment", "list_experiments", "growth_insights"]],
+  [/listening|discussion|forum|what (do|are) people (say|ask)|mention/, ["listening"]],
   [/shared mission|may we promote|can (we|i) (promote|advertise)|eligible/, ["shared_missions"]],
   [/launch|pre-?order|waiting list/, ["create_launch", "plan_launch", "draft_launch_milestone", "launch_report", "list_campaigns"]],
   [/campaign/, ["list_campaigns", "campaign_intelligence", "pause_campaign", "mail_campaign_report", "wa_campaign_report"]],

@@ -53,6 +53,12 @@ export function NetworkSwitches({ members, helpers }: { members: boolean; helper
   return <div className="mt-5 grid gap-3 border-t border-line pt-4"><label className="flex items-start gap-3"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={members} onChange={(e) => set({ members: e.target.checked, helpers })} /><span><span className="block font-medium">Open the member network</span><span className="block text-sm text-muted">Members can write requests and ask for introductions. You check first requests, suspicious ones and reports, so open it only if somebody looks every day.</span></span></label><label className="flex items-start gap-3"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={helpers} onChange={(e) => set({ members, helpers: e.target.checked })} /><span><span className="block font-medium">Show “Help elsewhere”</span><span className="block text-sm text-muted">TorchForge, Infarate and others, with a text to take there. Torch is not connected to them and sends nothing.</span></span></label><ErrorText error={error} /></div>;
 }
 
+/** Listening reads what people say about a subject and prepares answers. It posts nothing. */
+export function ListenSwitch({ on }: { on: boolean }) {
+  const api = useApi(), router = useRouter(), { run, busy, error } = useAction();
+  return <><label className="mt-5 flex items-start gap-3 border-t border-line pt-4"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={on} onChange={(e) => void run(async () => { await api("/api/system/listen", { body: { on: e.target.checked } }); router.refresh(); })} /><span><span className="block font-medium">Open Listening</span><span className="block text-sm text-muted">Torch ranks discussions that people paste or that the trackers found, and prepares an answer. It posts nothing by itself.</span></span></label><ErrorText error={error} /></>;
+}
+
 /** How many AI coaching credits may be given out on the career pages, over everybody. The AI cost is paid by each person's own business. */
 export function CareerCredits({ cap, given }: { cap: number; given: number }) {
   const api = useApi(), router = useRouter(), { run, busy, error } = useAction(), [n, setN] = useState(String(cap));

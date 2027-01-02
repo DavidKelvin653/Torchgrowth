@@ -10,7 +10,7 @@ const TEXT: [table: string, plain: string[], json: string[]][] = [
   ["messages", ["content"], ["tool_events", "contributions", "attachments"]], ["conversations", ["title", "summary"], []], ["notifications", ["message"], []],
   ["agent_tool_calls", ["error"], ["input", "result"]], ["agent_approvals", ["reason"], ["input", "result"]], ["missions", ["title", "objective", "outcome", "last_error"], []],
   ["mission_tasks", ["title", "instructions", "result", "error"], ["tool_events"]], ["mission_reports", ["outcome"], []], ["workflow_steps", ["title", "error"], ["input", "output"]],
-  ["briefings", [], ["data"]], ["proposals", ["title", "discovered", "prepared", "why", "owner_note"], ["evidence", "action", "result"]], ["joint_ideas", ["body"], []], ["path_events", ["detail"], []], ["rise_entries", ["text"], []], ["rise_occurrences", ["text"], []], ["path_steps", ["work", "blocker"], []], ["bot_findings", ["title", "detail"], ["data"]],
+  ["briefings", [], ["data"]], ["proposals", ["title", "discovered", "prepared", "why", "owner_note"], ["evidence", "action", "result"]], ["joint_ideas", ["body"], []], ["path_events", ["detail"], []], ["listen_signals", ["title", "body"], []], ["listen_cards", ["title", "note", "person"], []], ["listen_drafts", ["body"], []], ["listen_decisions", ["why"], []], ["rise_entries", ["text"], []], ["rise_occurrences", ["text"], []], ["path_steps", ["work", "blocker"], []], ["bot_findings", ["title", "detail"], ["data"]],
 ];
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The ways one number is written: +234 803 555 0011, 0803-555-0011, 2348035550011. */
