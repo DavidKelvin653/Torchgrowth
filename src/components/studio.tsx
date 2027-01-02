@@ -1,6 +1,7 @@
 "use client";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import type { Flags } from "@/network/network";
 import { BriefcaseBusiness, Rocket } from "lucide-react";
 import { STUDIOS, STUDIO_IDS, areaIn, homeStudio, type StudioId } from "@/lib/studios";
 import { Button, cn } from "./ui";
@@ -47,10 +48,11 @@ export function StudiosPreview({ on }: { on: boolean }) {
   return <><label className="flex items-start gap-3"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={on} onChange={(e) => { const to = e.target.checked; void run(async () => { await api("/api/system/studios", { body: { on: to } }); router.refresh(); }); }} /><span><span className="block font-medium">Show two studios</span><span className="block text-sm text-muted">Everybody here chooses between Growth Studio and Business Studio. Only the menus change. Switch it off and the menus are as before.</span></span></label><ErrorText error={error} /></>;
 }
 
-/** Two doors for the whole installation, both closed at first. */
-export function NetworkSwitches({ members, helpers }: { members: boolean; helpers: boolean }) {
-  const api = useApi(), router = useRouter(), { run, busy, error } = useAction(), set = (f: { members: boolean; helpers: boolean }) => void run(async () => { await api("/api/system/network", { body: { op: "flags", ...f } }); router.refresh(); });
-  return <div className="mt-5 grid gap-3 border-t border-line pt-4"><label className="flex items-start gap-3"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={members} onChange={(e) => set({ members: e.target.checked, helpers })} /><span><span className="block font-medium">Open the member network</span><span className="block text-sm text-muted">Members can write requests and ask for introductions. You check first requests, suspicious ones and reports, so open it only if somebody looks every day.</span></span></label><label className="flex items-start gap-3"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={helpers} onChange={(e) => set({ members, helpers: e.target.checked })} /><span><span className="block font-medium">Show “Help elsewhere”</span><span className="block text-sm text-muted">TorchForge, Infarate and others, with a text to take there. Torch is not connected to them and sends nothing.</span></span></label><ErrorText error={error} /></div>;
+/** Doors for the whole installation, all closed at first. Groups and skills stand inside the network, meetings inside groups. */
+export function NetworkSwitches({ f }: { f: Flags }) {
+  const api = useApi(), router = useRouter(), { run, busy, error } = useAction(), set = (x: Partial<Flags>) => void run(async () => { await api("/api/system/network", { body: { op: "flags", ...f, ...x } }); router.refresh(); });
+  const one = (k: keyof Flags, name: string, text: string, inner = false) => <label className={cn("flex items-start gap-3", inner && "ml-8")}><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={f[k]} onChange={(e) => set({ [k]: e.target.checked })} /><span><span className="block font-medium">{name}</span><span className="block text-sm text-muted">{text}</span></span></label>;
+  return <div className="mt-5 grid gap-3 border-t border-line pt-4">{one("members", "Open the member network", "Members can write requests and ask for introductions. You check first requests, suspicious ones and reports, so open it only if somebody looks every day.")}{f.members && <>{one("groups", "Groups", "Members start small groups and write in them. You read each new group first.", true)}{f.groups && one("events", "Meetings of groups", "Members plan meetings. Torch organises and checks none of them.", true)}{one("reviews", "Skills looked at by others", "Members you let look at work say which skill somebody showed. You decide on objections.", true)}</>}{one("helpers", "Show “Help elsewhere”", "TorchForge, Infarate and others, with a text to take there. Torch is not connected to them and sends nothing.")}<ErrorText error={error} /></div>;
 }
 
 /** Listening reads what people say about a subject and prepares answers. It posts nothing. */

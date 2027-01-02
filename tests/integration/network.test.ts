@@ -13,7 +13,7 @@ const open = async (who: string, o: object = {}) => { await change(who, "listing
 const ask = (who: string, listingId: string, o: object = {}) => change(who, "intro.ask", { listingId, message: "I drew three logos for shops.", contact: "bola@work.test", ...o });
 beforeEach(async () => { await resetDb(); await q(`DELETE FROM system_settings WHERE key='network'`); boss = await seedOwner(); ada = await person("Ada"); bola = await person("Bola", { skills: ["Graphic design"], kinds: ["project"], found: true }); chi = await person("Chi"); });
 
-it("is closed at first, each door by itself", async () => { expect(await flags()).toEqual({ members: false, helpers: false }); await setFlags({ members: false, helpers: true }); expect(await flags()).toEqual({ members: false, helpers: true }); await expect(change(boss, "join", { name: "Young" })).rejects.toThrow(/18/); });
+it("is closed at first, each door by itself", async () => { expect(await flags()).toMatchObject({ members: false, helpers: false }); await setFlags({ members: false, helpers: true }); expect(await flags()).toMatchObject({ members: false, helpers: true }); await expect(change(boss, "join", { name: "Young" })).rejects.toThrow(/18/); });
 describe("T34: introductions", () => {
   it("shows no contact and no brief before both said yes, and both after", async () => {
     await setFlags({ members: true, helpers: false }); const id = await open(ada); expect((await network(bola)).open[0]).toMatchObject({ id, by: "Ada", why: "uses Graphic design, is a project", asked: false }); await ask(bola, id);

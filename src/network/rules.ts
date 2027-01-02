@@ -12,6 +12,8 @@ export type Listing = { id: string; kind: Kind; title: string; body: string; pay
 const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(?:com|net|org|ng|io|me|app|ly)\b\S*/i, MEDIA = /(?:^|\s)@[a-z0-9_.]{3,}/i;
 /** Ways to reach somebody stay out of what everybody reads: they are for the two people who both said yes. */
 export const reaches = (t: string) => Boolean(t.match(EMAIL) || t.match(PHONE) || LINK.test(t.replace(/\b(?:asp|vb|ado|ml)\.net\b|\bsocket\.io\b/gi, "")) || MEDIA.test(t) || /\b(?:whats ?app|telegram)\s*(?:me|:|\+|\d)/i.test(t));
+/** What the fixed rules see in any text: fees, bank details, investing, betting, sex. */
+export const warns = (t: string) => screen({ kind: "collaboration", title: t, body: "", pay: "unpaid", pay_note: "", timing: "", place: "", eligible: "", skills: [], closes_on: "" });
 /** Why a person has to look at a listing first. Empty means nothing stood out, which is not a promise that it is honest. */
 export function screen(l: Omit<Listing, "id">): string[] {
   const t = [l.title, l.body, l.pay_note, l.timing, l.eligible].join("\n"), out = careful(t);

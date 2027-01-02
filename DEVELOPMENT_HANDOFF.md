@@ -299,3 +299,10 @@ Next: commission and instalments, a People department once there are real tools 
 - **Rules to keep**: no winner before the full time, under 100 people on a side, or when chance explains it; typed and counted numbers are never mixed; a review only offers, the person decides; a complaint or partner idea sends nothing.
 - **Working**: all of it, by fixed rules, without a model. **Simulated only**: visitors in the tests. **Not built**: hours of work next to the costs of a listening mission.
 - **Next task**: groups, events and reviewed skills in the member network, closed by default, each behind its own switch.
+
+## Member network: groups, meetings, skills somebody looked at (2 Jan 2027, branch `business-builder`)
+- **Files** `src/network/base.ts` (shared), `groups.ts`, `reviews.ts`; `network/groups.tsx`, `network/skills.tsx`; changed: `network.ts` (reports, queue, moderate, leaving), `check.tsx`, `NetworkSwitches`, `/api/network`. **Migration** 075, seven tables, undo line at its top.
+- **Rules to keep**: three more switches, off at first, each useless without `members`. Who leads is worked out, never stored. The way to a meeting leaves the database only for somebody who comes. A skill is shown as looked at only from a valid yes of an accepted reviewer.
+- **Working**: all of it, without a model and without a message outside Torch. **Simulated only**: the members in the tests. **Planned**: see "Not done" in `docs/studios.md`.
+- **Before opening it**: terms of use, and somebody who checks every day.
+- **Next task**: what is left of `docs/studios-spec.md` needs the owner (accounts, signed partners, a native app, budget for rewards). Choose later work with them.

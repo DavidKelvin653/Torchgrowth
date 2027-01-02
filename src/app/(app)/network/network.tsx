@@ -3,15 +3,18 @@ import { useState } from "react";
 import { Badge, Button, cn } from "@/components/ui";
 import { ErrorText, Form, useReady } from "@/components/client";
 import { KINDS, PAY, STATE, WHY, type Kind } from "@/network/rules";
+import type { Checked } from "@/network/reviews";
 import type { Intro, Mine, Net, Open } from "@/network/network";
 import { date, useNetwork } from "./op";
 
+/** Who looked at which skill. Without it, a skill is only what the person says. */
+const Seen = ({ c }: { c: Checked[] }) => c.length ? <ul className="mt-1 text-sm">{c.map((x) => <li key={x.skill}><b className="font-medium">{x.skill}</b>: {x.by} looked at {x.looked.charAt(0).toLowerCase() + x.looked.slice(1)} on {date(x.on)}</li>)}</ul> : null;
 type From = { name: string; headline: string; place: string; skills: string[] } | null;
 const ALL = Object.entries(KINDS) as [Kind, string][], list = (t: string) => t.split(",").map((x) => x.trim()).filter(Boolean), pill = (on: boolean) => cn("min-h-11 rounded-full border px-4 text-sm font-medium", on ? "border-ember bg-ember/10" : "border-line");
 export function Network({ net, view, from }: { net: Net; view: string; from: From }) {
   const ready = useReady(); return <div inert={!ready}>{net.me?.suspended_at && <p role="alert" className="mb-6 border-l-2 border-danger pl-4">You cannot use the network now. {net.me.suspended_why} You can still leave it, or write to support.</p>}{!net.me || view === "me" ? <About net={net} from={from} /> : view === "mine" ? <Requests net={net} /> : view === "people" ? <Intros net={net} /> : <Find net={net} />}</div>;
 }
-function Text({ label, value, set, max = 160, hint, rows, required }: { label: string; value: string; set: (v: string) => void; max?: number; hint?: string; rows?: number; required?: boolean }) {
+export function Text({ label, value, set, max = 160, hint, rows, required }: { label: string; value: string; set: (v: string) => void; max?: number; hint?: string; rows?: number; required?: boolean }) {
   return <label className={rows ? "sm:col-span-2" : undefined}><span className="label">{label}</span>{rows ? <textarea className="input" rows={rows} required={required} maxLength={max} placeholder={hint} value={value} onChange={(e) => set(e.target.value)} /> : <input className="input" required={required} maxLength={max} placeholder={hint} value={value} onChange={(e) => set(e.target.value)} />}</label>;
 }
 
@@ -29,7 +32,7 @@ function About({ net, from }: { net: Net; from: From }) {
 }
 
 /** Block and report are next to everything that another person wrote. */
-function Away({ what, name }: { what: Record<string, string>; name: string }) {
+export function Away({ what, name }: { what: Record<string, string>; name: string }) {
   const c = useNetwork(), [open, setOpen] = useState(false), [why, setWhy] = useState("money"), [note, setNote] = useState(""), [sent, setSent] = useState(false);
   return <div className="mt-3 text-sm">{sent ? <p role="status">Thank you. Somebody looks at it. {name} is not told.</p> : open ? <Form className="grid gap-3 border-l-2 border-line pl-4" onSubmit={async (e) => { e.preventDefault(); if (await c.op("report", { ...what, why, note })) setSent(true); }}><label><span className="label">What is wrong?</span><select className="input" value={why} onChange={(e) => setWhy(e.target.value)}>{Object.entries(WHY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label><Text label="What happened? (you can leave this empty)" value={note} set={setNote} max={1000} rows={2} /><div className="flex gap-2"><Button size="sm" disabled={c.busy}>Send the report</Button><Button size="sm" type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button></div></Form>
     : <div className="flex flex-wrap gap-x-5"><button type="button" className="min-h-11 text-muted underline underline-offset-2" onClick={() => setOpen(true)}>Report</button><button type="button" disabled={c.busy} className="min-h-11 text-muted underline underline-offset-2" onClick={() => { if (confirm(`Block ${name}? Neither of you will see the other here again.`)) void c.op("block", what); }}>Block {name}</button></div>}<ErrorText error={c.error} /></div>;
@@ -48,7 +51,7 @@ function Find({ net }: { net: Net }) {
 }
 function One({ l }: { l: Open }) {
   const [ask, setAsk] = useState(false);
-  return <li className="py-5 [overflow-wrap:anywhere]"><article aria-label={l.title}><p className="text-sm text-muted">{KINDS[l.kind]}, by {l.by}</p><h3 className="text-lg font-semibold">{l.title}</h3>{l.why && <p className="text-sm text-ok">Shown to you because it {l.why}.</p>}<p className="mt-2 whitespace-pre-line">{l.body}</p><Facts l={l} />{l.asked ? <p className="mt-3 text-sm font-medium">You two already have a request for this. Look under Introductions.</p> : ask ? <Ask listingId={l.id} name={l.by} done={() => setAsk(false)} /> : <Button className="mt-4" onClick={() => setAsk(true)}>Ask for an introduction</Button>}<Away what={{ listingId: l.id }} name={l.by} /></article></li>;
+  return <li className="py-5 [overflow-wrap:anywhere]"><article aria-label={l.title}><p className="text-sm text-muted">{KINDS[l.kind]}, by {l.by}</p><h3 className="text-lg font-semibold">{l.title}</h3><Seen c={l.checked} />{l.why && <p className="text-sm text-ok">Shown to you because it {l.why}.</p>}<p className="mt-2 whitespace-pre-line">{l.body}</p><Facts l={l} />{l.asked ? <p className="mt-3 text-sm font-medium">You two already have a request for this. Look under Introductions.</p> : ask ? <Ask listingId={l.id} name={l.by} done={() => setAsk(false)} /> : <Button className="mt-4" onClick={() => setAsk(true)}>Ask for an introduction</Button>}<Away what={{ listingId: l.id }} name={l.by} /></article></li>;
 }
 
 const BLANK = { kind: "project" as Kind, title: "", body: "", pay: "paid", pay_note: "", timing: "", place: "", eligible: "", skills: "", brief: "", closes_on: "" };
@@ -66,7 +69,7 @@ function Requests({ net }: { net: Net }) {
 }
 function Fit({ p, listingId }: { p: Mine["people"][number]; listingId: string }) {
   const [ask, setAsk] = useState(false);
-  return <li className="py-3"><p className="font-medium">{p.name}</p><p className="text-sm text-muted">{[p.headline, p.place, p.available].filter(Boolean).join(", ")}</p>{p.about && <p className="mt-1 text-sm">{p.about}</p>}<p className="mt-1 text-sm">Says they can do {p.skills.join(", ") || "nothing yet"}. Torch has not checked it.</p>{ask ? <Ask listingId={listingId} memberId={p.id} name={p.name} done={() => setAsk(false)} /> : <Button size="sm" className="mt-2" onClick={() => setAsk(true)}>Ask for an introduction</Button>}<Away what={{ memberId: p.id }} name={p.name} /></li>;
+  return <li className="py-3"><p className="font-medium">{p.name}</p><p className="text-sm text-muted">{[p.headline, p.place, p.available].filter(Boolean).join(", ")}</p>{p.about && <p className="mt-1 text-sm">{p.about}</p>}<p className="mt-1 text-sm">Says they can do {p.skills.join(", ") || "nothing yet"}. Torch has not checked it.</p><Seen c={p.checked} />{ask ? <Ask listingId={listingId} memberId={p.id} name={p.name} done={() => setAsk(false)} /> : <Button size="sm" className="mt-2" onClick={() => setAsk(true)}>Ask for an introduction</Button>}<Away what={{ memberId: p.id }} name={p.name} /></li>;
 }
 
 const SAYS: Record<Intro["state"], [string, string]> = { asked: ["Waiting for their answer", "Waits for your answer"], accepted: ["They said yes", "You said yes"], declined: ["They said no", "You said no"], withdrawn: ["You took it back", "They took it back"], ended: ["Ended", "Ended"] };
