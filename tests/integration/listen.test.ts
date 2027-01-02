@@ -7,6 +7,8 @@ import { change, collect, forAgents, listenTick, listenView, setListen, type Car
 import { alike, canonical, factorsOf, labelsOf, named, placeOf, rate, total, type Seen } from "@/listen/rules";
 import type { Get } from "@/listen/read";
 import { heard } from "@/listen/outcomes";
+import { isQuiet, listenNotices } from "@/listen/digest";
+import { judge } from "@/listen/tests";
 import { resolveClick } from "@/domain/conversions";
 import { addPartner, draftMessage, mayStillSendPartner, sentByHand } from "@/partners/service";
 import { tx } from "@/lib/db";
@@ -179,4 +181,40 @@ describe("T07: creators go to Partnerships, and never means never", () => {
     const again = await addPartner(ws.id, `user:${owner}`, { name: "dev dayo", kind: "other" }); await expect(draftMessage(ws.id, "agent:partner", again.id, message)).rejects.toThrow(/not to be contacted/); const free = await addPartner(other.id, `user:${owner}`, { name: "Dev Dayo", kind: "creator" }); await expect(draftMessage(other.id, "agent:partner", free.id, message)).resolves.toMatchObject({ version: 1 });
   });
   it("an unrelated partner of the same name is not taken over", async () => { const id = await creator(); await addPartner(ws.id, `user:${owner}`, { name: "Dev Dayo", kind: "distributor", website: "https://dayo.example.com" }); await act("card.person", { id, person: "Dev Dayo", noContact: false }); await expect(act("card.partner", { id })).rejects.toThrow(/clearer name/); });
+});
+
+describe("comparisons: said before, judged at the end", () => {
+  const T0 = new Date("2027-01-01T10:00:00Z"), at = (d: number) => new Date(+T0 + d * 864e5), go = (op: string, b: object, d: number) => change(ws, owner, op, b as Record<string, unknown>, { now: at(d) }), plan = () => ({ id: mission, idea: "A film shows more than words", a: "Text", b: "Text with a film", days: 7 });
+  const tests = async (d: number) => (await view(ws, mission, at(d))).report!.tests;
+  it("names a winner only after equal time, with enough people, and only when chance is unlikely", () => {
+    expect(judge({ visitors: 200, reached: 10 }, { visitors: 200, reached: 40 }, false)).toMatchObject({ winner: "B" }); expect(judge({ visitors: 200, reached: 10 }, { visitors: 200, reached: 40 }, true).winner).toBeNull(); expect(judge({ visitors: 200, reached: 10 }, { visitors: 200, reached: 12 }, false).winner).toBeNull(); expect(judge({ visitors: 99, reached: 0 }, { visitors: 500, reached: 400 }, false)).toMatchObject({ winner: null, say: expect.stringContaining("Too few") });
+  });
+  it("counts by itself when the website counts, keeps both sides to the same seven days, and takes no typed numbers then", async () => {
+    await go("measure.start", { id: mission, goal: "First order", basis: "The cookie notice", url: "https://shop.example.com/start" }, 0); const token = String((await go("measure.key", { id: mission }, 0)).address).split("/").pop()!, id = (await go("test.start", plan(), 0)).id as string; await expect(go("test.start", plan(), 0)).rejects.toThrow(/One comparison/);
+    const [t] = await tests(0), code = (l: string) => l.split("/").pop()!, click = async (l: string) => new URL((await resolveClick(code(l), null, "Mozilla/5.0 (iPhone)"))!).searchParams.get("tg_click")!, say = (event: string, who: string, c: string, d: number) => heard(token, { event, id: who, click: c, consent: true, at: at(d).toISOString() }, at(d));
+    for (let i = 0; i < 4; i++) { const c = await click(t!.linkA!); await say("visit", `person-a-${i}-x`, c, 1); if (i < 1) await say("success", `person-a-${i}-x`, c, 2); } for (let i = 0; i < 2; i++) { const c = await click(t!.linkB!); await say("visit", `person-b-${i}-x`, c, 1); await say("success", `person-b-${i}-x`, c, 3); } const last = await click(t!.linkB!); await say("visit", "person-b-9-x", last, 7.5);
+    expect((await tests(5))[0]!.now).toEqual({ a: { visitors: 0, reached: 0 }, b: { visitors: 0, reached: 0 } }); expect((await tests(20))[0]).toMatchObject({ ready: true, now: { a: { visitors: 4, reached: 1 }, b: { visitors: 2, reached: 2 } } }); // who came after the seven days of the comparison is not in it
+    expect((await view(ws, mission, at(20))).report!.measured!.visitors).toBe(7); await expect(go("test.end", { id, typed: { a: { visitors: 900, reached: 1 }, b: { visitors: 900, reached: 800 } } }, 20)).rejects.toThrow(/not mixed/); await go("test.end", { id, lesson: "Ask more people" }, 20); expect((await tests(21))[0]!.result).toMatchObject({ from: "measured", winner: null, early: false, b: { visitors: 2 } });
+  });
+  it("typed numbers stay marked as typed, cannot be impossible, and never come from another brand or the example", async () => {
+    await expect(go("test.start", plan(), 0)).rejects.toThrow(/success/); await act("mission.save", { ...base, id: mission, success: "First order" }); await expect(go("test.start", { ...plan(), b: "text" }, 0)).rejects.toThrow(); const id = (await go("test.start", plan(), 0)).id as string; await expect(go("test.end", { id }, 20)).rejects.toThrow(/Write how many/); await expect(go("test.end", { id, typed: { a: { visitors: 5, reached: 6 }, b: { visitors: 5, reached: 1 } } }, 20)).rejects.toThrow(); await expect(change(other, owner, "test.end", { id, typed: { a: { visitors: 5, reached: 1 }, b: { visitors: 5, reached: 1 } } }, { now: at(20) })).rejects.toThrow();
+    await go("test.end", { id, typed: { a: { visitors: 200, reached: 10 }, b: { visitors: 200, reached: 40 } } }, 20); expect((await tests(20))[0]).toMatchObject({ result: { from: "typed", winner: "B" }, linkA: null }); const ex = (await act("example")).id as string; await expect(go("test.start", { ...plan(), id: ex }, 0)).rejects.toThrow(/example/);
+  });
+});
+
+describe("the week, and when Torch says something", () => {
+  const notes = () => q<{ message: string; severity: string }>(`SELECT message, severity FROM notifications WHERE kind='listen' ORDER BY created_at`), set = (o: object) => act("mission.notices", { id: mission, notices: "daily", urgent: false, from: 21, to: 7, ...o }), t = (s: string) => new Date(s);
+  it("shows what was found, posted and is still open, with one next thing", async () => {
+    expect((await view()).report!.week).toMatchObject({ found: 0, finding: null, next: "Add the first discussion." }); await paste(); const w = (await view()).report!.week; expect(w).toMatchObject({ found: 1, open: 1, posted: [] }); await openPlace(); await draft(); await yes(); expect((await view()).report!.week.next).toMatch(/^Post the answer you approved/);
+    await act("draft.posted", { id: (await card()).drafts[0]!.id, sure: false }); expect((await view()).report!.week.next).toMatch(/went out/); await act("draft.posted", { id: (await card()).drafts[0]!.id, sure: true, link: "https://forum.example.com/t/1#2" }); expect((await view()).report!.week).toMatchObject({ open: 0, posted: [{ link: "https://forum.example.com/t/1" }] });
+  });
+  it("says it once a day, outside the quiet hours, without a stranger's words, and nothing when nothing happened", async () => {
+    await q(`UPDATE listen_missions SET created_at='2027-01-08T10:00:00Z'`); await set({}); await paste(); await listenNotices(t("2027-01-10T21:00:00Z")); await listenNotices(t("2027-01-11T05:30:00Z")); expect(await notes()).toEqual([]); // 22:00 and 6:30 in Lagos
+    await Promise.all([listenNotices(t("2027-01-11T07:30:00Z")), listenNotices(t("2027-01-11T07:30:00Z"))]); const [n, ...more] = await notes(); expect(more).toEqual([]); expect(n!.message).toMatch(/since yesterday: 1 new card\.$/); expect(n!.message).not.toMatch(/continue|forum/); await listenNotices(t("2027-01-11T15:00:00Z")); await listenNotices(t("2027-01-13T09:00:00Z")); expect(await notes()).toHaveLength(1);
+    await expect(change(other, owner, "mission.notices", { id: mission, notices: "off", urgent: false, from: 1, to: 2 }, { now })).rejects.toThrow();
+  });
+  it("urgent only when asked for, waits for the morning, and once", async () => {
+    await set({ notices: "off" }); await paste(); await q(`UPDATE listen_cards SET urgent=true`); await listenNotices(t("2027-01-10T12:00:00Z")); expect(await notes()).toEqual([]); await set({ notices: "off", urgent: true }); await q(`UPDATE listen_signals SET seen_at='2027-01-10T22:00:00Z'`); await listenNotices(t("2027-01-10T23:00:00Z")); expect(await notes()).toEqual([]); await listenNotices(t("2027-01-11T06:30:00Z")); await listenNotices(t("2027-01-11T07:30:00Z")); expect(await notes()).toMatchObject([{ severity: "warning" }]);
+    expect([isQuiet(23, 21, 7), isQuiet(7, 21, 7), isQuiet(13, 12, 14), isQuiet(3, 5, 5)]).toEqual([true, false, true, false]);
+  });
 });

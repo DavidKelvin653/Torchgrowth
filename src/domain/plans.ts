@@ -326,7 +326,7 @@ const STILL: { path: RegExp; ops?: string[] }[] = [
   { path: at(`.+/(cancel|pause|stop|disconnect|revoke|reconcile)`) },
   { path: at("payments"), ops: ["doc.cancel", "doc.dispute", "remind", "payment.record", "payment.refund", "payment.void", "payment.check", "payment.review", "promise.decide", "expense.add", "expense.remove", "bill.pay", "bill.remove", "bill.stop", "settings"] },
   { path: at("promote"), ops: ["pause", "end", "ad.off", "typed", "placed", "remove", "sync", "audience.remove"] },
-  { path: at("listen"), ops: ["mission.state", "mission.remove", "signal.gone", "card.person", "measure.stop", "measure.remove", "draft.posted", "draft.missing"] }, { path: at("payroll"), ops: ["paid", "paid.undo", "slip.cancel", "item.stop", "advance.undo"] }, { path: at("commission"), ops: ["paid", "paid.undo", "team.stop", "goal.stop"] },
+  { path: at("listen"), ops: ["mission.state", "mission.remove", "signal.gone", "card.person", "mission.notices", "test.end", "measure.stop", "measure.remove", "draft.posted", "draft.missing"] }, { path: at("payroll"), ops: ["paid", "paid.undo", "slip.cancel", "item.stop", "advance.undo"] }, { path: at("commission"), ops: ["paid", "paid.undo", "team.stop", "goal.stop"] },
   { path: at("sales"), ops: ["want.close", "booking.status"] },
   { path: at("orders"), ops: ["confirm", "progress", "step", "plan", "out", "tell", "cancel"] },
   { path: at("messaging"), ops: ["channel.action", "campaign.pause", "campaign.cancel", "sequence.status", "inbox.reply", "inbox.handover", "inbox.status", "ticket.create", "ticket.update"] },

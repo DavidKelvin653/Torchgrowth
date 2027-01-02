@@ -7,6 +7,9 @@ import { AppError, notFound } from "@/lib/errors";
 import { log } from "@/lib/log";
 import { CURRENCIES, show } from "@/lib/minor";
 import { bringSignup, type Signup } from "@/domain/customers";
+import { createTicket } from "@/messaging/inbox";
+import { addPartner } from "@/partners/service";
+import type { Status } from "@/partners/terms";
 import { landingUrl } from "@/domain/launches";
 import { blockOf, goodsOf, lowest, roomFor, sameTerms, type Offer, type Pause } from "./offer";
 import { netOf, resultsOf, salesOf, type Sale } from "./results";
@@ -181,7 +184,8 @@ export async function fullView(workspaceId: string, id: string) {
     { studio: "Growth", label: "First post published", done: posts!.out > 0, href: "/approvals" },
     { studio: "Business", label: "First person from the list in Customers", done: n.leads > 0, href: "/crm" },
     { studio: "Business", label: "First paid order", done: results.orders > 0, href: "/orders" }];
-  return { ...m, url: m.published ? landingUrl(m.slug) : null, offer: s.offer, goods: s.goods, room: roomFor(s.goods.terms), block: s.block, spent: s.spent, people, ideas, steps, counts: n, results, /** Every sale of the product in the time, linked or not, next to the baseline. */ allSales: netOf(all, m.currency), next: nextTest(m, s.block, n.signups, n.leads, results) };
+  const [buyers, cases, team] = await Promise.all([peopleOf(m, mine), casesOf(m), q<{ id: string; email: string }>(`SELECT u.id, u.email FROM workspace_members w JOIN users u ON u.id=w.user_id WHERE w.workspace_id=$1 AND w.role IN ('owner','manager','editor') ORDER BY u.email`, [workspaceId])]);
+  return { ...m, buyers, cases, team, url: m.published ? landingUrl(m.slug) : null, offer: s.offer, goods: s.goods, room: roomFor(s.goods.terms), block: s.block, spent: s.spent, people, ideas, steps, counts: n, results, /** Every sale of the product in the time, linked or not, next to the baseline. */ allSales: netOf(all, m.currency), next: nextTest(m, s.block, n.signups, n.leads, results) };
 }
 /** Fixed rules, so the same facts always give the same advice. */
 function nextTest(m: Mission, block: Pause | null, signups: number, leads: number, r: { orders: number; refunded: number }) {
@@ -216,6 +220,29 @@ export async function addIdea(workspaceId: string, userId: string, id: string, r
   const body = z.string().trim().min(3, "Write your idea first").max(1500).parse(raw), m = await mineOne(workspaceId, userId, id); if (m.status === "ended" || m.status === "draft") throw new AppError("ENDED", "This campaign is not running", 409);
   await q(`INSERT INTO joint_ideas(workspace_id, mission_id, user_id, body) VALUES ($1,$2,$3,$4)`, [workspaceId, id, userId, body]); await notify({ workspaceId, severity: "info", kind: "joint", message: `A new post idea for "${m.title}" waits in Shared missions.`, entityType: "joint_mission", entityId: id });
 }
+// ---- what belongs to somebody else ------------------------------------------------------------------
+/** People of this mission whom a complaint can be about: on its list, or buyers of it. */
+async function peopleOf(m: Mission, mine: Sale[]) { return q<{ id: string; name: string }>(`SELECT id, COALESCE(NULLIF(name,''), email, phone, 'Without a name') "name" FROM contacts WHERE workspace_id=$1 AND (id = ANY($2) OR id IN (SELECT contact_id FROM joint_leads WHERE mission_id=$3)) ORDER BY 2 LIMIT 500`, [m.workspace_id, mine.map((s) => s.contact).filter(Boolean), m.id]); }
+const casesOf = (m: Mission) => q<{ id: string; at: Date; ticket: { subject: string; status: string; priority: string } | null; partner: { id: string; name: string; status: Status } | null; note: string }>(`SELECT c.id, c.note, c.created_at "at", CASE WHEN t.id IS NULL THEN NULL ELSE jsonb_build_object('subject', t.subject, 'status', t.status, 'priority', t.priority) END ticket, CASE WHEN p.id IS NULL THEN NULL ELSE jsonb_build_object('id', p.id, 'name', p.name, 'status', p.status) END partner FROM joint_cases c LEFT JOIN support_tickets t ON t.id=c.ticket_id LEFT JOIN partners p ON p.id=c.partner_id WHERE c.workspace_id=$1 AND c.mission_id=$2 ORDER BY c.created_at DESC LIMIT 50`, [m.workspace_id, m.id]);
+/** A complaint becomes a ticket for support. Nothing is answered or promised here. */
+export async function complain(workspaceId: string, userId: string, id: string, raw: unknown) {
+  const i = z.object({ contactId: Uuid, what: z.string().trim().min(3, "Write what went wrong").max(2000), urgent: z.boolean().default(false) }).strict().parse(raw), m = await mission(workspaceId, id), { mine } = await salesIn(m); if (!(await peopleOf(m, mine)).some((p) => p.id === i.contactId)) throw notFound("Customer");
+  // The same words twice are one complaint.
+  const had = await q1<{ id: string }>(`SELECT c.ticket_id id FROM joint_cases c JOIN support_tickets t ON t.id=c.ticket_id JOIN support_ticket_events e ON e.ticket_id=t.id AND e.kind='opened' WHERE c.mission_id=$1 AND t.contact_id=$2 AND e.body=$3 AND t.status IN ('open','pending')`, [m.id, i.contactId, i.what]); if (had) return had;
+  const t = await createTicket(workspaceId, by(userId), { contactId: i.contactId, subject: `${m.title}: ${i.what}`.replace(/\s+/g, " ").slice(0, 160), priority: i.urgent ? "urgent" : "normal", note: i.what });
+  await q(`INSERT INTO joint_cases(workspace_id, mission_id, ticket_id, created_by) VALUES ($1,$2,$3,$4)`, [workspaceId, m.id, t.id, userId]); return t;
+}
+/** Somebody offers to work together: it goes to Partnerships, where a person looks at it before anything is written. */
+export async function proposePartner(workspaceId: string, userId: string, id: string, raw: unknown) {
+  const i = z.object({ name: z.string().trim().min(2, "Who is it?").max(120), website: z.string().trim().max(300).default(""), what: z.string().trim().min(3, "Write what they offer").max(700) }).strict().parse(raw), m = await mission(workspaceId, id); open(m);
+  const p = await addPartner(workspaceId, by(userId), { name: i.name, kind: "other", website: i.website || null, reason: `From the shared mission “${m.title}”. ${i.what}` });
+  await q(`INSERT INTO joint_cases(workspace_id, mission_id, partner_id, note, created_by) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (mission_id, partner_id) DO UPDATE SET note=$4`, [workspaceId, m.id, p.id, i.what, userId]); return { id: p.id, known: !p.created };
+}
+/** Who answers for it: somebody who can see the whole mission and act on it. */
+export const giveTo = (workspaceId: string, userId: string, id: string, who: string) => locked(workspaceId, id, async (c, m) => {
+  open(m); if (!(await q1(`SELECT 1 FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 AND role IN ('owner','manager','editor')`, [workspaceId, who], c))) throw notFound("Person");
+  if (m.owner_id === who) return; await q(`UPDATE joint_missions SET owner_id=$2, updated_at=now() WHERE id=$1`, [m.id, who], c); await note(m, by(userId), "answers_for_it", { user: who }, c);
+});
 export async function ideaDone(workspaceId: string, id: string, ideaId: string) { if (!(await q1(`UPDATE joint_ideas SET done_at=COALESCE(done_at, now()) WHERE workspace_id=$1 AND mission_id=$2 AND id=$3 RETURNING 1`, [workspaceId, Uuid.parse(id), Uuid.parse(ideaId)]))) throw notFound("Idea"); }
 /** Only for people with the "Own customers" role; everybody else sees the whole mission already. */
 export const share = (workspaceId: string, userId: string, id: string, who: string, on: boolean) => locked(workspaceId, id, async (c, m) => {

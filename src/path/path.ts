@@ -10,8 +10,8 @@ const word = z.string().trim().max(300);
 export const AnswersInput = z.object({ niche: z.enum(["build", "content", "service", "other", "unsure", "business"]), enjoy: word, asked: word, device: z.enum(["phone", "both"]), minutes: z.union([z.literal(15), z.literal(30), z.literal(60), z.literal(120)]), money: z.enum(["none", "some"]), camera: z.enum(["yes", "voice", "no"]), people: z.enum(["alone", "people"]), aim: z.enum(["extra", "living", "company", "learn"]) }).partial().strict();
 export type Who = { ws: string; user: string; tz: string };
 export type State = "planned" | "active" | "blocked" | "complete" | "skipped";
-type Row = { id: string; status: "asking" | "active" | "paused" | "left"; answers: Answers; direction: Direction | null; launch_on: string | null; started_at: Date | null };
-const COLS = `id, status, answers, direction, launch_on::text, started_at`;
+type Row = { id: string; status: "asking" | "active" | "paused" | "left"; answers: Answers; direction: Direction | null; launch_on: string | null; started_at: Date | null; pace: number; reviewed_at: Date | null };
+const COLS = `id, status, answers, direction, launch_on::text, started_at, pace, reviewed_at`;
 export const todayOf = (tz: string) => DateTime.now().setZone(tz).toISODate()!;
 const open = (w: Who, c?: PoolClient) => q1<Row>(`SELECT ${COLS} FROM paths WHERE workspace_id=$1 AND user_id=$2 AND status IN ('active','paused')${c ? " FOR UPDATE" : ""}`, [w.ws, w.user], c);
 const note = (c: PoolClient, w: Who, id: string, kind: string, n: number | null, detail: string | null, source = "person") => q(`INSERT INTO path_events(path_id, workspace_id, n, kind, source, detail) VALUES ($1,$2,$3,$4,$5,$6)`, [id, w.ws, n, kind, source, detail], c);
@@ -72,7 +72,7 @@ export const StepInput = z.discriminatedUnion("op", [
   z.object({ op: z.literal("stuck"), path: id, n: N, text: z.string().trim().max(500).default("") }).strict(), z.object({ op: z.literal("move"), path: id, n: N, days: z.number().int().min(0).max(60) }).strict(),
   z.object({ op: z.literal("skip"), path: id, n: N }).strict(), z.object({ op: z.literal("reopen"), path: id, n: N }).strict(),
   z.object({ op: z.literal("edit"), path: id, audience: z.string().trim().min(3).max(200), problem: z.string().trim().min(3).max(200) }).strict(),
-  z.object({ op: z.literal("pause"), path: id }).strict(), z.object({ op: z.literal("resume"), path: id }).strict(), z.object({ op: z.literal("launch"), path: id, on: z.iso.date().nullable() }).strict(),
+  z.object({ op: z.literal("pause"), path: id }).strict(), z.object({ op: z.literal("resume"), path: id }).strict(), z.object({ op: z.literal("review"), path: id, take: z.string().max(20).nullable() }).strict(), z.object({ op: z.literal("launch"), path: id, on: z.iso.date().nullable() }).strict(),
 ]);
 /** `path` is the one the person looked at, so a second tab cannot change another direction by mistake. */
 export async function change(w: Who, i: z.infer<typeof StepInput>) {
@@ -82,6 +82,15 @@ export async function change(w: Who, i: z.infer<typeof StepInput>) {
     await q(`UPDATE paths SET updated_at=now() WHERE id=$1`, [p.id], c);
     if (i.op === "resume") { if (p.status === "paused") { await q(`UPDATE paths SET status='active' WHERE id=$1`, [p.id], c); await note(c, w, p.id, "resumed", null, null); await next(c, p.id, today); } return { ok: true }; }
     if (i.op === "pause") { if (p.status === "active") { await q(`UPDATE paths SET status='paused' WHERE id=$1`, [p.id], c); await note(c, w, p.id, "paused", null, null); } return { ok: true }; }
+    if (i.op === "review") {
+      // Only what the page could have offered from the same facts. The person decides, and no change is a fine answer.
+      const r = await reviewOf(w, p, c); if (!r) return { ok: true }; const take = i.take === null ? null : r.changes.find((x) => x.id === i.take); if (take === undefined) throw conflict("PATH_CHANGED", "Something changed in the meantime. Reload the page.");
+      await q(`UPDATE paths SET reviewed_at=now() WHERE id=$1`, [p.id], c); await note(c, w, p.id, "reviewed", null, take?.what ?? "No change"); if (!take) return { ok: true }; const [kind, arg] = take.id.split(":"), n = Number(arg);
+      if (kind === "pace") { await q(`UPDATE paths SET pace=$2 WHERE id=$1`, [p.id, n], c); await q(`UPDATE path_steps SET plan_on=$2 WHERE path_id=$1 AND state='active' AND plan_on > $3`, [p.id, DateTime.fromISO(today).plus({ days: n }).toISODate(), today], c); }
+      if (kind === "open") { await q(`UPDATE path_steps SET state='planned' WHERE path_id=$1 AND n=$2 AND state='skipped'`, [p.id, n], c); await note(c, w, p.id, "reopened", n, null); await next(c, p.id, today); }
+      if (kind === "finish") { await q(`UPDATE path_steps SET state='complete', blocker=NULL WHERE path_id=$1 AND n=$2`, [p.id, n], c); await note(c, w, p.id, "done", n, take.proof!, "record"); await next(c, p.id, today); }
+      return { ok: true };
+    }
     if (i.op === "launch") { if (i.on && (i.on <= today || i.on > DateTime.fromISO(today).plus({ years: 1 }).toISODate()!)) throw new AppError("BAD_DATE", "Choose a day after today and within a year", 400); await q(`UPDATE paths SET launch_on=$2 WHERE id=$1`, [p.id, i.on], c); return { ok: true }; }
     if (i.op === "edit") { await q(`UPDATE paths SET direction=direction || $2 WHERE id=$1`, [p.id, JSON.stringify({ audience: i.audience, problem: i.problem })], c); await note(c, w, p.id, "edited", 1, `For: ${i.audience}\nProblem: ${i.problem}`); return { ok: true }; }
     const s = (await q1<{ state: State; work: string | null }>(`SELECT state, work FROM path_steps WHERE path_id=$1 AND n=$2 FOR UPDATE`, [p.id, i.n], c))!, over = s.state === "complete" || s.state === "skipped";
@@ -98,17 +107,31 @@ export async function change(w: Who, i: z.infer<typeof StepInput>) {
         if (i.text.length < 3 && !found) throw new AppError("EVIDENCE_NEEDED", "Write a few words about what you did, or a link to it", 400);
         await q(`UPDATE path_steps SET state='complete', blocker=NULL, work=COALESCE(NULLIF($3,''), work) WHERE path_id=$1 AND n=$2`, [p.id, i.n, i.text], c);
         if (i.text.length >= 3) await note(c, w, p.id, "done", i.n, i.text); if (found) await note(c, w, p.id, "done", i.n, found, "record");
-        await next(c, p.id, DateTime.fromISO(today).plus({ days: 1 }).toISODate()!); // one thing a day; tomorrow's can be started early
+        await next(c, p.id, DateTime.fromISO(today).plus({ days: p.pace }).toISODate()!); // one thing a day, or the pace they chose; the next can be started early
       }
     }
     return { ok: true };
   });
 }
 
+export type Change = { id: string; what: string; why: string; proof?: string };
+export type Review = { done: number; stuck: number; moved: number; changes: Change[] };
+/** Once a week, a look back with at most three changes to choose from. The same facts always give the same ones. */
+async function reviewOf(w: Who, p: Row, c?: PoolClient): Promise<Review | null> {
+  const week = Date.now() - 7 * 86400_000; if (p.status !== "active" || !p.started_at || +p.started_at > week || (p.reviewed_at && +p.reviewed_at > week)) return null;
+  const steps = await q<{ n: number; state: State }>(`SELECT n, state FROM path_steps WHERE path_id=$1 ORDER BY n`, [p.id], c), e = (await q1<{ done: number; stuck: number; moved: number }>(`SELECT count(DISTINCT n) FILTER (WHERE kind='done')::int done, count(*) FILTER (WHERE kind='stuck')::int stuck, count(*) FILTER (WHERE kind='moved')::int moved FROM path_events WHERE path_id=$1 AND created_at > now() - interval '7 days'`, [p.id], c))!, records = await seen(w.ws, p.started_at), changes: Change[] = [], is = (n: number) => steps.find((s) => s.n === n)?.state;
+  const proven = steps.find((s) => s.state !== "complete" && records[s.n]); if (!steps.some((s) => s.state !== "complete" && s.state !== "skipped") && !proven) return null;
+  if (proven) changes.push({ id: `finish:${proven.n}`, what: `Mark “${NAMES[proven.n - 1]}” as done`, why: `Torch has a record of it: ${records[proven.n]}.`, proof: records[proven.n] });
+  if (is(3) === "skipped" && !records[6] && steps.some((s) => s.n > 3 && s.state === "complete")) changes.push({ id: "open:3", what: `Go back to “${NAMES[2]}”`, why: "You are building, and nobody has said yet that they want it." });
+  if (e.done === 0 || e.moved >= 2) { if (p.pace < 7) changes.push({ id: `pace:${p.pace === 1 ? 3 : 7}`, what: p.pace === 1 ? "One step every three days" : "One step a week", why: e.done === 0 ? "No step fitted into this week." : `You moved a step ${e.moved} times.` }); }
+  else if (p.pace > 1 && e.done >= (p.pace === 3 ? 3 : 1) && !e.stuck) changes.push({ id: `pace:${p.pace === 7 ? 3 : 1}`, what: p.pace === 7 ? "One step every three days" : "One step a day", why: `You finished ${e.done} ${e.done === 1 ? "step" : "steps"} without getting stuck.` });
+  return { ...e, changes };
+}
+
 export type StepView = { n: number; name: string; state: State; planOn: string | null; blocker: string | null; work: string | null; seen: string | null; proof: { text: string; by: "person" | "record"; at: string }[] };
 export type PathView = {
   asking: { answers: Answers; canKeep: boolean } | null;
-  path: { id: string; paused: boolean; direction: Direction; launchOn: string | null; steps: StepView[]; today: (Step & { late: boolean; early: boolean; small: string }) | null; week: { done: number; stuck: number; moved: number } | null; handoff: ("torchforge" | "infarate")[] } | null;
+  path: { id: string; paused: boolean; direction: Direction; launchOn: string | null; steps: StepView[]; today: (Step & { late: boolean; early: boolean; small: string }) | null; week: { done: number; stuck: number; moved: number } | null; pace: number; review: Review | null; handoff: ("torchforge" | "infarate")[] } | null;
   before: { id: string; title: string; done: number; at: string }[];
 };
 export async function view(w: Who): Promise<PathView> {
@@ -119,7 +142,7 @@ export async function view(w: Who): Promise<PathView> {
   const events = await q<{ n: number | null; kind: string; source: "person" | "record"; detail: string | null; created_at: Date }>(`SELECT n, kind, source, detail, created_at FROM path_events WHERE path_id=$1 ORDER BY id`, [p.id]), records = await seen(w.ws, p.started_at!), d = p.direction!;
   const list = steps.filter((s) => s.path_id === p.id).map((s) => ({ n: s.n, name: NAMES[s.n - 1]!, state: s.state, planOn: s.plan_on, blocker: s.blocker, work: s.work, seen: records[s.n] ?? null, proof: events.filter((e) => e.n === s.n && (e.kind === "done" || e.kind === "chosen") && e.detail).map((e) => ({ text: e.detail!, by: e.source, at: e.created_at.toISOString() })) }));
   const cur = list.find((s) => s.state === "active" || s.state === "blocked"), week = Date.now() - 7 * 86400_000, recent = events.filter((e) => e.created_at.getTime() > week), count = (k: string) => new Set(recent.filter((e) => e.kind === k).map((e) => `${e.n}:${k === "done" ? "" : e.created_at.toISOString()}`)).size;
-  return { asking: ask, before, path: { id: p.id, paused: p.status === "paused", direction: d, launchOn: p.launch_on, steps: list, today: cur ? { ...stepOf(d, cur.n), late: Boolean(cur.planOn && cur.planOn < today), early: Boolean(cur.planOn && cur.planOn > today) } : null, week: p.started_at!.getTime() < week ? { done: count("done"), stuck: count("stuck"), moved: count("moved") } : null, handoff: ROUTES.find((r) => r.id === d.route)?.handoff ?? [] } };
+  return { asking: ask, before, path: { id: p.id, paused: p.status === "paused", direction: d, launchOn: p.launch_on, steps: list, today: cur ? { ...stepOf(d, cur.n), late: Boolean(cur.planOn && cur.planOn < today), early: Boolean(cur.planOn && cur.planOn > today) } : null, week: p.started_at!.getTime() < week ? { done: count("done"), stuck: count("stuck"), moved: count("moved") } : null, pace: p.pace, review: await reviewOf(w, p), handoff: ROUTES.find((r) => r.id === d.route)?.handoff ?? [] } };
 }
 
 /** What is still missing before a launch. From real records, and a date never overrides it. */

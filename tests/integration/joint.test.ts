@@ -13,7 +13,7 @@ import { approvePost, schedulePost } from "@/domain/posts";
 import { publishPost } from "@/domain/publish";
 import { changeMember } from "@/domain/team";
 import { tx } from "@/lib/db";
-import { addIdea, approveOffer, bring, changeJoint, createJoint, forAgents, fullView, jointTick, mission, myMission, myMissions, share, startJoint, stopJoint, withdrawOffer } from "@/joint/joint";
+import { addIdea, approveOffer, bring, changeJoint, complain, createJoint, forAgents, fullView, giveTo, jointTick, mission, myMission, myMissions, proposePartner, share, startJoint, stopJoint, withdrawOffer } from "@/joint/joint";
 import { listVariants, trackProduct } from "@/orders/stock";
 import { confirmOrder, createOrder } from "@/orders/orders";
 import { recordManual, recordManualRefund } from "@/payments/payments";
@@ -111,5 +111,22 @@ describe("what holds a campaign", () => {
     // Nobody has looked since the price changed: the post itself finds out.
     await q(`UPDATE product_variants SET price=1900000 WHERE id=$1`, [red]); await q(`DELETE FROM launch_milestones WHERE launch_id=$1`, [launch]); expect((await go(launch)).status_reason).toMatch(/SHARED_MISSION_PAUSED: A price/);
     await yes(); await q(`DELETE FROM launch_milestones WHERE launch_id=$1`, [launch]); expect((await go(launch)).status).not.toBe("BLOCKED");
+  });
+});
+
+describe("what belongs to somebody else", () => {
+  it("a complaint of someone in this mission becomes one ticket, and nothing is sent or promised", async () => {
+    await yes(); await startJoint(ws.id, owner, id); await join(1); await jointTick(); const stranger = await upsertContact(ws.id, "t", { email: "stranger@x.test" }, "owner"), v = await view(); expect(v.buyers).toHaveLength(1); const who = v.buyers[0]!.id, c = { contactId: who, what: "The red gown came torn.", urgent: true };
+    const a = await complain(ws.id, owner, id, c), b = await complain(ws.id, owner, id, c); expect(b.id).toBe(a.id); expect(await q(`SELECT subject, priority, contact_id, status FROM support_tickets`)).toEqual([{ subject: "Launch gown: The red gown came torn.", priority: "urgent", contact_id: who, status: "open" }]); expect((await view()).cases).toMatchObject([{ ticket: { status: "open", priority: "urgent" }, partner: null }]);
+    await expect(complain(ws.id, owner, id, { contactId: stranger.contact.id, what: "Not in this mission" })).rejects.toMatchObject({ status: 404 }); const other = await seedWorkspace(owner, "Other"); await expect(complain(other, owner, id, c)).rejects.toMatchObject({ status: 404 }); expect(await q(`SELECT 1 FROM outbound_messages`)).toEqual([]);
+    await stopJoint(ws.id, owner, id, "end"); await complain(ws.id, owner, id, { ...c, what: "It came late too." }); // people also complain afterwards
+  });
+  it("a partner waits in Partnerships for a person, once, and is never given anything", async () => {
+    const i = { name: "Lagos Bridal Fair", website: "https://fair.example.com", what: "A table at their fair in March" }, a = await proposePartner(ws.id, owner, id, i), b = await proposePartner(ws.id, owner, id, { ...i, what: "Two tables now" }); expect(b).toEqual({ id: a.id, known: true }); expect(await q(`SELECT status, name FROM partners`)).toEqual([{ status: "found", name: "Lagos Bridal Fair" }]); expect((await view()).cases).toMatchObject([{ note: "Two tables now", partner: { id: a.id } }]); expect(await q(`SELECT 1 FROM partner_messages`)).toEqual([]);
+    await stopJoint(ws.id, owner, id, "end"); await expect(proposePartner(ws.id, owner, id, i)).rejects.toMatchObject({ code: "ENDED" });
+  });
+  it("somebody else can answer for it, if they see all of it; a restricted marketer can do none of this", async () => {
+    const tola = await member("tola@x.test", "editor"), vera = await member("vera@x.test", "viewer"); await giveTo(ws.id, owner, id, tola); expect(await view()).toMatchObject({ owner: "tola@x.test" }); for (const u of [kemi, vera, randomUUID()]) await expect(giveTo(ws.id, owner, id, u)).rejects.toMatchObject({ status: 404 });
+    expect([needed("/api/joint", "POST", "complaint"), needed("/api/joint", "POST", "partner"), needed("/api/joint", "POST", "give")]).toEqual(["editor", "editor", "manager"]); await share(ws.id, owner, id, kemi, true); await yes(); await startJoint(ws.id, owner, id); expect(JSON.stringify(await myMission(ws.id, kemi, id))).not.toMatch(/cases|buyers|tola/);
   });
 });

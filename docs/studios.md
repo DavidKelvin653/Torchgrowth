@@ -41,7 +41,8 @@ Slice 1 of `docs/studios-spec.md` ("Studio foundation"). Two ways to look at one
 - **TorchForge and Infarate**: checklists and a brief to download, with a line that they belong to the same company. Nothing is sent and no terms are claimed.
 - **Agents**: Commander, Scout and Creative may read the path (`guided_path`). No agent marks a step as done.
 - **Launch calendar**: the 90-day template, backwards from the day, from where the person is. It publishes nothing and says what is missing.
-- **Not built**: answering by voice (a phone's keyboard can dictate), a reminder for the daily step (TorchRise, slice 4), a weekly review with proposed changes (there is a short count of the last 7 days).
+- **Not built**: answering by voice (a phone's keyboard can dictate), a reminder for the daily step (TorchRise, slice 4).
+- **Weekly review** (`reviewOf` in `path.ts`, migration 074): once in seven days of an active path, a look back with at most three proposals by fixed rules: a slower or faster pace (one step a day, every three days, a week), going back to the skipped check with real people, or marking a step that Torch has a record of. Nothing changes before the person chooses, "Leave it as it is" is a full answer, and a break is never reviewed.
 - Spec tests: T17, T18, T19 (export only) and the first half of T20 in `tests/integration/path.test.ts`, `tests/unit/path.test.ts`, E2E T70. The second half of T20, no second dispatch after an approval retry, is held by the existing publishing tests.
 
 ## Shared missions (slice 3)
@@ -53,7 +54,8 @@ Slice 1 of `docs/studios-spec.md` ("Studio foundation"). Two ways to look at one
 - **Someone who sees only their own customers**: the owner shares one mission; it opens under My customers. They see yes or no, price, page, approved facts and two counts, and may send a post idea. Access is read at every request, no copy is kept, and a change of role ends it.
 - **Agents**: `shared_missions` gives the same view without money to Commander, Scout, Creative, Boost, Tracker, Publisher, Sales and Commerce. Nobody's agent changes a mission.
 - **Names**: `@Business.Finance`, `@Business.Sales`, `@Growth.Creative`, `@Growth.Tracker`, `@Growth.Publisher` and a few more find the agent that does that work. Finance is Commerce; there is no separate finance agent.
-- **Not built**: sending complaints to support and partnership proposals to a reviewer from inside a mission (the inbox and Partners do that today), choosing another accountable person than the one who made it, a currency of costs other than the mission's.
+- **Passing on** (migration 074): a complaint of somebody on the list or a buyer becomes one support ticket, also after the end; an offer to work together waits in Partnerships as "found" with what they offer. Nobody is written to. A manager chooses who answers for the mission among owner, managers and editors.
+- **Not built**: a currency of costs other than the mission's.
 - Spec tests: T15, T16 and the first half of T20 in `tests/integration/joint.test.ts`, E2E T71.
 
 ## TorchRise (slice 4)
@@ -158,6 +160,8 @@ Slice 5, careers (T27 onwards, "First usable slice" in the spec): career start, 
 - **Answer**: a free starting text with gaps to fill in, or Creative writes it when the person taps (uses the AI budget). Fixed checks stop a yes for: unread or forbidding rules of the place, too little evidence, unproven or strong claims, a hidden tie to the product, brackets left over, phone numbers and email addresses, any cost, a person who is not to be contacted, a paused mission.
 - **Yes**: a manager's, for one exact text, place, name, day and cost, for seven days. Any change takes it back. Torch has no way to post: the person posts it and says so. "Not sure" has to be looked up before the text can be approved again. One answer for each card, held by the database.
 - **Measured results** (`src/listen/outcomes.ts`, migration 073): a manager writes the goal, the page and where people agree, and gets a link for the answers and a secret address for the website's own server (`POST /api/webhooks/outcomes/<secret>`, body `event` visit or success, `id` a random code, `click` the `tg_click` value, `consent` true, `at` optional). Goal and the seven days are fixed before the first event. The rate is people who reached the goal within seven days of their first visit, over people who agreed, came through the link and whose seven days are over. Without such people there is no rate. Shown apart and never added: late, not linked, from elsewhere, still within seven days, did not agree (only a count is kept), sent twice. Codes are kept as fingerprints, for 400 days.
+- **Comparisons** (`src/listen/tests.ts`, migration 074): one at a time. Expectation, audience, both ways, goal and days are written first. With counting on, each way gets its own link, and both sides count only people who came during the comparison and whose seven days are over. Without it, the person types the numbers and the result says so. A winner needs its full time, 100 people on each side and a difference that chance rarely makes (p under 0.05).
+- **The last seven days** (`src/listen/digest.ts`): best find, answers posted, open cards, feedback, creators, and one next thing, by fixed rules. **Notices** in Torch: weekly (default), daily or never, and urgent ones only when switched on. None in the quiet hours (21 to 7 in the business's time unless changed), none when nothing happened, and never a stranger's words.
 - **Creators**: "Hand to Partnerships" on a card adds the person there as a creator, with the score, the reason and the link.
 - **Agents**: Commander, Scout, Creative and Tracker can read the best cards (`listening`), with strangers' words marked as data. They cannot approve or record.
 - **Time**: texts of strangers are emptied after 90 days (7 to 365), or at once when a person says they were deleted at their source.
@@ -171,4 +175,4 @@ Slice 5, careers (T27 onwards, "First usable slice" in the spec): career start, 
 | T09 | PASS in automatic tests, with events that the tests made up. No real website is connected |
 | T12 | PASS: the full suites ran with it |
 
-**Simulated**: the example mission, twelve made-up things for the ten jobs. **Phase 2 and 3, not built**: a connected source, posting through an account, experiments, digests, quiet hours. They need accounts that only the owner can connect. **The TorchForge pilot has not begun.** **Undo**: second line of migration 071.
+**Simulated**: the example mission, twelve made-up things for the ten jobs. **Phase 2 and 3, not built**: a connected source, posting through an account. They need accounts that only the owner can connect. Also not built: hours of work next to the costs of a mission. **The TorchForge pilot has not begun.** **Undo**: second line of migration 071.

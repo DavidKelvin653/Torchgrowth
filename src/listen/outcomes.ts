@@ -20,7 +20,7 @@ export async function measured(ws: string, mission: string, now = new Date()): P
       s AS (SELECT x.happened_at at, v.who, v.first, v.first + interval '7 days' <= $3 ripe FROM listen_outcomes x LEFT JOIN listen_outcomes y ON y.mission_id=x.mission_id AND y.kind='visit' AND x.click>0 AND y.click=x.click LEFT JOIN v ON v.who=y.who AND v.first <= x.happened_at WHERE x.workspace_id=$1 AND x.mission_id=$2 AND x.kind='success'),
       g AS (SELECT who, ripe, min(at) < min(first) + interval '7 days' intime, count(*) n FROM s WHERE who IS NOT NULL GROUP BY who, ripe)
     SELECT m.goal, m.basis, l.destination_url url, l.code, m.started_at::text since, m.stopped_at::text stopped, m.heard_at::text heard, m.no_consent "noConsent", m.repeats,
-      (SELECT count(*)::int FROM link_clicks c WHERE c.link_id=m.link_id AND c.device<>'bot') clicks, (SELECT count(*)::int FROM v) visitors, (SELECT count(*)::int FROM v WHERE first + interval '7 days' <= $3) ripe,
+      (SELECT count(*)::int FROM link_clicks c WHERE (c.link_id=m.link_id OR c.link_id IN (SELECT unnest(ARRAY[t.link_a, t.link_b]) FROM listen_tests t WHERE t.mission_id=m.mission_id)) AND c.device<>'bot') clicks, (SELECT count(*)::int FROM v) visitors, (SELECT count(*)::int FROM v WHERE first + interval '7 days' <= $3) ripe,
       (SELECT count(*)::int FROM g WHERE ripe AND intime) reached, (SELECT count(*)::int FROM g WHERE NOT ripe AND intime) early, (SELECT count(*)::int FROM g WHERE NOT intime) late, (SELECT count(*)::int FROM s WHERE who IS NULL) unlinked,
       (SELECT count(DISTINCT who)::int FROM listen_outcomes o WHERE o.workspace_id=$1 AND o.mission_id=$2 AND kind='visit' AND NOT EXISTS (SELECT 1 FROM v WHERE v.who=o.who)) "otherVisits"
     FROM listen_measures m LEFT JOIN tracked_links l ON l.id=m.link_id WHERE m.workspace_id=$1 AND m.mission_id=$2`, [ws, mission, now]);
@@ -55,7 +55,7 @@ export async function heard(token: string, body: unknown, now = new Date()): Pro
   if (+at > +now + 5 * 60_000 || +at < +now - 8 * 864e5) throw new AppError("TIME", "at must be within the last 8 days", 422);
   return tx(async (c) => {
     const m = await q1<{ mission_id: string; workspace_id: string; link_id: string | null }>(`SELECT mission_id, workspace_id, link_id FROM listen_measures WHERE token_hash=$1 FOR UPDATE`, [hash], c); if (!m) throw notFound("Count");
-    const who = sha256Hex(`${m.mission_id}:${e.id}`); let click = e.click && m.link_id ? Number((await q1<{ id: string }>(`SELECT id FROM link_clicks WHERE link_id=$1 AND click_token=$2`, [m.link_id, e.click], c))?.id ?? 0) : 0;
+    const who = sha256Hex(`${m.mission_id}:${e.id}`); let click = e.click && m.link_id ? Number((await q1<{ id: string }>(`SELECT id FROM link_clicks WHERE click_token=$2 AND (link_id=$1 OR link_id IN (SELECT unnest(ARRAY[link_a, link_b]) FROM listen_tests WHERE mission_id=$3))`, [m.link_id, e.click, m.mission_id], c))?.id ?? 0) : 0;
     // A passed-on address carries the visit of somebody else. It counts for that person only.
     if (e.event === "visit" && click && (await q1(`SELECT 1 FROM listen_outcomes WHERE mission_id=$1 AND kind='visit' AND click=$2 AND who<>$3`, [m.mission_id, click, who], c))) click = 0;
     const r = await q1(`INSERT INTO listen_outcomes(workspace_id, mission_id, kind, who, click, happened_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`, [m.workspace_id, m.mission_id, e.event, who, click, at], c);

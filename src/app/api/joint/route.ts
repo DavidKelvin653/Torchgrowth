@@ -2,7 +2,7 @@ import { z } from "zod";
 import { authed, limit, wsOf } from "@/lib/api";
 import { AppError, notFound } from "@/lib/errors";
 import { studiosOn } from "@/domain/studios";
-import { approveOffer, changeJoint, createJoint, ideaDone, share, startJoint, stopJoint, withdrawOffer } from "@/joint/joint";
+import { approveOffer, changeJoint, complain, createJoint, giveTo, ideaDone, proposePartner, share, startJoint, stopJoint, withdrawOffer } from "@/joint/joint";
 
 /** Shared missions. Who may do what is in lib/roles.ts. Nothing here sends, publishes or spends. */
 export const POST = authed(async ({ req, user }) => {
@@ -18,6 +18,9 @@ export const POST = authed(async ({ req, user }) => {
     case "start": return startJoint(ws.id, user.id, id);
     case "pause": case "end": return stopJoint(ws.id, user.id, id, op);
     case "idea": return ideaDone(ws.id, id, z.string().parse(b.idea));
+    case "complaint": return complain(ws.id, user.id, id, b);
+    case "partner": return proposePartner(ws.id, user.id, id, b);
+    case "give": return giveTo(ws.id, user.id, id, z.string().uuid().parse(b.user));
     case "share": return share(ws.id, user.id, id, z.string().uuid().parse(b.user), z.boolean().parse(b.on));
     default: throw new AppError("UNKNOWN_OP", "Unknown operation", 400);
   }

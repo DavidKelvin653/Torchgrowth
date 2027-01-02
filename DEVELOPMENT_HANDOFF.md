@@ -293,3 +293,9 @@ Next: commission and instalments, a People department once there are real tools 
 - **Rules to keep**: nothing is stored about somebody who did not agree; goal and window never change after the start; "never contact" stops every partner message, whoever added the partner.
 - **Simulated only**: no real website has sent an event.
 - **Next task**: needs the owner (a connected source or account, or a pilot business); otherwise choose from the list of later work with them.
+
+## Weekly looks back, comparisons, and passing things on (2 Jan 2027, branch `business-builder`)
+- **Files** `src/listen/tests.ts` (comparisons), `src/listen/digest.ts` (last seven days, notices, quiet hours), `listen/compare.tsx`; `reviewOf` and the op `review` in `src/path/path.ts`; `complain`, `proposePartner`, `giveTo` in `src/joint/joint.ts`. **Migration** 074, two tables, undo line at its top.
+- **Rules to keep**: no winner before the full time, under 100 people on a side, or when chance explains it; typed and counted numbers are never mixed; a review only offers, the person decides; a complaint or partner idea sends nothing.
+- **Working**: all of it, by fixed rules, without a model. **Simulated only**: visitors in the tests. **Not built**: hours of work next to the costs of a listening mission.
+- **Next task**: groups, events and reviewed skills in the member network, closed by default, each behind its own switch.

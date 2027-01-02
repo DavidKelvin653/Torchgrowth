@@ -13,7 +13,7 @@ export const POST = authed(async ({ req, user }) => {
     case "again": return askAgain(w);
     case "keep": return keepCurrent(w);
     case "return": return returnTo(w, String(b.id).match(/^[0-9a-f-]{36}$/)?.[0] ?? "00000000-0000-0000-0000-000000000000");
-    case "work": case "done": case "stuck": case "move": case "skip": case "reopen": case "edit": case "pause": case "resume": case "launch": return change(w, StepInput.parse({ op, ...b }));
+    case "work": case "done": case "stuck": case "move": case "skip": case "reopen": case "edit": case "pause": case "resume": case "launch": case "review": return change(w, StepInput.parse({ op, ...b }));
     default: throw new AppError("UNKNOWN_OP", "Unknown operation", 400);
   }
 });

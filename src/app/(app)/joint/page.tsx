@@ -9,7 +9,8 @@ import { atLeast } from "@/lib/roles";
 import { isUuid } from "@/lib/workspace";
 import { studiosOn } from "@/domain/studios";
 import { freeLaunches, fullView, listJoint, PAUSED } from "@/joint/joint";
-import { ApproveOffer, Goals, NewMission, Share } from "./forms";
+import { STATUSES } from "@/partners/terms";
+import { ApproveOffer, GiveTo, Goals, NewMission, PassOn, Share } from "./forms";
 
 export const metadata = { title: "Shared missions" };
 const STATE = { draft: ["muted", "Not started"], active: ["ok", "Running"], paused: ["warn", "Paused"], ended: ["muted", "Ended"] } as const;
@@ -50,6 +51,11 @@ export default async function Joint({ searchParams }: { searchParams: Promise<{ 
       {live && manage && <><ApproveOffer key={JSON.stringify(v.goods.terms)} id={v.id} terms={v.goods.terms} room={v.room} free={v.goods.free} discount={v.offer?.max_discount ?? 0} keep={v.offer?.min_stock ?? 1} again={Boolean(offerOk)} />{v.offer && <div className="mt-3"><OpButton path={P} body={{ op: "withdraw", id: v.id }} variant="ghost" ask="Take back the approval? Posts of this launch then wait.">Take back approval</OpButton></div>}</>}</section>
 
     <section className="mt-10"><h2 className="text-lg font-semibold">Goals</h2><p className="mt-1 text-sm text-muted">Entered costs so far: {sum(v.spent)} of at most {sum(v.max_spend)}. When they reach the limit, the mission pauses.</p>{live && manage && <Goals key={`${v.target}:${v.max_spend}:${v.ends_on}`} id={v.id} target={v.target} max={v.max_spend} endsOn={v.ends_on} />}</section>
+
+    <section className="mt-10"><h2 className="text-lg font-semibold">Complaints and partners</h2><p className="mt-1 max-w-prose text-sm text-muted">A complaint goes to support as a ticket. Somebody who wants to work with you goes to Partnerships. Nobody is written to from here.</p>
+      {v.cases.length > 0 && <ul className="mt-3 divide-y divide-line border-y border-line">{v.cases.map((x) => <li key={x.id}><Link href={x.partner ? `/partners?p=${x.partner.id}` : "/messaging?tab=tickets"} className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 py-2.5"><span className="min-w-0 flex-1 basis-52 break-words">{x.partner?.name ?? x.ticket!.subject}{x.note && <span className="block text-sm text-muted">{x.note}</span>}</span><span className="text-sm text-muted">{x.partner ? STATUSES[x.partner.status] : `${x.ticket!.priority === "urgent" ? "Urgent, " : ""}${{ open: "open", pending: "waiting", resolved: "solved", closed: "closed" }[x.ticket!.status] ?? x.ticket!.status}`}</span></Link></li>)}</ul>}
+      {edit && <PassOn id={v.id} people={v.buyers} live={live} />}</section>
+    {live && manage && v.team.length > 1 && <section className="mt-10"><h2 className="text-lg font-semibold">Who answers for it</h2><GiveTo id={v.id} team={v.team} now={v.owner_id} /></section>}
 
     <section className="mt-10"><h2 className="text-lg font-semibold">People who see only their own customers</h2><p className="mt-1 max-w-prose text-sm text-muted">They will see whether they may promote it, the price, the page, what may be said, how many joined and how many paid. They will not see costs, sums of money, limits or other people&apos;s customers. Stopping works at once.</p>
       {v.people.length ? (ws.role === "owner" ? <Share id={v.id} people={v.people} /> : <p className="mt-2 text-sm">{v.people.filter((p) => p.on).map((p) => p.email).join(", ") || "Shared with nobody"}. Only the owner can change this.</p>) : <p className="mt-2 text-sm">Nobody has that role yet. <Link href="/people" className="text-ember">Invite someone</Link></p>}
