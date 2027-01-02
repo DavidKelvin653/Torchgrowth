@@ -281,3 +281,10 @@ Next: commission and instalments, a People department once there are real tools 
 - **Rule to keep**: nothing in `src/listen` imports anything that publishes, sends or spends. A yes belongs to one hash of text, place, name, day and cost.
 - **Working, simulated, planned, and the state of T01 to T12**: `docs/studios.md`, "Listening".
 - **Next task**: phase 2 needs a connected source and account from the owner. Until then: outcomes with consent (T09) and the Partnership handoff (T07).
+
+## Ads Manager and the growth menu (2 Jan 2027, branch `business-builder`)
+- **Files** `src/ads/rules.ts` (pure rules, also in the browser), `hash.ts`, `platform.ts` (Marketing API and practice), `ads.ts` (everything stored), `/promote`, `/api/promote`, `/api/connections/meta_ads`, worker task `ads_tick` (every minute), agent tools `ads_overview`, `ads_prepare`, `ads_pause`. Menu: `GROWTH_MENU` in `src/lib/nav-map.ts`, `GrowthMenu` and `MenuDrawer` in `src/components/nav.tsx`. `/budget` is now called Budget Planner.
+- **Migration** 072, seven tables, undo line at its top.
+- **Rule to keep**: real ads need `ALLOW_LIVE_ADS` (false) and the owner's yes to one hash of everything with one total. Torch alone may only spend less.
+- **Working**: preparing, checking, approving, placing by hand, typed numbers, reports, export, next drafts. **Simulated only**: everything at Meta. **Not built**: creating ads at Google, TikTok, LinkedIn and X, video ads, custom audiences. Steps to go live: `docs/ads-manager.md`.
+- **Next task**: measured outcomes with consent (T09), then the Partnership handoff of creators (T07).

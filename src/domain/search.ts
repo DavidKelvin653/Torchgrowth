@@ -2,7 +2,7 @@ import { q } from "@/lib/db";
 
 export type Hit = { kind: string; id: string; title: string; detail: string | null };
 const HREF: Record<string, (id: string) => string> = {
-  Launch: (id) => `/launches?l=${id}`, Campaign: (id) => `/campaigns/${id}`, Product: () => "/library", Post: (id) => `/posts/${id}`, Mission: (id) => `/missions?m=${id}`,
+  Launch: (id) => `/launches?l=${id}`, Campaign: (id) => `/campaigns/${id}`, Ads: (id) => `/promote/${id}`, Product: () => "/library", Post: (id) => `/posts/${id}`, Mission: (id) => `/missions?m=${id}`,
   Conversation: (id) => `/?c=${id}`, Commercial: (id) => `/commercial?p=${id}`, Experiment: () => "/experiments", Customer: (id) => `/crm?c=${id}`, Page: (id) => `/pages?p=${id}`, Website: (id) => `/pages?s=${id}`, Proposal: (id) => `/approvals#${id}`, Agent: (id) => `/builder?a=${id}`,
 };
 export const hrefOf = (h: Pick<Hit, "kind" | "id">) => HREF[h.kind]?.(h.id) ?? "/";
@@ -16,6 +16,7 @@ export async function globalSearch(workspaceId: string, raw: string, per = 10): 
   const rows = await q<Hit>(
     `(SELECT 'Launch' kind, id::text, name title, slug detail FROM launches WHERE workspace_id=$1 AND (name ILIKE $2 OR headline ILIKE $2) LIMIT ${n})
      UNION ALL (SELECT 'Campaign', id::text, name, goal FROM campaigns WHERE workspace_id=$1 AND (name ILIKE $2 OR goal ILIKE $2) LIMIT ${n})
+     UNION ALL (SELECT 'Ads', id::text, name, platform FROM ad_campaigns WHERE workspace_id=$1 AND name ILIKE $2 ORDER BY created_at DESC LIMIT ${n})
      UNION ALL (SELECT 'Product', id::text, name, approved_description FROM products WHERE workspace_id=$1 AND status='ACTIVE' AND (name ILIKE $2 OR approved_description ILIKE $2) LIMIT ${n})
      UNION ALL (SELECT 'Customer', id::text, COALESCE(name, email, phone, 'Contact'), lifecycle FROM contacts WHERE workspace_id=$1 AND (name ILIKE $2 OR email ILIKE $2 OR company ILIKE $2) LIMIT ${n})
      UNION ALL (SELECT 'Mission', id::text, title, status FROM missions WHERE workspace_id=$1 AND (title ILIKE $2 OR objective ILIKE $2) LIMIT ${n})

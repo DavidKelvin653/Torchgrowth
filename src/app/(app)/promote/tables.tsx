@@ -1,0 +1,38 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { Download, Layers, Search } from "lucide-react";
+import { Button, cn } from "@/components/ui";
+import { LineChart } from "@/components/line-chart";
+import { cash, type State } from "@/ads/rules";
+import { CampaignMenu, OpenLink, SHORT, StateChip } from "./shared";
+
+export type Line = { id: string; name: string; platform: string; channel: "meta" | "manual" | "practice"; state: State; goal: string; unit: string; total: number; currency: string; dates: string; problem: string | null; spend: number; impressions: number; clicks: number; results: number; roas: number | null };
+type Row = { impressions: number; clicks: number; results: number; spend: number };
+const SERIES = { impressions: ["Impressions", "var(--chart-2)"], clicks: ["Clicks", "var(--chart-1)"], results: ["Results", "var(--chart-3)"], spend: ["Spend", "var(--chart-2)"] } as const;
+type Pick = "all" | keyof typeof SERIES;
+
+export function Trend({ labels, rows, currency, range, view, start = "all" }: { labels: string[]; rows: Row[]; currency: string; range: number; view?: string; start?: Pick }) {
+  const [show, setShow] = useState<Pick>(start), keys = show === "all" ? (["impressions", "clicks", "results"] as const) : [show];
+  return <><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Performance trend</h2><div className="flex flex-wrap gap-2"><select aria-label="What to show" className="input !min-h-11 !w-auto" value={show} onChange={(e) => setShow(e.target.value as Pick)}><option value="all">All counts</option>{Object.entries(SERIES).map(([k, [l]]) => <option key={k} value={k}>{k === "spend" ? `Spend, ${currency}` : l}</option>)}</select><Range range={range} view={view} /></div></div>
+    <LineChart labels={labels} title={`Ads, last ${range} days`} height={250} series={keys.map((k) => ({ name: k === "spend" ? `Spend, ${currency}` : SERIES[k][0], color: SERIES[k][1], values: rows.map((r) => r[k]), area: true }))} /></>;
+}
+function Range({ range, view }: { range: number; view?: string }) { return <span role="group" aria-label="Days" className="flex rounded-[12px] border border-line p-1">{[7, 30].map((d) => <Link key={d} href={`/promote?${new URLSearchParams({ ...(view ? { view } : {}), days: String(d) })}`} scroll={false} aria-current={range === d ? "true" : undefined} className="flex min-h-9 items-center rounded-[9px] px-3 text-sm text-muted hover:text-fg aria-[current]:bg-elevated aria-[current]:text-fg">{d} days</Link>)}</span>; }
+
+/** A spreadsheet must never run a name as a formula. */
+const cell = (v: string | number | null) => { const t = String(v ?? ""); return `"${(typeof v === "string" && /^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
+export function Table({ lines, can, range, view, report = false }: { lines: Line[]; can: { edit: boolean; own: boolean }; range: number; /** With its own choice of days. */ view?: string; report?: boolean }) {
+  const [term, setTerm] = useState(""), [place, setPlace] = useState(""), [state, setState] = useState(""), places = [...new Set(lines.map((l) => l.platform))], states = [...new Set(lines.map((l) => l.state))], rows = lines.filter((l) => l.name.toLowerCase().includes(term.trim().toLowerCase()) && (!place || l.platform === place) && (!state || l.state === state)), n = (x: number) => x.toLocaleString("en-GB"), cost = (l: Line) => (l.results ? cash(l.spend / l.results, l.currency) : "—");
+  const save = () => { const head = ["Campaign", "Platform", "Status", "Goal", "Currency", "Approved total", `Spend, last ${range} days`, "Impressions", "Clicks", "Results", "Counted as", "ROAS", "Numbers from"], text = [head.map(cell).join(","), ...rows.filter((l) => l.channel !== "practice").map((l) => [l.name, l.platform, SHORT[l.state], l.goal, l.currency, l.total, l.spend, l.impressions, l.clicks, l.results, l.unit, l.roas === null ? "" : Number(l.roas.toFixed(2)), l.channel === "manual" ? "typed in" : "the platform"].map(cell).join(","))].join("\r\n"), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff", text], { type: "text/csv" })); a.download = "campaigns.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  return <section className="card p-4 sm:p-5">
+    <div className="flex flex-wrap items-center gap-2"><h2 className="mr-auto flex items-center gap-2.5 py-2 text-lg font-semibold"><Layers size={20} className="text-ember" aria-hidden />Your campaigns ({rows.length})</h2>
+      <label className="relative w-full sm:w-52"><span className="sr-only">Search campaigns</span><Search size={16} aria-hidden className="absolute left-3 top-3.5 text-muted" /><input className="input !pl-9" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search campaigns" /></label>
+      {places.length > 1 && <select aria-label="Platform" className="input !w-auto" value={place} onChange={(e) => setPlace(e.target.value)}><option value="">All platforms</option>{places.map((x) => <option key={x}>{x}</option>)}</select>}
+      {states.length > 1 && <select aria-label="Status" className="input !w-auto" value={state} onChange={(e) => setState(e.target.value)}><option value="">All statuses</option>{states.map((x) => <option key={x} value={x}>{SHORT[x]}</option>)}</select>}
+      {view && <Range range={range} view={view} />}<Button type="button" onClick={save}><Download size={16} aria-hidden /> Export</Button></div>
+    <div className="mt-4 hidden overflow-x-auto pb-1 lg:block lg:min-h-64"><table className="w-full text-left text-sm"><thead><tr className="bg-elevated text-muted [&>th]:whitespace-nowrap [&>th]:px-3 [&>th]:py-3 [&>th]:font-medium"><th className="rounded-l-[10px]">Campaign</th><th>Status</th><th className="text-right">Total</th><th className="text-right">Spend</th><th className="text-right">Impressions</th><th className="text-right">Clicks</th><th className="text-right">Results</th><th className="text-right">Cost of one</th><th className={cn("text-right", report && "rounded-r-[10px]")}>ROAS</th>{!report && <th className="rounded-r-[10px] text-right">Actions</th>}</tr></thead>
+      <tbody>{rows.map((l) => <tr key={l.id} className="border-b border-line [&>td]:px-3 [&>td]:py-3"><td className="max-w-72"><OpenLink id={l.id}>{l.name}</OpenLink><span className="block text-xs text-muted">{l.channel === "practice" ? "PRACTICE · " : ""}{l.platform} · {l.goal}</span>{l.problem && <span className="block text-xs text-warn">{l.problem}</span>}</td><td><StateChip state={l.state} /></td>{[cash(l.total, l.currency), cash(l.spend, l.currency), n(l.impressions), n(l.clicks), n(l.results), cost(l), l.roas === null ? "—" : `${l.roas.toFixed(2)}x`].map((x, i) => <td key={i} className="whitespace-nowrap text-right tabular-nums">{x}</td>)}{!report && <td><CampaignMenu c={l} can={can} /></td>}</tr>)}</tbody></table></div>
+    <ul className="mt-3 divide-y divide-line lg:hidden">{rows.map((l) => <li key={l.id} className="py-3"><div className="flex items-start gap-2"><div className="min-w-0 flex-1"><OpenLink id={l.id}>{l.name}</OpenLink><p className="text-xs text-muted">{l.channel === "practice" ? "PRACTICE · " : ""}{l.platform} · {l.dates}</p></div>{!report && <CampaignMenu c={l} can={can} />}</div><div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"><StateChip state={l.state} /><span>{cash(l.spend, l.currency)} of {cash(l.total, l.currency)}</span><span>{n(l.results)} {l.unit}</span></div>{l.problem && <p className="mt-1 text-sm text-warn">{l.problem}</p>}</li>)}</ul>
+    {!rows.length && <p className="py-4 text-muted">Nothing fits this search.</p>}
+  </section>;
+}

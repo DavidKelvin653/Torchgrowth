@@ -1,4 +1,5 @@
 import { DateTime } from "luxon";
+import Link from "next/link";
 import { Calculator, ShieldCheck } from "lucide-react";
 import { requireWs } from "@/lib/page";
 import { q } from "@/lib/db";
@@ -10,7 +11,7 @@ import { oauthProvider } from "@/providers/oauth";
 import { youtubeAudience } from "@/domain/intelligence";
 import { q1 } from "@/lib/db";
 
-export const metadata = { title: "Boost Centre" };
+export const metadata = { title: "Budget Planner" };
 
 export default async function BudgetPage() {
   const { ws } = await requireWs();
@@ -25,12 +26,12 @@ export default async function BudgetPage() {
        JOIN social_connections c ON c.id=pb.connection_id LEFT JOIN assets a ON a.id=r.media_asset_id WHERE pb.workspace_id=$1 ORDER BY pb.accepted_at DESC LIMIT 20`, [ws.id]);
   return (
     <>
-      <PageHeader title="Boost Centre" subtitle="Plan paid promotion, check affordability, ROAS and pacing, and understand your audience. Calculations use only your numbers and real results." />
+      <PageHeader title="Budget Planner" subtitle="Plan paid promotion, check affordability, ROAS and pacing, and understand your audience. Calculations use only your numbers and real results." />
       <Card className="mb-4 ember-glow">
         <CardTitle icon={<ShieldCheck size={20} />} title="You stay in control of ad money" />
         <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><b>Google Ads reporting</b><CapabilityBadge status={!gads.configured() ? "not_configured" : gadsConn ? (gadsConn.status === "ACTIVE" ? "connected" : "permission_restricted") : "needs_connection"} />
-          <b className="ml-3">Meta Ads reporting</b><CapabilityBadge status="unavailable" label="Not available yet" /></div>
-        <p className="text-sm text-muted">Torch Growth never holds, charges or spends advertising money. You pay LinkedIn, Meta, Google or TikTok directly in their own ad tools. This planner tells you how much you can afford and whether you are on pace. It does not launch ads.</p>
+          <Link href="/promote" className="ml-3 underline underline-offset-2">Ads on Facebook and Instagram are in the Ads Manager</Link></div>
+        <p className="text-sm text-muted">You pay the platforms directly; Torch never holds advertising money. This planner works out what you can afford and whether it pays. To create ads and stop weak ones, use the Ads Manager.</p>
       </Card>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="space-y-4">

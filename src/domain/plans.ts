@@ -325,6 +325,7 @@ const STILL: { path: RegExp; ops?: string[] }[] = [
   { path: at("plan") }, { path: at("mine") }, { path: at("career") }, { path: at("glance") }, { path: at("network") }, { path: at("help") }, { path: at("privacy") }, { path: at("work") }, { path: at(`workspaces/${id}`) }, { path: at("notifications/read") }, { path: at("payments/account") }, { path: at("messaging/auto-replies") }, { path: at(`crm/contacts/${id}`) },
   { path: at(`.+/(cancel|pause|stop|disconnect|revoke|reconcile)`) },
   { path: at("payments"), ops: ["doc.cancel", "doc.dispute", "remind", "payment.record", "payment.refund", "payment.void", "payment.check", "payment.review", "promise.decide", "expense.add", "expense.remove", "bill.pay", "bill.remove", "bill.stop", "settings"] },
+  { path: at("promote"), ops: ["pause", "end", "ad.off", "typed", "placed", "remove", "sync", "audience.remove"] },
   { path: at("listen"), ops: ["mission.state", "mission.remove", "signal.gone", "card.person", "draft.posted", "draft.missing"] }, { path: at("payroll"), ops: ["paid", "paid.undo", "slip.cancel", "item.stop", "advance.undo"] }, { path: at("commission"), ops: ["paid", "paid.undo", "team.stop", "goal.stop"] },
   { path: at("sales"), ops: ["want.close", "booking.status"] },
   { path: at("orders"), ops: ["confirm", "progress", "step", "plan", "out", "tell", "cancel"] },

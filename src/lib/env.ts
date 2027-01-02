@@ -32,6 +32,9 @@ const schema = z.object({
   FACEBOOK_APP_ID: z.string().default(""),
   FACEBOOK_APP_SECRET: z.string().default(""),
   FACEBOOK_REDIRECT_URI: z.string().default(""),
+  // Meta advertising accounts: the same Meta app, with a login configuration of their own that asks for ads permissions.
+  META_ADS_CONFIG_ID: z.string().default(""),
+  META_ADS_REDIRECT_URI: z.string().default(""),
   /** Other hostnames that may show Torch itself, comma separated, for example while moving to a new address. */
   APP_EXTRA_HOSTS: z.string().default(""),
   /** Where custom domains point (CNAME), when the host uses one fixed address. Leave empty if the host shows an address per domain, as Railway does. */
@@ -71,6 +74,8 @@ const schema = z.object({
   ALLOW_LIVE_PUBLISH: bool,
   /** Second lock on automatic plan payments. Without it no saved card is ever charged, whatever the settings say. */
   ALLOW_LIVE_CHARGES: bool,
+  /** Second lock on advertising money. Without it no real ad is ever started or given more money, whoever approves it. Pausing always works. */
+  ALLOW_LIVE_ADS: bool,
   ALLOW_MOCK_PROVIDER: bool,
   MAX_IMAGE_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
   MAX_VIDEO_BYTES: z.coerce.number().int().positive().default(100 * 1024 * 1024),
@@ -103,7 +108,7 @@ export function env(): Env {
     if (e.AGENT_CONNECT_ALLOW_LOCAL) problems.push("AGENT_CONNECT_ALLOW_LOCAL must be off in production");
     if (e.SESSION_SECRET.includes("generate") || e.SESSION_SECRET.length < 48)
       problems.push("SESSION_SECRET must be a random value of at least 48 characters in production");
-    for (const k of ["LINKEDIN_REDIRECT_URI", "YOUTUBE_REDIRECT_URI", "INSTAGRAM_REDIRECT_URI", "FACEBOOK_REDIRECT_URI", "TIKTOK_REDIRECT_URI", "GOOGLE_ADS_REDIRECT_URI"] as const)
+    for (const k of ["LINKEDIN_REDIRECT_URI", "YOUTUBE_REDIRECT_URI", "INSTAGRAM_REDIRECT_URI", "FACEBOOK_REDIRECT_URI", "TIKTOK_REDIRECT_URI", "GOOGLE_ADS_REDIRECT_URI", "META_ADS_REDIRECT_URI"] as const)
       if (e[k] && !e[k].startsWith("https://")) problems.push(`${k} must use https in production`);
     if (problems.length) throw new Error(`Refusing insecure production configuration: ${problems.join("; ")}`);
   }

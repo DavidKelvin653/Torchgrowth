@@ -29,7 +29,7 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
   const allowedAngles = c.angle_rotation.filter((a) => (ANGLES as readonly string[]).includes(a));
   const opt = await optimizerStats(ws.id, allowedAngles.length ? allowedAngles : [...ANGLES]);
   const auths = await listAuthorizations(ws.id, c.id);
-  const conns = await q<{ id: string; name: string; provider: string; status: string; confirmed_at: Date | null }>(`SELECT id, COALESCE(display_name, provider) || ' (' || provider || ')' AS name, provider, status, confirmed_at FROM social_connections WHERE workspace_id=$1 AND provider <> 'google_ads' ORDER BY provider`, [ws.id]);
+  const conns = await q<{ id: string; name: string; provider: string; status: string; confirmed_at: Date | null }>(`SELECT id, COALESCE(display_name, provider) || ' (' || provider || ')' AS name, provider, status, confirmed_at FROM social_connections WHERE workspace_id=$1 AND provider NOT IN ('google_ads','meta_ads') ORDER BY provider`, [ws.id]);
   const autoEvents = await q<{ action: string; actor: string; created_at: Date }>(`SELECT action, actor, created_at FROM audit_events WHERE workspace_id=$1 AND entity_id=$2 AND action LIKE 'autopublish.%' ORDER BY created_at DESC LIMIT 15`, [ws.id, c.id]);
   return (
     <>

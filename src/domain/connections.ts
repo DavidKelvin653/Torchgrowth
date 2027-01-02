@@ -10,7 +10,7 @@ import type { ConnectionAuth } from "@/providers/types";
 export type ConnectionRow = {
   id: string;
   workspace_id: string;
-  provider: "linkedin" | "youtube" | "instagram" | "facebook" | "tiktok" | "google_ads" | "mock";
+  provider: "linkedin" | "youtube" | "instagram" | "facebook" | "tiktok" | "google_ads" | "meta_ads" | "mock";
   external_account_id: string;
   author_urn: string;
   display_name: string | null;

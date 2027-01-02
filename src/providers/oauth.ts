@@ -12,7 +12,7 @@ export type OAuthIdentity = { sub: string; name?: string; picture?: string; hand
   provider?: OAuthPlatform; kindLabel?: string;
   /** Meta Unified Login metadata (never contains secrets). */
   grantedScopes?: string[]; tokenType?: string | null; tokenExpiresAt?: number | null };
-export type OAuthPlatform = "linkedin" | "youtube" | "instagram" | "facebook" | "tiktok" | "google_ads";
+export type OAuthPlatform = "linkedin" | "youtube" | "instagram" | "facebook" | "tiktok" | "google_ads" | "meta_ads";
 
 export interface OAuthProvider {
   id: OAuthPlatform;
@@ -413,6 +413,27 @@ const facebook: OAuthProvider = {
   },
 };
 
+// ---- Meta advertising accounts: the same Meta app with a login configuration of its own, so that publishing never asks for rights over money.
+export const META_ADS_SCOPES = ["ads_management", "ads_read"];
+const metaAds: OAuthProvider = {
+  id: "meta_ads", label: "Meta advertising account", publishScope: "ads_management", usesPkce: false,
+  configured: () => metaAds.missingConfig().length === 0,
+  missingConfig: () => (["FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET", "META_ADS_REDIRECT_URI", "META_ADS_CONFIG_ID"] as const).filter((k) => !env()[k]),
+  redirectUri: () => env().META_ADS_REDIRECT_URI,
+  authorizeUrl({ state }) { const e = env(), u = new URL(`https://www.facebook.com/${facebookVersion()}/dialog/oauth`); u.search = new URLSearchParams({ client_id: e.FACEBOOK_APP_ID, redirect_uri: e.META_ADS_REDIRECT_URI, state, config_id: e.META_ADS_CONFIG_ID, response_type: "code", override_default_response_type: "true" }).toString(); return u.toString(); },
+  async identify(code) {
+    const e = env(), ex = await graphGet("oauth/access_token", { client_id: e.FACEBOOK_APP_ID, client_secret: e.FACEBOOK_APP_SECRET, redirect_uri: e.META_ADS_REDIRECT_URI, code }, "code exchange");
+    let token = String(ex.access_token ?? ""); if (!token) throw new AppError("OAUTH_EXCHANGE_FAILED", "Meta returned no access token", 502);
+    let info = await inspectMetaToken(token);
+    if (info.expires_at && info.expires_at * 1000 < Date.now() + 7 * 86400_000) { const long = await graphGet("oauth/access_token", { grant_type: "fb_exchange_token", client_id: e.FACEBOOK_APP_ID, client_secret: e.FACEBOOK_APP_SECRET, fb_exchange_token: token }, "long-lived token exchange"); if (long.access_token) { token = String(long.access_token); info = await inspectMetaToken(token); } }
+    const scopes = (info.scopes ?? []).filter((s) => META_ADS_SCOPES.includes(s)); if (!scopes.includes("ads_management")) throw new AppError("META_PERMISSION_MISSING", "Meta did not grant the permission to manage ads. Connect again and allow it.", 403);
+    const list = await graphGet("me/adaccounts", { fields: "account_id,name,currency,account_status", limit: "100", access_token: token }, "advertising account list"), expiresIn = info.expires_at ? Math.max(60, info.expires_at - Math.floor(Date.now() / 1000)) : PAGE_TOKEN_SECONDS;
+    const choices: OAuthIdentity[] = ((list.data ?? []) as { account_id: string; name?: string; currency?: string }[]).filter((a) => /^\d{5,25}$/.test(a.account_id)).map((a) => ({ provider: "meta_ads", sub: a.account_id, name: `${a.name ?? "Advertising account"}${a.currency ? ` (${a.currency})` : ""}`, authorUrn: `meta_ads:account:${a.account_id}`, kindLabel: "Meta advertising account", scopes, tokens: { accessToken: token, expiresIn } }));
+    if (!choices.length) throw new AppError("META_NO_ASSETS", "No advertising account was shared with Torch Growth. Connect again and choose one in Meta's dialog.", 400);
+    return { ...choices[0]!, choices };
+  },
+};
+
 // ---- TikTok (Login Kit for Web + OAuth v2; TikTok for Developers "Login Kit for Web", "Get/Refresh/Revoke a User Access Token") --
 // authorize: www.tiktok.com/v2/auth/authorize/ · token: POST open.tiktokapis.com/v2/oauth/token/ (access 2 h, refresh 180 days,
 // refresh tokens ROTATE: always store the returned one) · revoke: POST /v2/oauth/revoke/ · identity: GET /v2/user/info/.
@@ -470,7 +491,7 @@ const tiktok: OAuthProvider = {
   },
 };
 
-const registry: Partial<Record<OAuthPlatform, OAuthProvider>> = { linkedin, youtube, instagram, facebook, tiktok, google_ads: googleAds };
+const registry: Partial<Record<OAuthPlatform, OAuthProvider>> = { linkedin, youtube, instagram, facebook, tiktok, google_ads: googleAds, meta_ads: metaAds };
 
 /** Test hook. */
 export function setOAuthProvider(p: OAuthProvider) {

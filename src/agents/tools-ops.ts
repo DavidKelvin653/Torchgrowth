@@ -1,5 +1,6 @@
 import { forAgents as jointForAgents } from "@/joint/joint";
 import { forAgents as listenForAgents } from "@/listen/listen";
+import { forAgents as adsForAgents, pauseByAgent, prepare as prepareAds } from "@/ads/ads";
 import { z } from "zod";
 import { DateTime } from "luxon";
 import { q, q1, tx } from "@/lib/db";
@@ -164,7 +165,7 @@ def({
 
 def({
   id: "google_ads_sync", title: "Sync Google Ads results (read-only)", permission: "read", input: Empty,
-  description: "Reads spend, clicks, conversions and value for Google Ads campaigns the owner linked in the Boost Centre. Read-only: never creates or changes campaigns.",
+  description: "Reads spend, clicks, conversions and value for Google Ads campaigns the owner linked in the Budget Planner. Read-only: never creates or changes campaigns.",
   run: (ctx) => guarded(async () => {
     const r = await syncGoogleAds(ctx.workspaceId, ctx.tz);
     if ("skipped" in r && r.skipped) return fail("NEEDS_CONNECTION", r.skipped as string);
@@ -221,6 +222,24 @@ def({
     const p = ctx.userId ? (await pathView({ ws: ctx.workspaceId, user: ctx.userId, tz: ctx.tz })).path : null; if (!p) return ok({ direction: null }, "No direction chosen yet");
     const t = p.today; return ok({ direction: { title: p.direction.title, audience: p.direction.audience, problem: p.direction.problem, offer: p.direction.offer }, paused: p.paused, launchOn: p.launchOn, steps: p.steps.map((s) => ({ name: s.name, state: s.state, work: s.work?.slice(0, 600) ?? null })), next: t ? { name: t.name, task: t.late ? t.small : t.do, proof: t.proof } : null }, t ? `Next: ${t.name}` : "All steps are done");
   },
+});
+
+def({
+  id: "ads_overview", title: "Ads Manager", permission: "read", input: z.object({}).strict(),
+  description: "The advertising campaigns of this business: what each may spend in total, what it spent, what came of it and how each ad does. Use it before you advise about ads. Numbers come from the platform or were typed in by a person; never add guesses.",
+  async run(ctx) { const r = await adsForAgents({ id: ctx.workspaceId, timezone: ctx.tz }); return ok(r, r.length ? `${r.length} advertising campaign(s)` : "No advertising campaigns yet"); },
+});
+def({
+  id: "ads_prepare", title: "Prepare ads", permission: "draft",
+  input: z.object({ productId: uuid, total: z.number().positive().max(1e9).describe("Everything the campaign may ever spend, in the currency of the product"), days: z.number().int().min(1).max(30), goal: z.enum(["messages", "visits", "reach"]).optional() }).strict(),
+  description: "Prepares a draft advertising campaign with two ads for one product. It spends nothing and starts nothing: the owner reads it in the Ads Manager and approves the exact total there. You cannot approve, start or raise a budget.",
+  run: (ctx, i) => guarded(async () => { const r = await prepareAds({ id: ctx.workspaceId, timezone: ctx.tz }, "torch", i); return ok({ campaignId: r.id, link: `/promote/${r.id}` }, "Draft ready in the Ads Manager. The owner decides."); }),
+});
+def({
+  id: "ads_pause", title: "Pause ads", permission: "control",
+  input: z.object({ campaignId: uuid, reason: z.string().min(3).max(200) }).strict(),
+  description: "Pauses one advertising campaign, so that it spends nothing more (a safety action). Starting it again needs the owner.",
+  run: (ctx, i) => guarded(async () => { const r = await pauseByAgent({ id: ctx.workspaceId, timezone: ctx.tz }, i.campaignId, actor(ctx), i.reason); return ok(r, r.confirmed ? "Ads paused" : "Pause asked for; the platform has not confirmed it yet"); }),
 });
 
 def({

@@ -4,12 +4,12 @@ import { requireWs } from "@/lib/page";
 import { listConnections, publicConnection } from "@/domain/connections";
 import { env, linkedinConfigured, mockProviderAllowed } from "@/lib/env";
 import { Badge, Card, CardTitle, Empty, fmtDate } from "@/components/ui";
-import { ConnectionActions, GoogleAdsAndMock } from "./actions";
+import { ConnectionActions, GoogleAdsAndMock, MetaAds } from "./actions";
 import { ConnectFlow, type Platform, type PlatformId } from "./connect-flow";
 import { instagramConnectMode, oauthProvider } from "@/providers/oauth";
 
 export const metadata = { title: "Connected Accounts" };
-const PLATFORM_LABEL: Record<string, string> = { linkedin: "LinkedIn personal profile", youtube: "YouTube channel", google_ads: "Google Ads account (reporting only)", instagram: "Instagram professional account", facebook: "Facebook Page", tiktok: "TikTok account", mock: "MOCK account" };
+const PLATFORM_LABEL: Record<string, string> = { linkedin: "LinkedIn personal profile", youtube: "YouTube channel", google_ads: "Google Ads account (reporting only)", meta_ads: "Meta advertising account", instagram: "Instagram professional account", facebook: "Facebook Page", tiktok: "TikTok account", mock: "MOCK account" };
 
 const STATUS: Record<string, { tone: "ok" | "warn" | "bad" | "muted"; label: string }> = {
   ACTIVE: { tone: "ok", label: "Connected & confirmed" },
@@ -112,6 +112,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
         </Card>
         <Card>
           <CardTitle title="Also available" subtitle="Official sign-in only. Torch never asks for your passwords; tokens are encrypted and never shown in the browser." />
+          <MetaAds configured={oauthProvider("meta_ads").configured()} missing={oauthProvider("meta_ads").missingConfig()} />
           <GoogleAdsAndMock configured={oauthProvider("google_ads").configured()} missing={oauthProvider("google_ads").missingConfig()} mockAllowed={mockProviderAllowed()} />
         </Card>
       </div>

@@ -4,7 +4,7 @@ import { formatUptime, pageContext, setupChecklist, workerStatus } from "@/lib/p
 import { InstallButton } from "@/components/pwa";
 import { q1 } from "@/lib/db";
 import { AppProvider } from "@/components/client";
-import { AreaTabs, BottomNav, CommandPalette, HelpLink, ProfileMenu, SearchTrigger, SideNav, WorkspaceSwitcher } from "@/components/nav";
+import { AreaTabs, BottomNav, CommandPalette, HelpLink, MenuDrawer, ProfileMenu, SearchTrigger, SideNav, WorkspaceSwitcher } from "@/components/nav";
 import { Badge } from "@/components/ui";
 import { Tour } from "@/components/tour";
 import { ROLE_INFO } from "@/lib/roles";
@@ -59,7 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const workerBadge = worker.state === "online" ? <Badge tone="ok">● Worker online · up {formatUptime(worker.startedAt)}</Badge> : worker.state === "offline" ? <Badge tone="bad">● Worker offline</Badge> : <Badge tone="warn">● Worker not started</Badge>;
   return (
     <AppProvider value={{ user: user.id, csrf: user.csrfToken, workspaceId: ws?.id ?? null, tz: ws?.timezone ?? "Africa/Lagos", studio }}>
-      <div className="md:grid md:grid-cols-[76px_1fr] lg:grid-cols-[232px_1fr]">
+      <div className="md:grid md:grid-cols-[76px_1fr] lg:grid-cols-[268px_1fr]">
         <aside className="sidebar sticky top-0 hidden h-dvh flex-col gap-5 overflow-y-auto border-r border-white/[.06] p-3 md:flex lg:p-4">
           <div className="hidden lg:block"><Logo /></div>
           <div className="lg:hidden"><Logo compact /></div>
@@ -78,10 +78,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           )}
           {checklist.length > 0 && done < checklist.length && (
-            <Link href={own ? "/start" : "/launch"} className="mt-auto hidden shrink-0 rounded-[12px] border border-line p-3 hover:border-ember/50 lg:block">
+            <Link href={own ? "/start" : "/launch"} className="mt-auto hidden shrink-0 rounded-[14px] border border-ember/60 bg-gradient-to-br from-ember/20 to-transparent p-4 hover:border-ember lg:block">
               <span className="flex justify-between text-sm font-medium">Finish setup <span className="text-muted">{done}/{checklist.length}</span></span>
               <span className="progress mt-2 block !h-1.5" role="progressbar" aria-valuemin={0} aria-valuemax={checklist.length} aria-valuenow={done} aria-label="Setup progress"><span style={{ width: `${(done / checklist.length) * 100}%` }} /></span>
-              <span className="mt-2 block text-xs text-muted">Next: {checklist.find((c) => !c.done)?.label}</span>
+              <span className="mt-2 block text-sm text-muted">Next: {checklist.find((c) => !c.done)?.label}</span>
             </Link>
           )}
           <div className={`${checklist.length && done < checklist.length ? "" : "mt-auto "}hidden text-xs text-muted lg:block`}>
@@ -91,7 +91,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </aside>
         <div className="min-w-0">
           <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-white/[.06] bg-bg/85 px-4 py-2.5 backdrop-blur sm:gap-3 sm:px-6">
-            <div className="md:hidden"><Logo compact /></div>
+            <MenuDrawer pins={pins} decisions={decisions}><Logo /></MenuDrawer>
             {workspaces.length > 0 && <div className="lg:hidden"><WorkspaceSwitcher workspaces={workspaces} current={ws?.id ?? null} /></div>}
             <StudioSwitch className="hidden shrink-0 lg:block" />
             <div className="hidden flex-1 lg:block"><SearchTrigger /></div>
@@ -110,7 +110,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </header>
           <StudioSwitch className="px-4 pt-3 sm:px-6 lg:hidden" />
           <Connection /><LookGuard user={user.id} workspaces={workspaces.filter((w) => w.role !== "staff").map((w) => w.id)} />
-          <main className="mx-auto max-w-[1280px] px-4 pb-28 pt-4 sm:px-6 md:pb-10"><AreaTabs pins={pins} />{notice && <p className="mb-4 rounded-[10px] border border-line px-3 text-sm"><Link href="/plan" className="flex min-h-11 items-center underline underline-offset-2">{notice}</Link></p>}{children}</main>
+          <main className="mx-auto max-w-[1280px] has-[.wide-page]:max-w-[1480px] px-4 pb-28 pt-4 sm:px-6 md:pb-10"><AreaTabs pins={pins} />{notice && <p className="mb-4 rounded-[10px] border border-line px-3 text-sm"><Link href="/plan" className="flex min-h-11 items-center underline underline-offset-2">{notice}</Link></p>}{children}</main>
         </div>
       </div>
       <CommandPalette />

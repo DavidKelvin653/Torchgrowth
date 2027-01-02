@@ -50,7 +50,7 @@ const TOPICS: [RegExp, string[]][] = [
   [/shared mission|may we promote|can (we|i) (promote|advertise)|eligible/, ["shared_missions"]],
   [/launch|pre-?order|waiting list/, ["create_launch", "plan_launch", "draft_launch_milestone", "launch_report", "list_campaigns"]],
   [/campaign/, ["list_campaigns", "campaign_intelligence", "pause_campaign", "mail_campaign_report", "wa_campaign_report"]],
-  [/\bads?\b|google ads|boost|budget|roas|cpa|spend|promot/, ["campaign_intelligence", "google_ads_sync", "simulate_decision", "conversion_stats", "create_tracked_link", "commerce_draft_promotion"]],
+  [/\bads?\b|google ads|boost|budget|roas|cpa|spend|promot/, ["ads_overview", "ads_prepare", "ads_pause", "campaign_intelligence", "google_ads_sync", "simulate_decision", "conversion_stats", "create_tracked_link", "commerce_draft_promotion"]],
   [/discount|coupon|promo|offer|sale\b|bonanza/, ["commerce_draft_promotion", "commerce_activate_promotion", "simulate_decision", "commerce_performance"]],
   [/what (if|would happen)|simulate|should i (raise|lower|cut|hire)|worth it/, ["simulate_decision", "business_impact", "money_overview", "revenue_diagnosis"]],
   [/website|web ?site|landing|page\b|homepage/, ["draft_website", "draft_page", "seo_sites", "seo_audit", "list_products"]],

@@ -17,8 +17,8 @@ All bots run inside the existing Graphile Worker (cron `bot_dispatch` every 5 mi
 
 **Conversions:** create tracked links in *Conversion Analytics*; record sales manually or via `POST /api/webhooks/conversions` signed with `CONVERSION_WEBHOOK_SECRET` (`X-Torch-Signature: sha256=<hex HMAC of the raw body>`).
 
-**Boost Centre:** budget plans, CPA and ROAS from owner-entered or Google Ads results, audience analysis (YouTube Analytics), and promotion previews. Torch never starts or changes paid campaigns; you create and fund them in the ad platform yourself.
+**Budget Planner (`/budget`, earlier Boost Centre):** budget plans, CPA and ROAS from owner-entered or Google Ads results, audience analysis (YouTube Analytics), and promotion previews. Torch never starts or changes paid campaigns; you create and fund them in the ad platform yourself. Creating and stopping ads: `docs/ads-manager.md`.
 
-**Meta (Facebook/Instagram) ads:** not implemented. Read-only reporting would need a Meta app with `ads_read` (Marketing API), Advanced Access via App Review and business verification. Shown as *Not available yet* in the Boost Centre.
+**Meta (Facebook/Instagram) ads:** built in the Ads Manager, tested only against a simulated API, and locked by `ALLOW_LIVE_ADS`. See `docs/ads-manager.md`.
 
 **Daily Growth Reports:** generated at 04:41 UTC per workspace from real stored data, or on demand.

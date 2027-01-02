@@ -1,13 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 /**
  * Small multi-series line chart (SVG). One y-axis, 2px lines, 8px markers, crosshair + tooltip on hover/touch,
  * a legend, and a table view for screen readers and anyone who prefers numbers. Colours validated for the dark surface.
  */
-export type Series = { name: string; color: string; values: number[] };
+export type Series = { name: string; color: string; values: number[]; /** A soft fill under the line. */ area?: boolean };
 export function LineChart({ labels, series, height = 220, title, wide = false }: { labels: string[]; series: Series[]; height?: number; title: string; /** Full-width charts get a wider drawing area so text and lines keep their size. */ wide?: boolean }) {
-  const [hover, setHover] = useState<number | null>(null);
+  const uid = useId(), [hover, setHover] = useState<number | null>(null);
   const W = wide ? 1100 : 640, H = height, L = 40, R = 20, T = 12, B = 28;
   const max = Math.max(1, ...series.flatMap((s) => s.values));
   const step = niceStep(max);
@@ -28,8 +28,10 @@ export function LineChart({ labels, series, height = 220, title, wide = false }:
           {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--color-line)" /><text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--color-muted)">{compact(t)}</text></g>)}
           {labels.map((l, i) => (i === labels.length - 1 || (i % every === 0 && labels.length - 1 - i >= every / 2)) && <text key={l} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="var(--color-muted)">{l}</text>)}
           {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="var(--color-muted)" />}
-          {series.map((s) => (
+          {series.some((s) => s.area) && <defs>{series.map((s, n) => <linearGradient key={s.name} id={`${uid}${n}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={s.color} stopOpacity=".38" /><stop offset="1" stopColor={s.color} stopOpacity="0" /></linearGradient>)}</defs>}
+          {series.map((s, n) => (
             <g key={s.name}>
+              {s.area && <path d={`${s.values.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ")} L${x(s.values.length - 1)},${y(0)} L${x(0)},${y(0)} Z`} fill={`url(#${uid}${n})`} />}
               <path d={s.values.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ")} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
               {s.values.map((v, i) => (labels.length <= 14 || hover === i) && <circle key={i} cx={x(i)} cy={y(v)} r={4} fill={s.color} stroke="var(--color-surface)" strokeWidth={2} />)}
             </g>

@@ -18,7 +18,7 @@ export async function growthTasks(workspaceId: string) {
                    JOIN posts p ON p.id=pid JOIN publications pb ON pb.post_id=p.id AND NOT pb.is_mock JOIN social_connections c ON c.id=p.connection_id)
      SELECT
        (SELECT count(*)::int FROM products WHERE workspace_id=$1 AND status='ACTIVE' AND (approved_description <> '' OR cardinality(approved_facts) > 0)) products,
-       (SELECT count(*)::int FROM social_connections WHERE workspace_id=$1 AND status='ACTIVE' AND provider NOT IN ('mock','google_ads')) accounts,
+       (SELECT count(*)::int FROM social_connections WHERE workspace_id=$1 AND status='ACTIVE' AND provider NOT IN ('mock','google_ads','meta_ads')) accounts,
        (SELECT count(*)::int FROM l) launches,
        (SELECT count(*)::int FROM l WHERE published) pages,
        (SELECT count(*)::int FROM launch_milestones m JOIN l ON l.id=m.launch_id) milestones,

@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardList, Compass, Flame, Handshake, LayoutGrid, LogOut, Monitor, Moon, PenLine, Pin, PinOff, Rocket, Search, Sun } from "lucide-react";
-import { ACCOUNT_PAGES, ALL_PAGES, QUICK_ACTIONS, isActive, type Area } from "@/lib/nav-map";
+import { Binoculars, Calculator, CircleDot, FileText, FlaskConical, House, ImageIcon, Link2, Megaphone, Menu, Send, Sparkles, Target, TrendingUp, Users, Workflow, X, Bot, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardList, Compass, Flame, Handshake, LayoutGrid, LogOut, Monitor, Moon, PenLine, Pin, PinOff, Rocket, Search, Sun } from "lucide-react";
+import { ACCOUNT_PAGES, ALL_PAGES, GROWTH_MENU, QUICK_ACTIONS, isActive, menuActive, type Area } from "@/lib/nav-map";
 import { STUDIOS, areaIn, areasFor, homeStudio } from "@/lib/studios";
 import { cn } from "./ui";
 import { useApi, useApp } from "./client";
@@ -22,29 +22,47 @@ export function HelpLink({ always = false }: { always?: boolean }) {
   return <Link href={helpHref(usePathname())} aria-label="Help" className={cn("size-11 place-items-center rounded-full text-muted hover:bg-elevated hover:text-fg", always ? "grid" : "hidden sm:grid")}><CircleHelp size={20} aria-hidden /></Link>;
 }
 /** Desktop and tablet: five destinations, then the owner's pins. */
-export function SideNav({ pins, decisions }: { pins: string[]; decisions: number }) {
+export function SideNav({ pins, decisions, wide = false }: { pins: string[]; decisions: number; /** In the drawer of a phone, where there is room for the names. */ wide?: boolean }) {
   const path = usePathname();
   const { studio = null } = useApp(), area = areaIn(studio, path);
   const live = usePins(pins);
   const pinned = live.map((h) => ALL_PAGES.find((p) => p.href === h)).filter((p) => p !== undefined);
+  const name = wide ? undefined : "md:sr-only lg:not-sr-only", below = wide ? "block" : "hidden lg:block";
   return (
-    <nav aria-label="Main" className="flex flex-col gap-1">
+    <div>{studio === "growth" ? <GrowthMenu decisions={decisions} wide={wide} label="Main" /> : <nav aria-label="Main" className="flex flex-col gap-1">
       {areasFor(studio).map((a) => { const I = ICON[a.id]!; const on = area?.id === a.id; return (
         <Link key={a.id} href={a.home} aria-current={on ? "page" : undefined} title={a.label}
-          className={cn("relative flex min-h-11 items-center gap-3 rounded-[12px] px-3 text-[15px] font-medium text-muted transition-colors hover:bg-white/[.05] hover:text-fg md:justify-center lg:justify-start", on && "bg-white/[.07] text-fg")}>
-          {on && <span aria-hidden className="absolute inset-y-2.5 left-0 w-[3px] rounded-full bg-ember" />}
-          <I size={19} aria-hidden className={on ? "text-ember" : undefined} />
-          <span className="md:sr-only lg:not-sr-only">{a.label}</span>
-          {a.id === "arena" && decisions > 0 && <span className="ml-auto hidden rounded-full bg-ember px-1.5 text-[11px] font-bold text-black lg:inline" aria-label={`${decisions} decisions waiting`}>{decisions > 99 ? "99+" : decisions}</span>}
-        </Link>); })}
+          className={cn("relative flex min-h-11 items-center gap-3 rounded-[12px] px-3 text-[15px] font-medium text-muted transition-colors hover:bg-white/[.05] hover:text-fg md:justify-center lg:justify-start", wide && "md:justify-start", on && "nav-on")}>
+          <I size={19} aria-hidden />
+          <span className={name}>{a.label}</span>
+          {a.id === "arena" && decisions > 0 && <span className={cn("ml-auto rounded-full bg-ember px-1.5 text-[11px] font-bold text-black", !wide && "hidden lg:inline")} aria-label={`${decisions} decisions waiting`}>{decisions > 99 ? "99+" : decisions}</span>}
+        </Link>); })}</nav>}
+      {!studio && <GrowthMenu decisions={0} wide={wide} label="Growth engine" />}
       {pinned.length > 0 && (
-        <div className="mt-4 hidden lg:block">
+        <nav aria-label="Pinned" className={cn("mt-4", below)}>
           <p className="mb-1 px-3 text-xs text-muted">Pinned</p>
           {pinned.map((p) => <Link key={p.href} href={p.href} aria-current={isActive(path, p.href) ? "page" : undefined} className="flex min-h-9 items-center rounded-[10px] px-3 text-sm text-muted hover:bg-white/[.05] hover:text-fg aria-[current]:text-fg">{p.label}</Link>)}
-        </div>
+        </nav>
       )}
-    </nav>
+    </div>
   );
+}
+
+const MENU_ICON: Record<string, typeof Flame> = { home: House, send: Send, megaphone: Megaphone, file: FileText, flow: Workflow, users: Users, chart: ChartNoAxesCombined, link: Link2, sparkles: Sparkles, image: ImageIcon, target: Target, calculator: Calculator, flask: FlaskConical, binoculars: Binoculars, trend: TrendingUp, grid: LayoutGrid };
+/** Growth work in one list. In Growth Studio it is the menu itself; without studios it stands under the five areas. */
+function GrowthMenu({ decisions, wide, label }: { decisions: number; wide: boolean; label: string }) {
+  const path = usePathname(), view = useSearchParams().get("view"), on = menuActive(path, view), main = label === "Main", groups = main ? GROWTH_MENU : GROWTH_MENU.map((g) => ({ title: g.title ?? "Growth engine", items: g.items.filter((i) => i.href !== "/") }));
+  return <nav aria-label={label} className={cn("flex flex-col gap-1", !main && (wide ? "mt-5" : "mt-5 hidden lg:flex"))}>{groups.map((g, n) => <div key={n} className={cn("flex flex-col gap-1", n > 0 && "mt-3 border-t border-line pt-3")}>{g.title && <p className={cn("px-3 pb-1 text-sm text-muted", main && !wide && "hidden lg:block")}>{g.title}</p>}
+    {g.items.map((i) => { const I = MENU_ICON[i.icon] ?? CircleDot, here = on === i.href; return <Link key={i.href} href={i.href} title={i.label} aria-current={here ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3.5 rounded-[11px] px-3 text-[15px] font-medium text-fg/85 lg:min-h-10 transition-colors hover:bg-white/[.05] hover:text-fg", main && !wide && "md:justify-center lg:justify-start", here && "nav-on")}><I size={20} strokeWidth={1.75} aria-hidden className="shrink-0" /><span className={cn("min-w-0", main && !wide && "md:sr-only lg:not-sr-only")}>{i.label}</span>{i.tag && <span aria-hidden className={cn("ml-auto rounded-[6px] border border-ember/50 bg-ember/15 px-1.5 text-[11px] font-bold text-ember-2", main && !wide && "hidden lg:inline")}>{i.tag}</span>}{main && i.href === "/" && decisions > 0 && <span aria-label={`${decisions} decisions waiting`} className={cn("ml-auto rounded-full bg-ember px-1.5 text-[11px] font-bold text-black", !wide && "hidden lg:inline")}>{decisions > 99 ? "99+" : decisions}</span>}</Link>; })}</div>)}</nav>;
+}
+
+/** The same menu on a phone, behind one button. */
+export function MenuDrawer({ pins, decisions, children }: { pins: string[]; decisions: number; children?: React.ReactNode }) {
+  const [open, setOpen] = useState(false), ref = useRef<HTMLDialogElement>(null), path = usePathname(), view = useSearchParams().toString();
+  useEffect(() => { const d = ref.current; if (!d) return; if (open && !d.open) d.showModal(); else if (!open && d.open) d.close(); }, [open]);
+  useEffect(() => { ref.current?.close(); }, [path, view]);
+  return <><button type="button" aria-label="Menu" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} className="grid size-11 shrink-0 place-items-center rounded-[12px] text-fg hover:bg-elevated md:hidden"><Menu size={22} aria-hidden /></button>
+    <dialog ref={ref} aria-label="Menu" onClose={() => setOpen(false)} onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }} className="sidebar m-0 h-dvh max-h-none w-[min(19rem,86vw)] max-w-none overflow-y-auto border-r border-line p-0 text-fg backdrop:bg-black/60"><div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"><div className="mb-4 flex items-center justify-between gap-3">{children}<button type="button" aria-label="Close menu" onClick={() => setOpen(false)} className="grid size-11 place-items-center rounded-[12px] text-muted hover:bg-elevated"><X size={20} aria-hidden /></button></div>{open && <SideNav pins={pins} decisions={decisions} wide />}</div></dialog></>;
 }
 
 function usePins(initial: string[]) {
@@ -73,7 +91,7 @@ export function AreaTabs({ pins }: { pins: string[] }) {
     await api("/api/prefs", { body: { pins: next } }).catch(() => window.dispatchEvent(new CustomEvent(PINS_CHANGED, { detail: live })));
   };
   return (
-    <div className="mb-6 flex items-center gap-1 border-b border-line">
+    <div className={cn("mb-6 flex items-center gap-1 border-b border-line", path.startsWith("/promote") && "lg:hidden")}>
       <TabStrip area={area} path={path} />
       {current && ALL_PAGES.some((p) => p.href === current.href) && <button onClick={() => void toggle()} aria-pressed={pinned} aria-label={pinned ? `Unpin ${current.label}` : `Pin ${current.label}`} title={pinned ? "Unpin" : "Pin to sidebar"} className="ml-auto hidden size-10 shrink-0 place-items-center rounded-full text-muted hover:text-fg lg:grid">{pinned ? <PinOff size={16} /> : <Pin size={16} />}</button>}
     </div>
@@ -119,8 +137,8 @@ function useDismiss(ref: React.RefObject<HTMLElement | null>, close: () => void)
 
 export function SearchTrigger() {
   return (
-    <button onClick={openPalette} aria-label="Search and commands" className="flex size-11 items-center justify-center gap-2.5 rounded-full text-muted hover:text-fg lg:h-10 lg:w-full lg:max-w-sm lg:justify-start lg:rounded-[12px] lg:border lg:border-line lg:bg-elevated lg:px-3">
-      <Search size={18} aria-hidden /><span className="hidden text-sm lg:inline">Search or jump to…</span><kbd className="ml-auto hidden rounded border border-line px-1.5 text-[11px] lg:inline">Ctrl K</kbd>
+    <button onClick={openPalette} aria-label="Search and commands" className="flex size-11 items-center justify-center gap-2.5 rounded-full text-muted hover:text-fg lg:h-11 lg:w-full lg:max-w-2xl lg:justify-start lg:rounded-[12px] lg:border lg:border-line lg:bg-elevated lg:px-3">
+      <Search size={18} aria-hidden /><span className="hidden truncate text-sm lg:inline">Search campaigns, customers and pages…</span><kbd className="ml-auto hidden rounded border border-line px-1.5 text-[11px] lg:inline">Ctrl K</kbd>
     </button>
   );
 }

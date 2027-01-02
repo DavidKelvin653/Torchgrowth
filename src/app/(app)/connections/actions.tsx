@@ -49,6 +49,13 @@ function TestConnection({ id }: { id: string }) {
 }
 
 
+/** An account that pays for ads. Connecting it spends nothing. */
+export function MetaAds({ configured, missing }: { configured: boolean; missing: string[] }) {
+  const api = useApi(), { run, busy, error } = useAction();
+  return <div className="mb-4 space-y-2"><Button className="w-full" disabled={!configured || busy} onClick={() => run(async () => { const r = await api<{ url: string }>("/api/connections/meta_ads/start", { body: {} }); window.location.href = r.url; }, { refresh: false })}>Connect a Meta advertising account</Button>
+    <p className="text-xs text-muted">{configured ? "For the Ads Manager. Connecting it spends nothing: every campaign needs your yes to its total." : `Not set up on this server: missing ${missing.join(", ")}.`}</p><ErrorText error={error} /></div>;
+}
+
 /** Secondary connections: Google Ads (read-only reporting) and the local-only MOCK account. */
 export function GoogleAdsAndMock({ configured, missing, mockAllowed }: { configured: boolean; missing: string[]; mockAllowed: boolean }) {
   const api = useApi();
@@ -56,7 +63,7 @@ export function GoogleAdsAndMock({ configured, missing, mockAllowed }: { configu
   return (
     <div className="space-y-2">
       <Button className="w-full" disabled={!configured || busy} onClick={() => run(async () => { const r = await api<{ url: string }>("/api/connections/google_ads/start", { body: {} }); window.location.href = r.url; }, { refresh: false })}>Connect Google Ads (reporting only)</Button>
-      <p className="text-xs text-muted">{configured ? "Read-only: spend, clicks and conversions for campaigns you link in the Boost Centre. Never creates or changes ads." : `Not set up on this server: missing ${missing.join(", ")}.`}</p>
+      <p className="text-xs text-muted">{configured ? "Read-only: spend, clicks and conversions for campaigns you link in the Budget Planner. Never creates or changes ads." : `Not set up on this server: missing ${missing.join(", ")}.`}</p>
       {mockAllowed && <Button className="w-full" disabled={busy} onClick={() => run(() => api("/api/connections/mock", { method: "POST" }))}>Add MOCK account (local demo, publishes nothing)</Button>}
       <ErrorText error={error} />
     </div>
