@@ -47,6 +47,12 @@ export function StudiosPreview({ on }: { on: boolean }) {
   return <><label className="flex items-start gap-3"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={on} onChange={(e) => { const to = e.target.checked; void run(async () => { await api("/api/system/studios", { body: { on: to } }); router.refresh(); }); }} /><span><span className="block font-medium">Show two studios</span><span className="block text-sm text-muted">Everybody here chooses between Growth Studio and Business Studio. Only the menus change. Switch it off and the menus are as before.</span></span></label><ErrorText error={error} /></>;
 }
 
+/** Two doors for the whole installation, both closed at first. */
+export function NetworkSwitches({ members, helpers }: { members: boolean; helpers: boolean }) {
+  const api = useApi(), router = useRouter(), { run, busy, error } = useAction(), set = (f: { members: boolean; helpers: boolean }) => void run(async () => { await api("/api/system/network", { body: { op: "flags", ...f } }); router.refresh(); });
+  return <div className="mt-5 grid gap-3 border-t border-line pt-4"><label className="flex items-start gap-3"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={members} onChange={(e) => set({ members: e.target.checked, helpers })} /><span><span className="block font-medium">Open the member network</span><span className="block text-sm text-muted">Members can write requests and ask for introductions. You check first requests, suspicious ones and reports, so open it only if somebody looks every day.</span></span></label><label className="flex items-start gap-3"><input type="checkbox" role="switch" className="mt-1 size-5 shrink-0" disabled={busy} checked={helpers} onChange={(e) => set({ members, helpers: e.target.checked })} /><span><span className="block font-medium">Show “Help elsewhere”</span><span className="block text-sm text-muted">TorchForge, Infarate and others, with a text to take there. Torch is not connected to them and sends nothing.</span></span></label><ErrorText error={error} /></div>;
+}
+
 /** How many AI coaching credits may be given out on the career pages, over everybody. The AI cost is paid by each person's own business. */
 export function CareerCredits({ cap, given }: { cap: number; given: number }) {
   const api = useApi(), router = useRouter(), { run, busy, error } = useAction(), [n, setN] = useState(String(cap));

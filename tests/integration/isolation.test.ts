@@ -68,7 +68,7 @@ describe("one brand and another", () => {
     const out: string[] = [], walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (e.name === "route.ts") { const s = fs.readFileSync(f, "utf8"); if (/\bauthed\b/.test(s) && !/wsOf|requireWorkspace|requireWs\b/.test(s)) out.push(f.slice("src/app/api/".length, -"/route.ts".length)); } } };
     walk("src/app/api");
     // About the person, about the whole installation (its owner only), or with the membership inside the query. Look before adding one here.
-    expect(out.sort()).toEqual(["assets/[id]/file", "auth/logout", /* only their own files, which belong to no business */ "career/file", "connections/select", "errors", /* every tile is checked against the person's own businesses, see glance.test.ts */ "glance", "hosting", "plans", "portfolio", "prefs", /* only the times of their own alarm */ "rise/calendar", "signup", "system/backup", "system/careers", "system/health", "system/privacy", "system/stop", "system/studios", "team/accept", "templates/review", "workspaces"]);
+    expect(out.sort()).toEqual(["assets/[id]/file", "auth/logout", /* only their own files, which belong to no business */ "career/file", "connections/select", "errors", /* every tile is checked against the person's own businesses, see glance.test.ts */ "glance", "hosting", /* members are people, not businesses, see network.test.ts */ "network", "plans", "portfolio", "prefs", /* only the times of their own alarm */ "rise/calendar", "signup", "system/backup", "system/careers", "system/health", "system/network", "system/privacy", "system/stop", "system/studios", "team/accept", "templates/review", "workspaces"]);
   });
 });
 

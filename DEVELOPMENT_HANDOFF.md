@@ -267,3 +267,10 @@ Next: commission and instalments, a People department once there are real tools 
 - **Migration** 069, one table, undo line at its top.
 - **Working**: everything in `docs/studios.md`, "At a glance". **Simulated only**: the phone's share sheet and lock. **Planned**: home-screen widgets and the floating shortcut, both need a native app.
 - **Next task**: member network (T34, T35), then the Tracker workstream.
+
+## Studios, slice 7: member network (2 Jan 2027, branch `business-builder`)
+- **Files** `src/network/rules.ts` (screening, fit, partners), `src/network/network.ts` (everything else), `/network`, `/api/network`, `/api/system/network` (switches and checking, installation owner only), `src/components/view-tabs.tsx` (shared with the career page); changed: Settings, All pages, career People and My benefits, `src/rise/brief.ts` (somebody asks).
+- **Migration** 070, six tables, undo line at its top.
+- **Rule to keep**: contact details and the private brief leave the database only for an accepted introduction. A block is checked in every list and every action, in both directions.
+- **Working**: everything in `docs/studios.md`, "Member network". **Planned**: groups, events, partner offers, live partners.
+- **Next task**: the Tracker workstream, sections 1 to 8 of `docs/studios-spec.md`.

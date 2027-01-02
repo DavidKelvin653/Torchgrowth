@@ -8,6 +8,7 @@ import { view } from "@/path/path";
 import { TOPIC_LABELS } from "./topics";
 import { dayIn, view as careerView } from "@/career/store";
 import { soon } from "@/career/plan";
+import { waiting as introductions } from "@/network/network";
 
 /**
  * What the morning is about. Read from the records at the moment it is asked for, so a right that was taken away or a record that was
@@ -24,7 +25,7 @@ const n = (x: number, one: string, many: string) => `${x === 1 ? "One" : x} ${x 
 async function gather(ws: Workspace, userId: string, now: Date, want: Set<Topic>): Promise<Point[]> {
   const since = new Date(now.getTime() - 24 * H), prev = new Date(now.getTime() - 48 * H), out: Point[] = [], day = "the last 24 hours, next to the 24 hours before";
   const when = (d: Date) => DateTime.fromJSDate(d, { zone: ws.timezone }).toFormat("d LLL, HH:mm");
-  const [waiting, ready, asks, lists, paid, post, found, mission, path, job] = await Promise.all([
+  const [waiting, ready, asks, lists, paid, post, found, mission, path, job, asking] = await Promise.all([
     want.has("customers") ? q1<{ n: number; oldest: Date | null }>(`SELECT count(*)::int n, min(t.waiting_since) oldest FROM inbox_threads t WHERE t.workspace_id=$1 AND t.status<>'closed' AND t.waiting_since IS NOT NULL AND NOT COALESCE((SELECT m.simulated FROM inbox_messages m WHERE m.thread_id=t.id AND m.direction='in' ORDER BY m.at DESC LIMIT 1), false)`, [ws.id]) : null,
     want.has("decisions") ? preparedWork(ws.id) : [], want.has("decisions") ? listApprovals(ws.id) : [],
     want.has("list") ? q<{ name: string; id: string; source: string | null; n: number; before: number; last: Date | null }>(`SELECT l.id, l.name, CASE WHEN s.referred_by IS NOT NULL THEN 'a friend''s invitation' ELSE NULLIF(translate(s.source,'-_','  '),'') END source, count(*) FILTER (WHERE s.created_at >= $2)::int n, count(*) FILTER (WHERE s.created_at < $2)::int before, max(s.created_at) "last" FROM launch_signups s JOIN launches l ON l.id=s.launch_id WHERE s.workspace_id=$1 AND s.created_at >= $3 AND s.created_at <= $4 GROUP BY 1,2,3`, [ws.id, since, prev, now]) : [],
@@ -33,7 +34,7 @@ async function gather(ws: Workspace, userId: string, now: Date, want: Set<Topic>
     want.has("market") ? q1<{ title: string; detail: string | null; bot: string; at: Date }>(`SELECT title, left(detail,200) detail, bot, updated_at at FROM bot_findings WHERE workspace_id=$1 AND status='open' AND severity<>'danger' AND updated_at >= $2 AND updated_at <= $3 ORDER BY updated_at DESC LIMIT 1`, [ws.id, prev, now]) : null,
     want.has("mission") ? q1<{ id: string; title: string; idea: string | null; ends: string }>(`SELECT m.id, m.title, m.ends_on::text ends, (SELECT left(i.body,140) FROM joint_ideas i WHERE i.mission_id=m.id AND i.done_at IS NULL ORDER BY i.created_at LIMIT 1) idea FROM joint_missions m WHERE m.workspace_id=$1 AND m.status='active' AND m.starts_on <= $2::date AND m.ends_on >= $2::date ORDER BY (m.owner_id=$3) DESC, m.ends_on LIMIT 1`, [ws.id, DateTime.fromJSDate(now, { zone: ws.timezone }).toISODate(), userId]) : null,
     want.has("step") ? view({ ws: ws.id, user: userId, tz: ws.timezone }) : null,
-    want.has("career") ? careerView(userId, ws.timezone, now) : null,
+    want.has("career") ? careerView(userId, ws.timezone, now) : null, want.has("career") ? introductions(userId) : 0,
   ]);
   const add = (p: Omit<Point, "old" | "focus" | "asOf"> & { asOf: Date | null; old?: boolean; focus?: Focus }) => out.push({ old: false, focus: null, ...p, asOf: p.asOf?.toISOString() ?? null });
 
@@ -52,6 +53,7 @@ async function gather(ws: Workspace, userId: string, now: Date, want: Set<Topic>
     add({ topic: "step", say: `${p.direction.title}. Your step is “${t.name}”. ${s.state === "blocked" ? t.stuck : t.late ? t.small : t.do}`, because: `${t.why} ${s.state === "blocked" ? "You said that you were stuck, so this is another way in." : t.late ? "It waited from an earlier day, so this is the smaller version." : "It is the next step on the path you chose."}`, source: "Your path", href: "/path", period: null, asOf: last ? new Date(last.at) : null, act: s.state === "blocked" ? t.stuck : t.do, small: t.small, focus: { kind: "step", path: p.id, n: t.n, name: t.name } }); }
   if (post) { const old = now.getTime() - post.at.getTime() > 48 * H; add({ topic: "posts", say: `Your post “${post.caption.trim()}” was seen ${post.seen.toLocaleString("en-GB")} times${old ? `, as of ${when(post.at)}. Nothing newer has arrived` : ""}.`, because: `${post.source === "owner_entered" ? "Someone in your team typed this number in" : "This number came from the network where it was published"} on ${when(post.at)}.${old ? " It is too old to say anything about today." : ""}`, source: "Post figures", href: `/posts/${post.id}`, period: "since it was published", asOf: post.at, old, act: "Look at what people wrote under it.", small: "Read the newest comment." }); }
   if (found) add({ topic: "market", say: `A tracker noticed: ${found.title}`, because: `${found.detail ? `${found.detail} ` : ""}It was seen on ${when(found.at)}. It is an observation, not proof of a cause.`, source: "Trackers", href: "/bots", period: null, asOf: found.at, act: "Read it and decide whether it matters to you.", small: "Read it." });
+  if (asking) add({ topic: "career", say: `${n(asking, "person asks", "people ask")} to be introduced to you.`, because: "They answered a request in the member network. They do not have your contact details.", source: "Member network", period: null, asOf: null, href: "/network?view=people", act: "Say yes or no, both are fine.", small: "Read the first one." });
   if (job && !job.career.paused) {
     const s = soon({ ...job, today: dayIn(ws.timezone, now) }), on = (d: string) => DateTime.fromISO(d).toFormat("d LLL"), names = (l: { title: string }[]) => l.slice(0, 2).map((x) => `“${x.title}”`).join(" and "), base = { topic: "career" as const, source: "Your career", period: null, asOf: null, small: "Open it and do only the first line." };
     if (s.interviews.length) add({ ...base, say: `Your interview for ${names(s.interviews.slice(0, 1))} is on ${on(s.interviews[0]!.next_on!)}.`, because: "You wrote this date down yourself.", href: `/career?view=practice&j=${s.interviews[0]!.id}`, act: "Would you like to practise one question?" });

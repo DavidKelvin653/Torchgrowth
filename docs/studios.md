@@ -27,7 +27,8 @@ Slice 1 of `docs/studios-spec.md` ("Studio foundation"). Two ways to look at one
 | Coaching credits | Working, off until the owner sets how many may be given out |
 | Widgets as a page inside Torch, sharing from other apps | Working, see "At a glance" below |
 | Tiles on the phone's home screen, floating shortcut | Planned, need an Android or iPhone app |
-| Member network, partner offers, verified skills | Planned, nothing built |
+| Member network and "Help elsewhere" | Working, both closed until the installation's owner opens them, see "Member network" below |
+| Partner offers, live partner connections, groups and events, verified skills | Planned, nothing built |
 | Tracker with ranked evidence (Phase 1 of the spec) | Planned. The existing tracking bots are under Trackers |
 
 ## Guided start (slice 2)
@@ -129,4 +130,22 @@ Slice 5, careers (T27 onwards, "First usable slice" in the spec): career start, 
 
 **Not done**: real home-screen widgets and the floating shortcut (a web app cannot make them), sharing tried on a real phone. iPhones do not offer web apps as a place to share to. **Undo**: first line of migration 069, take the page out of `studios.ts` and `share_target` out of the manifest.
 
-**Next**: the member network (T34, T35), then the Tracker workstream.
+## Member network (slice 7)
+`/network`, code in `src/network`, migration 070. Two switches in Settings, both off: "Open the member network" and "Show Help elsewhere". Fixed rules, no model, no cost, no message to anybody.
+
+- **Who**: a person joins under a name of their choice and says that they are 18 or older. Others get a number made for the network, never the account, the business or "Your career". Being found by others is a separate tick, off at first.
+- **Requests**: job, project, creator campaign, mentoring or doing something together, with pay, time, place, who can ask, skills and a last day within 90 days. Private details are kept apart. Phone numbers, links and email addresses are refused in everything that all members read.
+- **Checking**: everybody's first request, and every one in which the fixed rules see something (fees, bank details, unpaid jobs, investing, no pay named), waits for the installation's owner. Three reports by different people hide a request at once.
+- **Introductions**: one request between two people for one listing. Contact details and the private details are given out only after both said yes. A no is for good. Nobody sees who else asked, and nobody is told how many did.
+- **Block** hides both from each other everywhere. It and a no outlast leaving and coming back. **Report** keeps what was written at that time. **Suspend** stops a member; leaving does not lift it.
+- **Leaving** deletes what the person wrote. An empty entry without a name stays, so that blocks and refusals hold.
+- **Help elsewhere**: TorchForge, Infarate, WorkBridge, Learnova and TalkLift, each with a way that works without them and a text to take along. Torch is connected to none, sends nothing and keeps only "went there" or "no".
+
+| Test | State |
+|---|---|
+| T34 | PASS in automatic tests |
+| T35 | PASS in automatic tests. No partner was ever connected |
+
+**Not done**: groups, events, mentoring records, partner redemptions, a second moderator besides the owner, an appeal inside Torch (support instead), news by phone or email when somebody asks (the morning briefing says it). **Before opening it to real people**: terms of use and somebody who checks every day. **Undo**: first line of migration 070.
+
+**Next**: the Tracker workstream (T01 to T12).
