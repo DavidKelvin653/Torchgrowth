@@ -287,4 +287,9 @@ Next: commission and instalments, a People department once there are real tools 
 - **Migration** 072, seven tables, undo line at its top.
 - **Rule to keep**: real ads need `ALLOW_LIVE_ADS` (false) and the owner's yes to one hash of everything with one total. Torch alone may only spend less.
 - **Working**: preparing, checking, approving, placing by hand, typed numbers, reports, export, next drafts. **Simulated only**: everything at Meta. **Not built**: creating ads at Google, TikTok, LinkedIn and X, video ads, custom audiences. Steps to go live: `docs/ads-manager.md`.
-- **Next task**: measured outcomes with consent (T09), then the Partnership handoff of creators (T07).
+
+## Listening: measured results and creators handed over (2 Jan 2027, branch `business-builder`)
+- **Files** `src/listen/outcomes.ts`, `/api/webhooks/outcomes/[token]`, `listen/measure.tsx`, `card.partner` in `listen.ts`, `partnerBlock` in `src/partners/service.ts`. **Migration** 073, undo line at its top.
+- **Rules to keep**: nothing is stored about somebody who did not agree; goal and window never change after the start; "never contact" stops every partner message, whoever added the partner.
+- **Simulated only**: no real website has sent an event.
+- **Next task**: needs the owner (a connected source or account, or a pilot business); otherwise choose from the list of later work with them.

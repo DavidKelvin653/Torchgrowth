@@ -175,6 +175,7 @@ export async function draftMessage(ws: string, by: string, partnerId: string, ra
   const i = DraftInput.parse(raw);
   return tx(async (c) => {
     const p = await getPartner(ws, partnerId, c, true), facts = await chosen(ws, i.factIds, c), brand = (await q1<{ name: string }>(`SELECT name FROM workspaces WHERE id=$1`, [ws], c))!.name;
+    const never = await partnerBlock(ws, p, c); if (never) throw new AppError("NOT_ALLOWED_NOW", never, 409);
     if (!OPEN_FOR[i.kind].includes(p.status)) throw new AppError("WRONG_TIME", `This does not fit a partner with the status "${STATUSES[p.status]}"`, 409);
     const body = i.way === "email" && ["application", "proposal"].includes(i.kind) && !i.body.includes(OPT_OUT) ? `${i.body}\n\n${OPT_OUT}` : i.body;
     // What they told us, and what a person entered, may be repeated to them.
@@ -206,9 +207,14 @@ export async function dropDraft(ws: string, userId: string, id: string) {
   });
 }
 
+/** Somebody in this business said "never contact them", on a card of this partner or under the same name. */
+export async function partnerBlock(ws: string, p: { id: string | null; name: string }, c?: PoolClient): Promise<string | null> {
+  return (await q1(`SELECT 1 FROM listen_cards WHERE workspace_id=$1 AND no_contact AND (partner_id=$2 OR lower(person)=lower($3)) LIMIT 1`, [ws, p.id, p.name], c)) ? `${p.name} is marked as not to be contacted, in Listening` : null;
+}
 /** Everything that must still hold when a person approves, and again in the moment of sending. */
 async function mayWrite(c: PoolClient, ws: string, p: Partner, m: Message): Promise<string | null> {
   if (["rejected", "ended"].includes(p.status)) return `This partner has the status "${STATUSES[p.status]}"`;
+  const never = await partnerBlock(ws, p, c); if (never) return never;
   if (m.problems.length) return "Some words in the message are not covered by confirmed facts";
   if (m.way === "email") { if (!p.contact_email) return "There is no email address for this partner"; if (await isSuppressed(ws, "email", p.contact_email, c)) return "This address does not want messages from you, or messages to it come back"; }
   const now = await q<Fact>(`SELECT id, topic, label, value, source, share, confirmed_at, created_by FROM partner_facts WHERE workspace_id=$1 AND id=ANY($2::uuid[])`, [ws, m.facts.map((f) => f.id)], c);
@@ -286,6 +292,7 @@ export async function settleUnclear(ws: string, userId: string, id: string, arri
 export async function sentByHand(ws: string, userId: string, id: string, version: number) {
   return tx(async (c) => {
     const m0 = await q1<{ partner_id: string }>(`SELECT partner_id FROM partner_messages WHERE workspace_id=$1 AND id=$2`, [ws, id], c); if (!m0) throw notFound("Message"); const p = await getPartner(ws, m0.partner_id, c, true);
+    const never = await partnerBlock(ws, p, c); if (never) throw new AppError("NOT_ALLOWED_NOW", never, 409);
     const m = await q1<Message>(`UPDATE partner_messages SET status='sent', sent_at=now(), approved_by=$3, approved_at=now(), note='You sent this yourself', simulated=false, updated_at=now() WHERE id=$1 AND version=$2 AND status='draft' RETURNING *`, [id, version, userId], c); if (!m) throw new AppError("CHANGED", "The message changed or was already sent. Read it again", 409);
     if (["application", "proposal"].includes(m.kind) && ["found", "proposed"].includes(p.status)) await q(`UPDATE partners SET status='submitted', status_basis=$2, status_by=$3, status_at=now(), next_step='Wait for their answer', next_on=(now() + interval '7 days')::date, updated_at=now() WHERE id=$1`, [p.id, `You sent "${m.subject}" yourself`, person(userId)], c);
     await event(ws, p.id, "sent", `You sent "${m.subject}" yourself`, person(userId), {}, c); return { ok: true };

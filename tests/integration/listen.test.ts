@@ -6,6 +6,12 @@ import { examples, EXAMPLE } from "@/listen/fixtures";
 import { change, collect, forAgents, listenTick, listenView, setListen, type Card } from "@/listen/listen";
 import { alike, canonical, factorsOf, labelsOf, named, placeOf, rate, total, type Seen } from "@/listen/rules";
 import type { Get } from "@/listen/read";
+import { heard } from "@/listen/outcomes";
+import { resolveClick } from "@/domain/conversions";
+import { addPartner, draftMessage, mayStillSendPartner, sentByHand } from "@/partners/service";
+import { tx } from "@/lib/db";
+import { POST as outcomeRoute } from "@/app/api/webhooks/outcomes/[token]/route";
+import { NextRequest } from "next/server";
 import { resetDb, seedOwner, seedWorkspace } from "../helpers";
 
 let owner: string, ws: { id: string; timezone: string }, other: { id: string; timezone: string }, mission: string;
@@ -126,4 +132,51 @@ it("T11: a mission has no way to spend: not in the table, not in the code, not b
 it("names a brand in spite of a slip, and not by chance", () => {
   expect(named("has anyone tried torchforgee", ["TorchForge"])).toBe(true); expect(named("Torch Forge is out", ["TorchForge"])).toBe(true); expect(named("a torch and a forge", ["TorchForge"])).toBe(false); expect(named("I like to shop", ["Shoq"])).toBe(false); expect(canonical("http://www.Example.com/a/?utm_source=1&b=2#c")).toBe("https://example.com/a?b=2"); expect(canonical("javascript:alert(1)")).toBeNull(); expect(placeOf("https://github.com/Ada/Tool/issues/3")).toBe("github.com/ada/tool"); expect(alike(TEXT, "My cat sleeps all day long on the warm window next to the kitchen")).toBe(false);
   expect(labelsOf({ title: "How do I cook rice?", body: "", url: null, place: "", kind: "post", numbers: null, published_on: null, how: "pasted" }, EXAMPLE)).toEqual([]);
+});
+
+describe("T09: measured outcomes, only with a yes of the person", () => {
+  const T0 = new Date("2027-01-01T10:00:00Z"), at = (days: number) => new Date(+T0 + days * 864e5); let token = "", code = "";
+  const start = async () => { const r = await act("measure.start", { id: mission, goal: "First verified task", basis: "The tick box in the app", url: "https://shop.example.com/start" }); token = String(r.address).split("/").pop()!; code = (await q1<{ code: string }>(`SELECT code FROM tracked_links WHERE workspace_id=$1`, [ws.id]))!.code; };
+  const click = async () => new URL((await resolveClick(code, null, "Mozilla/5.0 (iPhone)"))!).searchParams.get("tg_click")!;
+  const say = (event: string, id: string, c: string, d: number, o: object = {}) => heard(token, { event, id, click: c, consent: true, at: at(d).toISOString(), ...o }, at(d)), res = async (d: number) => (await view(ws, mission, at(d))).report!.measured!;
+  it("12 of 200 is 6%, and everything that cannot be counted stands beside it", async () => {
+    await start(); const tokens: string[] = []; for (let i = 0; i < 200; i++) tokens.push(await click()); for (const [i, t] of tokens.entries()) await say("visit", `visitor-${i}-abc`, t, 0);
+    expect(await res(0)).toMatchObject({ visitors: 200, ripe: 0, rate: null, clicks: 200 });
+    for (let i = 0; i < 12; i++) expect(await say("success", `install-${i}-abc`, tokens[i]!, 6)).toEqual({ counted: true });
+    expect(await res(6)).toMatchObject({ rate: null, early: 12, reached: 0 });
+    // A second installation of one person, a repeat, a late one, one without a visit, one without a yes.
+    await say("success", "install-zweit-1", tokens[0]!, 6); expect(await say("success", "install-0-abc", tokens[0]!, 6)).toEqual({ counted: false, why: "known already" }); await say("success", "install-late-1", tokens[50]!, 7); await say("success", "install-lost-1", "", 7); await say("success", "install-lost-2", "not-a-click", 7);
+    expect(await heard(token, { event: "success", id: "ada@example.com", click: tokens[60], consent: false }, at(7))).toEqual({ counted: false, why: "no consent" }); const r = await res(8);
+    expect(r).toMatchObject({ visitors: 200, ripe: 200, reached: 12, early: 0, late: 1, unlinked: 2, noConsent: 1, repeats: 1 }); expect(r.rate).toBeCloseTo(0.06, 10); expect(JSON.stringify(await q(`SELECT * FROM listen_outcomes`))).not.toMatch(/visitor-|install-|ada@/);
+  });
+  it("without visitors there is no rate, and one visit belongs to one person", async () => {
+    await start(); const a = await click(); await click(); await say("success", "install-1-abc", a, 1); expect(await res(9)).toMatchObject({ rate: null, clicks: 2, visitors: 0, unlinked: 1 });
+    await say("visit", "visitor-1-abc", a, 2); await say("visit", "visitor-2-abc", a, 2); expect(await res(10)).toMatchObject({ visitors: 1, otherVisits: 1, unlinked: 1, reached: 0, rate: 0 });
+  });
+  it("refuses names, odd times and wrong addresses, also through the route", async () => {
+    await start(); for (const id of ["ada@example.com", "08012345678", "Ada Obi", "short"]) await expect(say("visit", id, "", 1)).rejects.toThrow(/id/); await expect(heard(token, { event: "visit", id: "visitor-1-abc", consent: true, at: at(-20).toISOString() }, at(0))).rejects.toThrow(/8 days/); await expect(say("visit", "visitor-1-abc", "", 1, { email: "x" })).rejects.toThrow();
+    const post = (t: string, body: string) => outcomeRoute(new NextRequest(`https://t.example/api/webhooks/outcomes/${t}`, { method: "POST", body }), { params: Promise.resolve({ token: t }) }); expect((await post(token, JSON.stringify({ event: "visit", id: "visitor-9-abc", consent: true }))).status).toBe(202); expect((await post(token, "no")).status).toBe(422); expect((await post("x".repeat(40), "{}")).status).toBe(404);
+  });
+  it("the goal is fixed once it began, a new address ends the old one, and another brand reaches nothing", async () => {
+    await start(); const old = token; await expect(start()).rejects.toThrow(/cannot change/); expect(await q(`SELECT 1 FROM tracked_links`)).toHaveLength(1); for (const op of ["measure.key", "measure.stop", "measure.remove"]) await expect(change(other, owner, op, { id: mission }, { now })).rejects.toThrow(); await expect(change(other, owner, "measure.start", { id: mission, goal: "x", basis: "y", url: "https://a.example.com" })).rejects.toThrow();
+    token = String((await act("measure.key", { id: mission })).address).split("/").pop()!; await expect(heard(old, { event: "visit", id: "visitor-1-abc", consent: true })).rejects.toThrow(); await say("visit", "visitor-1-abc", "", 1); await act("measure.stop", { id: mission }); await expect(say("visit", "visitor-2-abc", "", 1)).rejects.toThrow(); expect((await res(2)).otherVisits).toBe(1);
+    const ex = (await act("example")).id; await expect(act("measure.start", { id: ex, goal: "x", basis: "y", url: "https://a.example.com" })).rejects.toThrow(/example/); await act("mission.remove", { id: mission }); expect(await q(`SELECT 1 FROM listen_outcomes`)).toHaveLength(0);
+  });
+});
+
+describe("T07: creators go to Partnerships, and never means never", () => {
+  const creator = async () => { await act("add", { missionId: mission, text: "My video about RustyFiles and coding agents, side by side, for every developer", kind: "creator", url: "https://www.youtube.com/watch?v=abc", numbers: { views: 9000, usual: 3000 } }); return (await card()).id; };
+  const message = { kind: "proposal", way: "form", subject: "An honest look at our tool", body: "Hello, would you like to look at our tool without payment and say what you think?" };
+  it("hands over once, sends nothing, and the card follows the status there", async () => {
+    const id = await creator(); await expect(act("card.partner", { id })).rejects.toThrow(/name/); await act("card.person", { id, person: "Dev Dayo", noContact: false }); const a = await act("card.partner", { id }), b = await act("card.partner", { id }); expect(b.id).toBe(a.id);
+    expect(await q1(`SELECT name, kind, host, status, reason FROM partners`)).toMatchObject({ name: "Dev Dayo", kind: "creator", host: null, status: "found", reason: expect.stringContaining("youtube.com") }); await draftMessage(ws.id, "agent:partner", String(a.id), message); expect((await card()).partner).toEqual({ id: a.id, status: "proposed" }); expect(await q(`SELECT 1 FROM outbound_messages`)).toHaveLength(0);
+    await expect(change(other, owner, "card.partner", { id }, { now })).rejects.toThrow();
+  });
+  it("nobody marked as never to be contacted is handed over, written to or sent to, whoever added them", async () => {
+    const id = await creator(); await act("card.person", { id, person: "Dev Dayo", noContact: false }); const p = String((await act("card.partner", { id })).id), m = await draftMessage(ws.id, `user:${owner}`, p, message);
+    await q(`UPDATE partners SET contact_email='dayo@example.com', contact_from='owner' WHERE id=$1`, [p]); await q(`UPDATE partner_messages SET status='queued', way='email', problems='{}', approved_at=now() WHERE id=$1`, [m.id]); expect(await tx((c) => mayStillSendPartner(c, ws.id, m.id, "dayo@example.com"))).toBeNull(); await act("card.person", { id, person: "Dev Dayo", noContact: true }); expect(await tx((c) => mayStillSendPartner(c, ws.id, m.id, "dayo@example.com"))).toMatch(/not to be contacted/);
+    await q(`UPDATE partner_messages SET status='draft', way='form' WHERE id=$1`, [m.id]); await expect(sentByHand(ws.id, owner, m.id, m.version)).rejects.toThrow(/not to be contacted/); await q(`DELETE FROM partners`); await expect(act("card.partner", { id })).rejects.toThrow(/not to be contacted/);
+    const again = await addPartner(ws.id, `user:${owner}`, { name: "dev dayo", kind: "other" }); await expect(draftMessage(ws.id, "agent:partner", again.id, message)).rejects.toThrow(/not to be contacted/); const free = await addPartner(other.id, `user:${owner}`, { name: "Dev Dayo", kind: "creator" }); await expect(draftMessage(other.id, "agent:partner", free.id, message)).resolves.toMatchObject({ version: 1 });
+  });
+  it("an unrelated partner of the same name is not taken over", async () => { const id = await creator(); await addPartner(ws.id, `user:${owner}`, { name: "Dev Dayo", kind: "distributor", website: "https://dayo.example.com" }); await act("card.person", { id, person: "Dev Dayo", noContact: false }); await expect(act("card.partner", { id })).rejects.toThrow(/clearer name/); });
 });

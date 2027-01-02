@@ -4,6 +4,7 @@ Last updated: 17 Dec 2026 (session 8: MVP 4 Phases A–D, Facebook Pages + TikTo
 
 ```text
 Milestone: P1 release candidate (local, mock-verified). P0 live slice: BLOCKED (LinkedIn app credentials + owner approval needed)
+Branch business-builder, Listening: measured results with consent (T09) and creators handed to Partnerships (T07) (2 Jan 2027): unit and integration 1179 PASS in one full run, browser 64 PASS in one full run, lint, types and build PASS; events made up by the tests, no real website connected; KI-1, KI-2 and KI-3 open; Yes tests NOT PASSED
 Branch business-builder, Ads Manager and the growth menu of the design (2 Jan 2027): unit and integration 1172 PASS (1169 in the full run, 3 lists of known things updated and their files run again), browser 64 PASS (62 in the full run, 2 checks of renamed texts updated and run again; T77 new), build PASS; tested against a simulated Meta only, no real ad was ever created, real ads locked by ALLOW_LIVE_ADS; KI-1, KI-2 and KI-3 open; Yes tests NOT PASSED
 Branch business-builder, Listening, phase 1 of the Tracker workstream (2 Jan 2027): unit and integration 1142 PASS, browser 63 PASS (T76 new), build PASS; closed until the owner opens it; it posts nothing; no source or account connected; KI-1, KI-2 and KI-3 open; Yes tests NOT PASSED
 Branch business-builder, member network and help elsewhere, slice 7 of docs/studios-spec.md (2 Jan 2027): unit and integration 1122 PASS, browser 62 PASS (T75 new), build PASS; both closed until the owner opens them; no partner connected; no real members; KI-1, KI-2 and KI-3 open; Yes tests NOT PASSED
@@ -198,4 +199,4 @@ Automatic tests only. Nothing here was tried by real members or on a real phone,
 | Member network, partner handoffs | T34, T35 | DONE, closed by default; groups, events, partner offers and live partners NOT BUILT |
 | Ads Manager | owner's request, design 04 | DONE in simulation; Meta app review, a real account and the owner's permission PENDING; Google, TikTok, LinkedIn and X ads are placed by hand |
 | Growth menu as in the design | owner's request | DONE, studios on and off, phone drawer |
-| Tracker workstream | T01 to T12 | PHASE 1 DONE (Listening), closed by default; T07 and T09 in part; connected sources, posting, measured outcomes and digests NOT BUILT |
+| Tracker workstream | T01 to T12 | PHASE 1 DONE (Listening), closed by default; T07 and T09 in automatic tests; connected sources, posting and digests NOT BUILT |

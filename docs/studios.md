@@ -157,6 +157,8 @@ Slice 5, careers (T27 onwards, "First usable slice" in the spec): career start, 
 - **Sorting**: fixed rules give the ten labels and five scores with a reason each (weights 6, 5, 4, 3, 2). The same page or words count once; nearly the same words join one card, and a person can take them apart. No model is asked.
 - **Answer**: a free starting text with gaps to fill in, or Creative writes it when the person taps (uses the AI budget). Fixed checks stop a yes for: unread or forbidding rules of the place, too little evidence, unproven or strong claims, a hidden tie to the product, brackets left over, phone numbers and email addresses, any cost, a person who is not to be contacted, a paused mission.
 - **Yes**: a manager's, for one exact text, place, name, day and cost, for seven days. Any change takes it back. Torch has no way to post: the person posts it and says so. "Not sure" has to be looked up before the text can be approved again. One answer for each card, held by the database.
+- **Measured results** (`src/listen/outcomes.ts`, migration 073): a manager writes the goal, the page and where people agree, and gets a link for the answers and a secret address for the website's own server (`POST /api/webhooks/outcomes/<secret>`, body `event` visit or success, `id` a random code, `click` the `tg_click` value, `consent` true, `at` optional). Goal and the seven days are fixed before the first event. The rate is people who reached the goal within seven days of their first visit, over people who agreed, came through the link and whose seven days are over. Without such people there is no rate. Shown apart and never added: late, not linked, from elsewhere, still within seven days, did not agree (only a count is kept), sent twice. Codes are kept as fingerprints, for 400 days.
+- **Creators**: "Hand to Partnerships" on a card adds the person there as a creator, with the score, the reason and the link.
 - **Agents**: Commander, Scout, Creative and Tracker can read the best cards (`listening`), with strangers' words marked as data. They cannot approve or record.
 - **Time**: texts of strangers are emptied after 90 days (7 to 365), or at once when a person says they were deleted at their source.
 
@@ -165,8 +167,8 @@ Slice 5, careers (T27 onwards, "First usable slice" in the spec): career start, 
 | T01, T02, T06, T08, T10, T11 | PASS in automatic tests |
 | T03 | PASS for closed, private, busy, missing and empty pages. Expired credentials do not arise: no account is connected |
 | T04, T05 | PASS for the yes and for the record of what a person posted. Posting through a provider is NOT BUILT, so a provider's timeout was not tested |
-| T07 | PASS for the block by name, one answer only and no cost. Handing creators to the Partnership agent is NOT BUILT |
-| T09 | PART: 6%, duplicates and unknown visitors. Consent, a seven-day window and unmatched events are NOT BUILT |
+| T07 | PASS for the block by name, one answer only and no cost. A manager hands a named creator to Partnerships; nothing is sent, and somebody marked "never contact" is refused there too, for writing and in the moment of sending |
+| T09 | PASS in automatic tests, with events that the tests made up. No real website is connected |
 | T12 | PASS: the full suites ran with it |
 
-**Simulated**: the example mission, twelve made-up things for the ten jobs. **Phase 2 and 3, not built**: a connected source, posting through an account, Partnership handoff, experiments, measured outcomes, digests, quiet hours. They need accounts that only the owner can connect. **The TorchForge pilot has not begun.** **Undo**: second line of migration 071.
+**Simulated**: the example mission, twelve made-up things for the ten jobs. **Phase 2 and 3, not built**: a connected source, posting through an account, experiments, digests, quiet hours. They need accounts that only the owner can connect. **The TorchForge pilot has not begun.** **Undo**: second line of migration 071.
