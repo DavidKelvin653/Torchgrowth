@@ -7,7 +7,7 @@ export const RESULT: Record<Goal, [one: string, many: string]> = { messages: ["c
 export const PLATFORMS = ["Facebook and Instagram", "TikTok", "Google", "YouTube", "LinkedIn", "X", "Snapchat", "Radio, print or outdoor", "Other"] as const;
 export const SPECIAL = { none: "None of these", HOUSING: "Homes, land or rent", EMPLOYMENT: "Jobs", FINANCIAL_PRODUCTS_SERVICES: "Loans, credit, insurance or investing", refused: "Politics, elections or gambling" } as const;
 export type Special = keyof typeof SPECIAL | "unknown";
-export type Audience = { key: string; name: string; countries: string[]; places: { key: string; name: string; type: string }[]; ageMin: number; ageMax: number; gender: "all" | "women" | "men" };
+export type Audience = { key: string; name: string; countries: string[]; places: { key: string; name: string; type: string }[]; ageMin: number; ageMax: number; gender: "all" | "women" | "men"; /** Notes of the owner. They guide people, and are not sent to Meta. */ interests?: string[]; exclusions?: string[] };
 export type Guards = { noResult: boolean; weakAd: boolean; maxCost: number | null };
 export type Item = { id: string; label: string; headline: string; body: string; asset_id: string | null; post_ref: string | null; on_air: boolean; off_why: string | null; review: string | null; review_why: string | null };
 export type State = "draft" | "ready" | "launching" | "running" | "paused" | "ended" | "failed";
@@ -80,5 +80,5 @@ const TZ: Record<string, string> = { "Africa/Lagos": "NG", "Africa/Accra": "GH",
 export const COUNTRIES = ["NG", "GH", "KE", "ZA", "EG", "UG", "RW", "TZ", "SN", "CI", "CM", "BJ", "TG", "GB", "IE", "DE", "FR", "NL", "US", "CA", "AE", "SA", "IN"] as const;
 export const home = (tz: string) => TZ[tz] ?? null;
 export const placesOf = (a: Audience) => [...a.places.map((p) => p.name), ...(a.places.length ? [] : a.countries.map((c) => new Intl.DisplayNames(["en"], { type: "region" }).of(c) ?? c))].join(", ");
-export const who = (a: Audience) => `${placesOf(a) || "Nowhere yet"} · ${a.ageMin} to ${a.ageMax === 65 ? "65 and older" : a.ageMax} · ${a.gender === "all" ? "everybody" : a.gender}`;
+export const who = (a: Audience) => `${placesOf(a) || "Nowhere yet"} · ${a.ageMin} to ${a.ageMax === 65 ? "65 and older" : a.ageMax} · ${a.gender === "all" ? "everybody" : a.gender}${a.interests?.length ? ` · ${a.interests.join(", ")}` : ""}${a.exclusions?.length ? ` · not ${a.exclusions.join(", ")}` : ""}`;
 export const cash = (n: number, cur: string) => `${cur === "NGN" ? "₦" : `${cur} `}${n.toLocaleString("en-GB", { maximumFractionDigits: n < 100 ? 2 : 0 })}`;

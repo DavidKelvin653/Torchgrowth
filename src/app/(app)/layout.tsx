@@ -59,8 +59,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const workerBadge = worker.state === "online" ? <Badge tone="ok">● Worker online · up {formatUptime(worker.startedAt)}</Badge> : worker.state === "offline" ? <Badge tone="bad">● Worker offline</Badge> : <Badge tone="warn">● Worker not started</Badge>;
   return (
     <AppProvider value={{ user: user.id, csrf: user.csrfToken, workspaceId: ws?.id ?? null, tz: ws?.timezone ?? "Africa/Lagos", studio }}>
-      <div className="md:grid md:grid-cols-[76px_1fr] lg:grid-cols-[268px_1fr]">
-        <aside className="sidebar sticky top-0 hidden h-dvh flex-col gap-5 overflow-y-auto border-r border-white/[.06] p-3 md:flex lg:p-4">
+      <div className="md:grid md:grid-cols-[76px_1fr] lg:grid-cols-[226px_1fr] 2xl:grid-cols-[268px_1fr]">
+        <aside className="sidebar sticky top-0 hidden h-dvh flex-col gap-5 overflow-y-auto border-r border-white/[.06] p-3 md:flex 2xl:p-4">
           <div className="hidden lg:block"><Logo /></div>
           <div className="lg:hidden"><Logo compact /></div>
           {workspaces.length > 0 && <div className="hidden lg:block"><WorkspaceSwitcher workspaces={workspaces} current={ws?.id ?? null} wide /></div>}

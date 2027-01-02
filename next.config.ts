@@ -13,7 +13,7 @@ const securityHeaders = [
       "script-src 'self' 'unsafe-inline'" + (process.env.NODE_ENV === "production" ? "" : " 'unsafe-eval'"),
       "style-src 'self' 'unsafe-inline'",
       // LinkedIn profile avatars are served from media.licdn.com
-      "img-src 'self' data: blob: https://media.licdn.com",
+      "img-src 'self' data: blob: https://media.licdn.com https://i.ytimg.com",
       "media-src 'self' blob:",
       "connect-src 'self'",
       "frame-ancestors 'none'",

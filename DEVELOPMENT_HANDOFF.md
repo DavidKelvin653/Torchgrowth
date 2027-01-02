@@ -318,3 +318,9 @@ Next: commission and instalments, a People department once there are real tools 
 - **Rules to keep**: rules before the model; no timer asks a model; the model has no tools and a suggestion needs a yes; nothing personal goes into `notifications`; no sound is stored.
 - **Working**: all of it without a model. **Simulated only**: microphone, voices and the model. **Not tried**: any real phone.
 - **Next task**: the eleven screens in the owner's pictures of 2 Jan 2027.
+
+## The growth screens of the owner's pictures (2 Jan 2027, branch `business-builder`)
+- **Files** `src/components/{screen,charts,inks,kebab,reveal,brand-paths,ab-mark}`, `src/growth/*`, `src/media/ad.ts`, `/api/growth`, `/api/growth/creatives`, `/api/growth/export`, the thirteen pages listed in `docs/growth-screens.md`. **Migration** 078, three tables, undo line at its top.
+- **Rules to keep**: the list in `docs/growth-screens.md`. No sample name or number of a picture is ever shown. Old parts of a page moved into its views; none was removed.
+- **Working**: all of it, without a model. **Simulated only**: Meta's audience size, YouTube's figures. **Not tried**: a real phone.
+- **Next task**: needs the owner: the release (`docs/production-release.md`), then the pilot (`docs/pilot.md`).

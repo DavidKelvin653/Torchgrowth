@@ -1,90 +1,45 @@
 import Link from "next/link";
-import { BarChart3, Info } from "lucide-react";
+import { Bookmark, ChartNoAxesColumn, Download, Layers, MousePointerClick, Percent, Share2, TrendingUp, Users, Wallet } from "lucide-react";
 import { requireWs } from "@/lib/page";
-import { q } from "@/lib/db";
-import { analyticsSummary, ANALYTICS_SCOPE } from "@/domain/analytics";
-import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
+import { campaignRows, channels, currencyOf, dailyNumbers, rolling, sumDays } from "@/growth/screens";
+import { cash } from "@/ads/rules";
+import { Button, Empty } from "@/components/ui";
+import { AreaChart, Donut, PairBars, Pick } from "@/components/charts";
+import { Kpis, Panel, Screen, ViewAll, changeOf } from "@/components/screen";
+import { AttributionView } from "../attribution/view";
+import { ReportsView } from "../reports/view";
+import { PostNumbers } from "./posts";
 
-export const metadata = { title: "Analytics" };
+export const metadata = { title: "Analytics & Reports" };
+const TABS = [{ key: "", label: "Overview", icon: ChartNoAxesColumn, href: "/analytics" }, { key: "channels", label: "Channels", icon: Layers, href: "/analytics?tab=channels" }, { key: "attribution", label: "Attribution", icon: Share2, href: "/analytics?tab=attribution" }, { key: "reports", label: "Saved Reports", icon: Bookmark, href: "/analytics?tab=reports" }];
+/** One colour for each channel, whatever its place in the list. */
+const INK: Record<string, string> = { meta: "var(--s1)", youtube: "var(--s2)", tiktok: "var(--s4)", linkedin: "var(--s3)", google: "var(--s5)" }, GRAY = "#7c8796";
+const DAYS = [["30", "Last 30 Days"], ["7", "Last 7 Days"], ["90", "Last 90 Days"]] as const, short = new Intl.NumberFormat("en-GB", { notation: "compact", maximumSignificantDigits: 3 });
 
-const pct = (x: number | null) => (x === null ? "—" : `${(x * 100).toFixed(1)}%`);
-const n = (x: number | null) => (x === null ? "—" : x.toLocaleString("en-GB"));
-const ANGLE_LABEL: Record<string, string> = { "book-feature": "Book / product feature", "educational-insight": "Educational insight", "practical-tip": "Practical tip", "product-benefit": "Product benefit", "problem-solution": "Problem → solution", "factual-offer": "Factual offer", "professional-cta": "Professional CTA" };
-
-function GroupTable({ title, rows, label }: { title: string; rows: { key: string; posts: number; impressions: number; engagementRate: number | null }[]; label?: (k: string) => string }) {
-  const max = Math.max(0.0001, ...rows.map((r) => r.engagementRate ?? 0));
-  return (
-    <Card>
-      <CardTitle title={title} subtitle="Engagement rate = (reactions + comments + reshares) ÷ impressions. n = posts with metrics." />
-      {rows.length ? (
-        <ul className="space-y-2.5 text-sm">
-          {rows.map((r) => (
-            <li key={r.key}>
-              <div className="flex justify-between gap-2"><span>{label ? label(r.key) : r.key}</span><span className="text-muted">{pct(r.engagementRate)} · n={r.posts}{r.posts < 3 ? " (too few to compare)" : ""}</span></div>
-              <div className="progress mt-1"><span style={{ width: `${((r.engagementRate ?? 0) / max) * 100}%`, opacity: r.posts < 3 ? 0.45 : 1 }} /></div>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="text-sm text-muted">No posts with metrics yet.</p>}
-    </Card>
-  );
-}
-
-export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ days?: string }> }) {
-  const { ws } = await requireWs();
-  const days = [30, 90, 365].includes(Number((await searchParams).days)) ? Number((await searchParams).days) : 90;
-  const s = await analyticsSummary(ws.id, ws.timezone, days);
-  const scoped = await q<{ display_name: string | null; has: boolean; last_check_detail: string | null }>(
-    `SELECT display_name, $2 = ANY(scopes) AS has, last_check_detail FROM social_connections WHERE workspace_id=$1 AND status='ACTIVE' AND provider='linkedin'`, [ws.id, ANALYTICS_SCOPE]);
-  return (
-    <>
-      <PageHeader title="Analytics" subtitle="Real post performance only: from LinkedIn's analytics API where permitted, or figures you copy from LinkedIn. Nothing is estimated."
-        action={<nav aria-label="Period" className="flex gap-2">{[30, 90, 365].map((d) => <Link key={d} href={`/analytics?days=${d}`} aria-current={d === days ? "page" : undefined} className={`flex min-h-10 items-center rounded-full border px-4 text-sm font-semibold ${d === days ? "border-ember bg-ember/15 text-ember" : "border-line text-muted"}`}>{d === 365 ? "1 year" : `${d} days`}</Link>)}</nav>} />
-
-      <Card className="mb-4">
-        <CardTitle icon={<Info size={20} />} title="Where the numbers come from" />
-        <ul className="space-y-1 text-sm text-muted">
-          {scoped.length ? scoped.map((c, i) => (
-            <li key={i}><b className="text-fg">{c.display_name ?? "LinkedIn account"}</b>: {c.has ? "automatic collection is on (snapshots at 1h, 24h, 72h and 7 days after posting)" : `automatic collection is off; the app was not granted ${ANALYTICS_SCOPE}`}{c.last_check_detail ? ` · ${c.last_check_detail}` : ""}</li>
-          )) : <li>No live LinkedIn account connected yet. Mock posts are never counted.</li>}
-          <li>Without that permission, open a published post here and enter the figures shown in LinkedIn&apos;s own post analytics. They are labelled &quot;owner-entered&quot;.</li>
-        </ul>
-      </Card>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[["Published (real)", n(s.publishedPosts)], ["With metrics", `${s.postsWithMetrics} (${s.providerSourced} API · ${s.ownerEntered} owner)`], ["Impressions / views", n(s.totals.impressions)], ["Engagement rate", pct(s.engagementRate)]].map(([l, v]) => (
-          <div key={l} className="card p-4"><p className="tile-figure font-extrabold">{v}</p><p className="mt-1 text-sm text-muted">{l}</p></div>
-        ))}
-      </div>
-
-      {s.postsWithMetrics === 0 ? (
-        <div className="mt-4"><Empty title="No performance data yet">Analytics appear once published posts have metrics. <Link href="/history" className="text-ember underline">Open a published post</Link> to add figures from LinkedIn.</Empty></div>
-      ) : (
-        <>
-          <div className="mt-4 grid gap-4 lg:grid-cols-3">
-            <GroupTable title="By content angle" rows={s.byAngle} label={(k) => ANGLE_LABEL[k] ?? k} />
-            <GroupTable title="By format" rows={s.byFormat} />
-            <GroupTable title={`By posting hour (${ws.timezone})`} rows={s.byHour} />
-          </div>
-          <Card className="mt-4">
-            <CardTitle icon={<BarChart3 size={20} />} title="Posts" subtitle={`Median engagement rate: ${pct(s.medianEngagementRate)}`} />
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="text-xs text-muted"><tr><th className="py-2 font-semibold">Post</th><th>Impressions</th><th>Reactions</th><th>Comments</th><th>Reshares</th><th>Eng. rate</th><th>Source</th></tr></thead>
-                <tbody className="divide-y divide-line">
-                  {s.posts.map((p) => (
-                    <tr key={p.postId}>
-                      <td className="max-w-[280px] py-2"><Link href={`/posts/${p.postId}`} className="line-clamp-1 hover:text-ember">{p.caption}</Link><span className="text-xs text-muted">{fmtDate(p.acceptedAt, ws.timezone)}</span></td>
-                      <td>{n(p.impressions)}</td><td>{n(p.reactions)}</td><td>{n(p.comments)}</td><td>{n(p.reshares)}</td><td>{pct(p.engagementRate)}</td>
-                      <td><Badge tone={p.source === "provider_api" ? "ok" : "info"}>{p.source === "provider_api" ? "LinkedIn API" : "owner-entered"}</Badge></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        </>
-      )}
-    </>
-  );
+export default async function AnalyticsPage({ searchParams }: { searchParams: Promise<{ tab?: string; days?: string; model?: string; date?: string }> }) {
+  const { ws } = await requireWs(), sp = await searchParams, tab = ["channels", "attribution", "reports"].includes(sp.tab ?? "") ? sp.tab! : "", days = sp.days === "7" ? 7 : sp.days === "90" ? 90 : 30;
+  const head = { icon: ChartNoAxesColumn, title: "Analytics & Reports", sub: "Track performance, understand what drives growth, and turn it into action.", tabs: TABS, on: tab, action: <Button asChild variant="primary" size="lg"><a href={`/api/growth/export?days=${days}`} download><Download size={21} aria-hidden /> Export Report</a></Button> };
+  if (tab === "attribution") return <Screen {...head}><AttributionView ws={ws} sp={sp} base="/analytics?tab=attribution" head={false} /></Screen>;
+  if (tab === "reports") return <Screen {...head}><ReportsView ws={ws} date={sp.date} base="/analytics?tab=reports" head={false} /></Screen>;
+  const cur = await currencyOf(ws.id), money = (x: number) => cash(x, cur), n = (x: number) => x.toLocaleString("en-GB"), pick = <Pick name="days" label="Period" value={String(days)} options={DAYS} />;
+  if (tab === "channels") { const list = await channels(ws, days, cur); return <Screen {...head}>
+    <Panel title="Channels" sub="What each place brought you" right={pick}>{list.length ? <div className="relative -mx-1 overflow-x-auto"><table className="rows min-w-[620px]"><thead><tr><th>Channel</th><th>Revenue</th><th>Spend</th><th>Clicks</th><th>Conversions</th><th>ROAS</th></tr></thead><tbody>{list.map((c) => <tr key={c.key}><td className="font-medium"><span aria-hidden className="mr-2.5 inline-block size-2.5 rounded-full" style={{ background: INK[c.key] ?? GRAY }} />{c.name}</td><td>{money(c.revenue)}</td><td>{money(c.spend)}</td><td>{n(c.clicks)}</td><td>{n(c.conversions)}</td><td>{c.spend > 0 ? `${(c.revenue / c.spend).toFixed(2)}x` : "—"}</td></tr>)}</tbody></table></div> : <Empty title="Nothing came in yet">Use a Torch link in your posts and ads. Then each click and sale shows where it came from.</Empty>}</Panel>
+    <PostNumbers ws={ws} days={days} /></Screen>; }
+  const [d, ch, all] = await Promise.all([dailyNumbers(ws, days, cur), channels(ws, days, cur), campaignRows(ws, days)]), now = sumDays(d.slice(days)), was = sumDays(d.slice(0, days)), fmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const real = all.filter((r) => !r.practice && (r.spend > 0 || r.conversions > 0 || (r.clicks ?? 0) > 0)).sort((a, b) => b.conversions - a.conversions || b.revenue - a.revenue), same = real.filter((r) => r.currency === cur && r.conversions > 0).slice(0, 4), earned = ch.filter((c) => c.revenue > 0), own = earned.filter((c) => INK[c.key]), rest = earned.filter((c) => !INK[c.key]).reduce((s, c) => s + c.revenue, 0);
+  const slices = [...own.map((c) => ({ name: c.name, value: c.revenue, ink: INK[c.key]! })), ...(rest > 0 ? [{ name: earned.find((c) => !INK[c.key] && c.key !== "other") ? "Other" : "No channel known", value: rest, ink: GRAY }] : [])], sum = slices.reduce((s, c) => s + c.value, 0), shows = d.some((x) => x.revenue > 0 || x.spend > 0);
+  return <Screen {...head}>
+    <Kpis small cols="sm:grid-cols-3 lg:grid-cols-6" items={[
+      { label: "Total Revenue", value: money(now.revenue), icon: Wallet, change: changeOf(now.revenue, was.revenue) }, { label: "Total Spend", value: money(now.spend), icon: ChartNoAxesColumn, change: changeOf(now.spend, was.spend, { goodUp: null }) }, { label: "Clicks", value: n(now.clicks), icon: MousePointerClick, change: changeOf(now.clicks, was.clicks) },
+      { label: "Conversions", value: n(now.conversions), icon: Users, change: changeOf(now.conversions, was.conversions), href: "/conversions" }, { label: "Conversion Rate", value: now.rate === null ? "—" : `${(now.rate * 100).toFixed(2)}%`, icon: Percent, change: changeOf(now.rate, was.rate, { kind: "points" }) }, { label: "ROAS", value: now.roas === null ? "—" : `${now.roas.toFixed(2)}x`, icon: TrendingUp, change: changeOf(now.roas, was.roas, { kind: "times" }), none: now.roas === null ? "No ad money spent" : undefined },
+    ]} />
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.33fr)_minmax(0,1fr)]">
+      <Panel title="Performance Trend" sub={`Total of the ${days} days up to each day`} right={pick}>{shows ? <AreaChart title={`Revenue and spend in the ${days} days up to each day`} format="money" currency={cur} height={230} labels={d.slice(days).map((x) => fmt.format(new Date(x.day)))} series={[{ name: "Revenue", ink: "var(--s1)", values: rolling(d.map((x) => x.revenue), days) }, { name: "Spend", ink: "var(--s2)", values: rolling(d.map((x) => x.spend), days) }]} /> : <Empty title="No money came in yet">Sales count when they come through a Torch link, or when you <Link href="/conversions" className="text-ember underline">add one yourself</Link>.</Empty>}</Panel>
+      <Panel title={<>Channel Breakdown <span className="text-base font-medium">(Revenue)</span></>}>{sum > 0 ? <div className="flex flex-wrap items-center gap-5"><div className="mx-auto w-40 shrink-0"><Donut slices={slices} big={`${cash(0, cur).replace(/[\d.,]+/, "")}${short.format(sum)}`} small="Total Revenue" size={190} thick={28} /></div><ul className="min-w-0 flex-1 basis-48 space-y-3 text-sm">{slices.map((s) => <li key={s.name} className="flex items-center gap-2.5"><span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: s.ink }} /><span className="min-w-0 flex-1 truncate">{s.name}</span><span className="tabular-nums">{money(s.value)}</span><span className="w-14 text-right font-medium tabular-nums text-ok">{((s.value / sum) * 100).toFixed(1)}%</span></li>)}</ul></div> : <Empty title="No revenue yet">It shows which platform your money came from.</Empty>}</Panel>
+    </div>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)]">
+      <Panel title="Conversions by Campaign" right={<div aria-hidden className="flex gap-4 text-sm"><span className="inline-flex items-center gap-2"><i className="size-2.5 rounded-full bg-[var(--s1)]" />Conversions</span><span className="inline-flex items-center gap-2"><i className="size-2.5 rounded-full bg-[var(--s2)]" />Revenue</span></div>}>{same.length ? <PairBars title="Conversions and revenue of the campaigns with the most conversions" names={["Conversions", "Revenue"]} rows={same.map((r) => ({ name: r.name, a: r.conversions, b: r.revenue, aText: n(r.conversions), bText: `${cash(0, cur).replace(/[\d.,]+/, "")}${short.format(r.revenue)}` }))} /> : <Empty title="No conversions yet">A campaign with a Torch link counts its sales and sign-ups here.</Empty>}</Panel>
+      <Panel title="Campaign Performance Summary" right={real.length > 6 ? <ViewAll href="/campaigns?all=1" /> : undefined}>{real.length ? <div className="relative -mx-1 overflow-x-auto"><table className="rows min-w-[430px]"><thead><tr><th>Campaign</th><th>Spend</th><th>Revenue</th><th>Conversions</th><th>Conv. Rate</th><th>ROAS</th></tr></thead><tbody>{real.slice(0, 6).map((r) => <tr key={`${r.kind}${r.id}`}><td><Link href={r.href} className="block max-w-32 truncate 2xl:max-w-48 font-medium hover:text-ember" title={r.name}>{r.name}</Link></td><td className="tabular-nums">{cash(r.spend, r.currency)}</td><td className="tabular-nums">{cash(r.revenue, r.currency)}</td><td className="tabular-nums">{n(r.conversions)}</td><td className="tabular-nums">{r.clicks && r.conversions <= r.clicks ? `${((r.conversions / r.clicks) * 100).toFixed(2)}%` : "—"}</td><td className={`font-semibold tabular-nums ${r.roas === null ? "" : r.roas >= 1 ? "text-ok" : "text-warn"}`}>{r.roas === null ? "—" : `${r.roas.toFixed(2)}x`}</td></tr>)}</tbody></table></div> : <Empty title="No campaign has numbers yet"><Link href="/campaigns" className="text-ember underline">Open AI Campaigns</Link></Empty>}</Panel>
+    </div>
+  </Screen>;
 }

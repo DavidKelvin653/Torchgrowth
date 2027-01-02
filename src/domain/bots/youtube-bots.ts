@@ -2,7 +2,7 @@ import { getProvider } from "@/providers/registry";
 import type { InstagramAdapter } from "@/providers/instagram/adapter";
 import { q, q1 } from "@/lib/db";
 import { isQuestion, keywords, sentiment } from "@/content/text-analysis";
-import { ytChannels, ytCommentThreads, ytMostPopular, ytPlaylistItems } from "@/providers/youtube/read";
+import { ytChannels, ytCommentThreads, ytMostPopular, ytPlaylistItems, ytVideos } from "@/providers/youtube/read";
 import { hasConnection, readAuth, ready } from "./util";
 import type { BotDefinition, Finding } from "./types";
 
@@ -47,7 +47,7 @@ export const competitorBot: BotDefinition = {
     const c = await hasConnection(ws, "youtube");
     if (c) return c;
     const n = await q1<{ n: number }>(`SELECT count(*)::int n FROM competitors WHERE workspace_id=$1`, [ws]);
-    return n?.n ? ready() : { status: "unavailable", detail: "Add competitor YouTube channels in Competitor Intelligence" };
+    return n?.n ? ready() : { status: "unavailable", detail: "Add competitor YouTube channels in the Competitor Tracker" };
   },
   async run(ctx) {
     const auth = await readAuth(ctx.workspaceId, "youtube");
@@ -59,12 +59,18 @@ export const competitorBot: BotDefinition = {
     for (const c of comps) {
       const ch = r.items?.find((i) => i.id === c.external_id);
       if (!ch) { findings.push({ kind: "competitor_missing", severity: "warning", title: `Competitor channel not found: ${c.label}`, detail: "Check the channel ID.", dedupeKey: `missing:${c.id}` }); continue; }
-      let recent: { videoId?: string; title?: string; publishedAt?: string }[] = [];
+      let recent: { videoId?: string; title?: string; publishedAt?: string; views?: number; likes?: number; comments?: number }[] = [];
       const uploads = ch.contentDetails?.relatedPlaylists?.uploads;
       if (uploads) {
         const pl = await ytPlaylistItems(auth, uploads, 5);
         ctx.useUnits(1);
         recent = (pl.items ?? []).map((i) => ({ videoId: i.contentDetails?.videoId, title: i.snippet?.title, publishedAt: i.contentDetails?.videoPublishedAt }));
+        const ids = recent.map((x) => x.videoId).filter((x): x is string => Boolean(x));
+        if (ids.length) { // How each new video does: one more unit for all of them.
+          const stats = new Map((await ytVideos(auth, ids)).items?.map((v) => [v.id, v.statistics]) ?? []), n = (x?: string) => (x === undefined ? undefined : Number(x));
+          ctx.useUnits(1);
+          recent = recent.map((x) => { const s = x.videoId ? stats.get(x.videoId) : undefined; return s ? { ...x, views: n(s.viewCount), likes: n(s.likeCount), comments: n(s.commentCount) } : x; });
+        }
       }
       const subs = ch.statistics?.hiddenSubscriberCount ? null : Number(ch.statistics?.subscriberCount ?? 0);
       const prev = await q1<{ subscribers: string | null; recent: { videoId?: string }[]; captured_at: Date }>(`SELECT subscribers, recent, captured_at FROM competitor_snapshots WHERE competitor_id=$1 ORDER BY captured_at DESC LIMIT 1`, [c.id]);

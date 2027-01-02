@@ -1,97 +1,39 @@
+import { Calculator as Calc, ChartNoAxesColumnIncreasing, ChartPie, ClipboardList, History, Save } from "lucide-react";
 import { DateTime } from "luxon";
 import Link from "next/link";
-import { Calculator, ShieldCheck } from "lucide-react";
 import { requireWs } from "@/lib/page";
-import { q } from "@/lib/db";
-import { computePlan, type PlanInput, type ResultRow } from "@/domain/budget";
-import { Badge, Card, CardTitle, Empty, PageHeader } from "@/components/ui";
-import { DeletePlan, NewPlanForm, PromotionPreview, ResultForm } from "./forms";
-import { CapabilityBadge } from "@/components/ui";
-import { oauthProvider } from "@/providers/oauth";
-import { youtubeAudience } from "@/domain/intelligence";
-import { q1 } from "@/lib/db";
+import { atLeast } from "@/lib/roles";
+import { cash } from "@/ads/rules";
+import { currencyOf } from "@/growth/screens";
+import { monthOf, months, spentBy, weeks } from "@/growth/budget";
+import { move, PLAN_CHANNELS, ratesOf, type Share } from "@/growth/plan-math";
+import { Meter, Panel, Screen } from "@/components/screen";
+import { AreaChart } from "@/components/charts";
+import { Button } from "@/components/ui";
+import { Calculator } from "./calculator";
+import { Logo, NoPlan, Plan } from "./plan";
 
 export const metadata = { title: "Budget Planner" };
-
-export default async function BudgetPage() {
-  const { ws } = await requireWs();
-  const plans = await q<PlanInput & { id: string; name: string; platform: string; currency: string }>(`SELECT * FROM ad_budget_plans WHERE workspace_id=$1 ORDER BY created_at DESC`, [ws.id]);
-  const results = await q<ResultRow & { plan_id: string; period_start: string; period_end: string }>(`SELECT * FROM ad_results WHERE workspace_id=$1 ORDER BY period_start`, [ws.id]);
-  const today = DateTime.now().setZone(ws.timezone).toISODate()!;
-  const gads = oauthProvider("google_ads");
-  const gadsConn = await q1<{ display_name: string | null; status: string }>(`SELECT display_name, status FROM social_connections WHERE workspace_id=$1 AND provider='google_ads' AND status <> 'DISCONNECTED' LIMIT 1`, [ws.id]);
-  const audience = await youtubeAudience(ws.id).catch((e: Error) => ({ error: e.message }));
-  const promo = await q<{ id: string; caption: string; media_asset_id: string | null; media_kind: string | null; provider: string; display_name: string | null }>(
-    `SELECT p.id, r.caption, r.media_asset_id, a.kind media_kind, c.provider, c.display_name FROM publications pb JOIN posts p ON p.id=pb.post_id JOIN post_revisions r ON r.id=pb.revision_id
-       JOIN social_connections c ON c.id=pb.connection_id LEFT JOIN assets a ON a.id=r.media_asset_id WHERE pb.workspace_id=$1 ORDER BY pb.accepted_at DESC LIMIT 20`, [ws.id]);
-  return (
-    <>
-      <PageHeader title="Budget Planner" subtitle="Plan paid promotion, check affordability, ROAS and pacing, and understand your audience. Calculations use only your numbers and real results." />
-      <Card className="mb-4 ember-glow">
-        <CardTitle icon={<ShieldCheck size={20} />} title="You stay in control of ad money" />
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><b>Google Ads reporting</b><CapabilityBadge status={!gads.configured() ? "not_configured" : gadsConn ? (gadsConn.status === "ACTIVE" ? "connected" : "permission_restricted") : "needs_connection"} />
-          <Link href="/promote" className="ml-3 underline underline-offset-2">Ads on Facebook and Instagram are in the Ads Manager</Link></div>
-        <p className="text-sm text-muted">You pay the platforms directly; Torch never holds advertising money. This planner works out what you can afford and whether it pays. To create ads and stop weak ones, use the Ads Manager.</p>
-      </Card>
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
-        <div className="space-y-4">
-          {plans.length ? plans.map((p) => {
-            const rs = results.filter((r) => r.plan_id === p.id);
-            const c = computePlan(p, rs, today);
-            const money = (x: number | null) => (x === null ? "—" : `${p.currency} ${x.toLocaleString("en-GB", { maximumFractionDigits: 2 })}`);
-            const src = (s: string | null) => (s ? <span className="text-xs text-muted"> ({s})</span> : null);
-            return (
-              <Card key={p.id}>
-                <CardTitle icon={<Calculator size={20} />} title={p.name} subtitle={`${p.platform} · ${p.objective} · ${p.starts_on} → ${p.ends_on} (${c.days} days)`}
-                  action={<Badge tone={c.pacing === "overspending" ? "bad" : c.pacing === "underspending" ? "warn" : c.pacing === "on track" ? "ok" : "muted"}>{c.pacing}</Badge>} />
-                <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                  <div><dt className="text-muted">Total budget</dt><dd className="font-semibold">{money(Number(p.total_budget))}</dd></div>
-                  <div><dt className="text-muted">Daily budget</dt><dd className="font-semibold">{money(c.dailyBudget)}</dd></div>
-                  <div><dt className="text-muted">Spent (recorded)</dt><dd className="font-semibold">{money(c.spent)}</dd></div>
-                  <div><dt className="text-muted">Expected by today</dt><dd className="font-semibold">{money(c.expectedSpend)}</dd></div>
-                  <div><dt className="text-muted">Cost per click</dt><dd className="font-semibold">{money(c.cpc.value)}{src(c.cpc.source)}</dd></div>
-                  <div><dt className="text-muted">Cost per 1,000 views</dt><dd className="font-semibold">{money(c.cpm.value)}{src(c.cpm.source)}</dd></div>
-                  <div><dt className="text-muted">Conversion rate</dt><dd className="font-semibold">{c.cvrPct.value === null ? "—" : `${c.cvrPct.value.toFixed(2)}%`}{src(c.cvrPct.source)}</dd></div>
-                  <div><dt className="text-muted">Cost per sale</dt><dd className="font-semibold">{money(c.cpa)}</dd></div>
-                  <div><dt className="text-muted">Projected clicks</dt><dd className="font-semibold">{c.projected.clicks?.toLocaleString("en-GB") ?? "—"}</dd></div>
-                  <div><dt className="text-muted">Projected views</dt><dd className="font-semibold">{c.projected.impressions?.toLocaleString("en-GB") ?? "—"}</dd></div>
-                  <div><dt className="text-muted">Projected sales</dt><dd className="font-semibold">{c.projected.conversions?.toLocaleString("en-GB") ?? "—"}</dd></div>
-                  <div><dt className="text-muted">Max affordable CPC</dt><dd className="font-semibold">{money(c.maxAffordableCpc)}</dd></div>
-                  <div><dt className="text-muted">Revenue recorded</dt><dd className="font-semibold">{money(c.actual.revenue)}</dd></div>
-                  <div><dt className="text-muted">ROAS</dt><dd className="font-semibold">{c.roas === null ? "—" : c.roas.toFixed(2)}</dd></div>
-                </dl>
-                <p className="mt-2 text-xs text-muted">Projections are simple arithmetic on the numbers shown. Real platform results vary.</p>
-                {c.needs.length > 0 && <p className="mt-3 rounded-[10px] border border-warn/40 bg-warn/10 p-3 text-sm">To calculate more, add: {c.needs.join("; ")}.</p>}
-                {c.advice.map((a) => <p key={a} className="mt-3 rounded-[10px] border border-ember/40 bg-ember/10 p-3 text-sm">{a}</p>)}
-                {rs.length > 0 && (
-                  <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold">Recorded results ({rs.length})</summary>
-                    <ul className="mt-2 divide-y divide-line">{rs.map((r, i) => <li key={i} className="py-1.5 text-muted">{r.period_start} → {r.period_end}: spend {money(Number(r.spend))}, {r.impressions ?? "—"} views, {r.clicks ?? "—"} clicks, {r.conversions ?? "—"} sales</li>)}</ul>
-                  </details>
-                )}
-                <div className="mt-4 border-t border-line pt-4"><ResultForm planId={p.id} currency={p.currency} /></div>
-                <div className="mt-3"><DeletePlan id={p.id} /></div>
-              </Card>
-            );
-          }) : <Empty title="No budget plans yet">Create one to work out a daily budget and the most you can pay per click and still profit.</Empty>}
-        </div>
-        <div className="space-y-4">
-          <NewPlanForm today={today} />
-          <Card>
-            <CardTitle title="Audience (YouTube, last 90 days)" subtitle="From the YouTube Analytics API. No estimates." />
-            {audience === null ? <p className="text-sm text-muted">Connect a YouTube channel to see real audience data.</p>
-              : "error" in audience ? <p className="text-sm text-warn">{audience.error}</p>
-              : audience.demographics.length === 0 ? <p className="text-sm text-muted">YouTube has not reported audience data yet (it needs enough views).</p>
-              : <>
-                  <ul className="space-y-1 text-sm">{audience.demographics.slice(0, 8).map((d) => <li key={`${d.ageGroup}${d.gender}`}><div className="flex justify-between"><span>{d.ageGroup.replace("age", "")} · {d.gender}</span><span>{d.viewerPercentage.toFixed(1)}%</span></div><div className="progress mt-0.5"><span style={{ width: `${d.viewerPercentage}%` }} /></div></li>)}</ul>
-                  <p className="mt-3 text-sm"><b>Top countries:</b> {audience.countries.map((c) => `${c.country} (${c.views.toLocaleString("en-GB")})`).join(", ")}</p>
-                </>}
-          </Card>
-          <Card>
-            <CardTitle title="Promotion preview" subtitle="How a published post would look as a promoted post, next to your plan. Preview only: create and fund the ad in the ad platform." />
-            <PromotionPreview posts={promo} plans={plans.map((p) => { const c = computePlan(p, results.filter((r) => r.plan_id === p.id), today); return { id: p.id, name: p.name, currency: p.currency, daily: c.dailyBudget, clicks: c.projected.clicks, maxCpc: c.maxAffordableCpc }; })} />
-          </Card>
-        </div>
-      </div>
-    </>
-  );
+const nameOf = (k: string) => PLAN_CHANNELS.find(([x]) => x === k)?.[1] ?? "Other";
+export default async function BudgetPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const { ws } = await requireWs(), sp = await searchParams, edit = atLeast(ws.role, "editor"), tab = ["forecast", "history", "calculator"].includes(sp.tab ?? "") ? sp.tab! : "", now = DateTime.now().setZone(ws.timezone), month = now.toFormat("yyyy-MM");
+  const tabs = [{ key: "", label: "Allocation", icon: ChartPie, href: "/budget" }, { key: "forecast", label: "Forecast", icon: ChartNoAxesColumnIncreasing, href: "/budget?tab=forecast" }, { key: "history", label: "History", icon: History, href: "/budget?tab=history" }, { key: "calculator", label: "Calculator", icon: Calc, href: "/budget?tab=calculator" }];
+  const head = { icon: ClipboardList, title: "Budget Planner", sub: "Plan and divide your ad budget for better results.", tabs, on: tab };
+  if (tab === "calculator") return <Screen {...head}><Calculator ws={ws} /></Screen>;
+  if (tab === "history") { const list = await months(ws.id); if (!list.length) return <Screen {...head}><Panel><NoPlan /></Panel></Screen>;
+    const curs = [...new Set(list.map((m) => m.currency))], spent = new Map(await Promise.all(curs.map(async (c) => [c, await spentBy(ws, c, `${list.at(-1)!.month}-01`)] as const)));
+    return <Screen {...head}>{list.map((m) => { const real = spent.get(m.currency)!.filter((s) => s.month === m.month), all = real.reduce((n, s) => n + s.spend, 0), keys = [...new Set([...m.shares.map((s) => s.key), ...real.map((s) => s.key)])]; return <Panel key={m.month} title={DateTime.fromISO(`${m.month}-01`).toFormat("LLLL yyyy")} sub={`Planned ${cash(m.total, m.currency)}, spent ${cash(all, m.currency)}`}><div className="relative overflow-x-auto"><table className="rows min-w-[420px]"><thead><tr><th>Channel</th><th>Share</th><th>Planned</th><th>Spent</th></tr></thead><tbody>{keys.map((k) => { const p = m.shares.find((s) => s.key === k)?.percent ?? 0; return <tr key={k}><td className="font-medium">{nameOf(k)}</td><td>{p}%</td><td>{cash((m.total * p) / 100, m.currency)}</td><td>{cash(real.filter((s) => s.key === k).reduce((n, s) => n + s.spend, 0), m.currency)}</td></tr>; })}</tbody></table></div></Panel>; })}</Screen>; }
+  const saved = await monthOf(ws.id, month), currency = saved?.currency ?? (await currencyOf(ws.id)), past = await weeks(ws, currency);
+  if (tab === "forecast") { const real = (await spentBy(ws, currency, `${month}-01`)).filter((s) => s.month === month), dayNo = now.day, length = now.daysInMonth!, spent = real.reduce((n, s) => n + s.spend, 0), pace = (spent / dayNo) * length, total = saved?.total ?? 0, days = Array.from({ length }, (_, i) => i + 1), sumTo = (d: number) => real.filter((s) => Number(s.day.slice(8)) <= d).reduce((n, s) => n + s.spend, 0);
+    const says = !saved ? null : pace > total * 1.1 ? [`At this pace the month costs ${cash(pace, currency)}, more than planned.`, "text-warn"] : pace < total * 0.8 ? [`At this pace ${cash(Math.max(0, total - pace), currency)} of the plan stays unspent.`, "text-muted"] : ["The month is going as planned.", "text-ok"];
+    return <Screen {...head}>{saved ? <><Panel title={`${now.toFormat("LLLL yyyy")}: spent and planned`} sub={`Day ${dayNo} of ${length}. Spent ${cash(spent, currency)} of ${cash(total, currency)}.`}><AreaChart title="Spent and planned money of this month" labels={days.map((d) => `${d} ${now.toFormat("LLL")}`)} series={[{ name: "Spent", ink: "var(--s1)", values: days.map((d) => (d <= dayNo ? sumTo(d) : null)) }, { name: "Planned", ink: "var(--s2)", values: days.map((d) => (total * d) / length) }]} format="money" currency={currency} /><p className={`mt-3 font-medium ${says![1]}`}>{says![0]}</p></Panel>
+      <Panel title="By channel"><ul className="grid gap-4 md:grid-cols-2">{saved.shares.filter((s) => s.percent > 0).map((s) => { const plan = (total * s.percent) / 100, got = real.filter((r) => r.key === s.key).reduce((n, r) => n + r.spend, 0); return <li key={s.key} className="rounded-[12px] border border-line p-3"><div className="mb-2 flex items-center gap-3"><Logo k={s.key} /><b className="flex-1">{nameOf(s.key)}</b><span className="text-sm">{cash(got, currency)} of {cash(plan, currency)}</span></div><Meter value={plan ? (got / plan) * 100 : 0} label={`${nameOf(s.key)}: spent of the plan`} /></li>; })}</ul></Panel></> : <Panel><NoPlan /></Panel>}</Screen>; }
+  // Without a plan, Torch begins with the last one, then with how the money was really split, then with equal parts.
+  const last = saved ?? (await months(ws.id)).find((m) => m.currency === currency), by = PLAN_CHANNELS.map(([key]) => ({ key, n: past.filter((w) => w.key === key).reduce((n, w) => n + w.spend, 0) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).slice(0, 4), sum = by.reduce((n, x) => n + x.n, 0);
+  const even: Share[] = [{ key: "meta", percent: 34 }, { key: "tiktok", percent: 33 }, { key: "youtube", percent: 33 }], shares = last?.shares ?? (by.length ? move(by.map((x) => ({ key: x.key, percent: (x.n / sum) * 100 })), by[0]!.key, Math.round((by[0]!.n / sum) * 100)) : even), month30 = past.slice(-40).filter((w) => w.week >= now.minus({ days: 28 }).toISODate()!).reduce((n, w) => n + w.spend, 0);
+  const total = last?.total ?? (month30 > 0 ? Number(month30.toPrecision(2)) : 0);
+  return <Screen {...head} action={edit && <Button type="submit" form="plan" variant="primary" size="lg"><Save size={19} aria-hidden /> Save Plan</Button>}>
+    {!saved && total > 0 && <p className="text-sm text-muted">{last ? "Taken from your last plan." : "A start from what you spent lately."} Change what you like and save it for {now.toFormat("LLLL")}.</p>}
+    <Plan key={`${month}${saved ? 1 : 0}`} start={{ month, currency, total, shares }} saved={Boolean(saved)} rates={ratesOf(past)} edit={edit} />
+    <p className="text-sm text-muted">You pay the platforms yourself. To create ads and stop weak ones, use the <Link href="/promote" className="text-ember underline underline-offset-2">Ads Manager</Link>.</p></Screen>;
 }

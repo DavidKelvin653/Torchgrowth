@@ -24,6 +24,8 @@ export interface Platform {
   status(campaign: string): Promise<Status>;
   results(campaign: string, goal: Goal, from: string, to: string): Promise<Row[]>;
   places(text: string): Promise<{ key: string; name: string; type: string }[]>;
+  /** How many people Meta counts in an audience, from and to. Null while Meta has no number. */
+  size?(a: Audience): Promise<{ from: number; to: number } | null>;
 }
 /** `later`: nobody knows whether it happened, or it could not be tried. Everything else is a clear no. */
 export class AdsError extends Error { constructor(message: string, readonly later: boolean, readonly reconnect = false) { super(message); } }
@@ -32,6 +34,9 @@ const OBJECTIVE: Record<Goal, string> = { messages: "OUTCOME_ENGAGEMENT", visits
 /** How Meta names each result in its report. Not confirmed with a real account yet. */
 const ACTION: Record<Goal, string | null> = { messages: "onsite_conversion.messaging_conversation_started_7d", visits: "link_click", reach: null, post: "post_engagement" };
 const EDGE: Record<Kind, string> = { campaign: "campaigns", image: "adimages", creative: "adcreatives", adset: "adsets", ad: "ads" };
+
+/** Whom Meta is asked to show it to. Interests are notes of the owner and are not sent. */
+const people = (a: Audience) => ({ geo_locations: { ...(a.places.length ? {} : { countries: a.countries }), ...(a.places.some((p) => p.type === "city") ? { cities: a.places.filter((p) => p.type === "city").map((p) => ({ key: p.key })) } : {}), ...(a.places.some((p) => p.type === "region") ? { regions: a.places.filter((p) => p.type === "region").map((p) => ({ key: p.key })) } : {}) }, age_min: a.ageMin, age_max: a.ageMax, ...(a.gender === "all" ? {} : { genders: [a.gender === "men" ? 1 : 2] }) });
 
 export function meta(token: string, accountId: string, instagram: string | null): Platform {
   if (!/^\d{5,25}$/.test(accountId)) throw new AdsError("This advertising account has no valid number.", false);
@@ -54,13 +59,14 @@ export function meta(token: string, accountId: string, instagram: string | null)
     async image(file) { const r = await call("POST", `${act}/adimages`, { bytes: fs.readFileSync(file).toString("base64") }), h = Object.values((r.images ?? {}) as Record<string, { hash?: string }>)[0]?.hash; if (!h) throw new AdsError("Meta did not take the picture.", false); return h; },
     creative: (c, i, name, page, image, link) => made(`${act}/adcreatives`, i.post_ref ? { name, object_story_id: i.post_ref } : { name, object_story_spec: s({ page_id: page, ...(instagram ? { instagram_user_id: instagram } : {}), link_data: { message: i.body, name: i.headline || undefined, image_hash: image, link: c.goal === "messages" ? "https://api.whatsapp.com/send" : link ?? `https://www.facebook.com/${page}`, ...(c.goal === "reach" ? {} : { call_to_action: c.goal === "messages" ? { type: "WHATSAPP_MESSAGE", value: { app_destination: "WHATSAPP" } } : { type: "LEARN_MORE", value: { link } } }) } }) }),
     adset: (c, a, name, campaign, page, start, end) => made(`${act}/adsets`, { name, campaign_id: campaign, status: "ACTIVE", billing_event: "IMPRESSIONS", optimization_goal: OPTIMISE[c.goal], start_time: start, end_time: end, ...(c.goal === "messages" ? { destination_type: "WHATSAPP" } : c.goal === "post" ? { destination_type: "ON_POST" } : {}), ...(c.goal === "messages" || c.goal === "reach" ? { promoted_object: s({ page_id: page }) } : {}),
-      targeting: s({ geo_locations: { ...(a.places.length ? {} : { countries: a.countries }), ...(a.places.some((p) => p.type === "city") ? { cities: a.places.filter((p) => p.type === "city").map((p) => ({ key: p.key })) } : {}), ...(a.places.some((p) => p.type === "region") ? { regions: a.places.filter((p) => p.type === "region").map((p) => ({ key: p.key })) } : {}) }, age_min: a.ageMin, age_max: a.ageMax, ...(a.gender === "all" ? {} : { genders: [a.gender === "men" ? 1 : 2] }), targeting_automation: { advantage_audience: 0 } }) }),
+      targeting: s({ ...people(a), targeting_automation: { advantage_audience: 0 } }) }),
     ad: (name, adset, creative) => made(`${act}/ads`, { name, adset_id: adset, creative: s({ creative_id: creative }), status: "ACTIVE" }),
     async power(id, to) { const r = await call("POST", id, { status: to }); if (r.success !== true) throw new AdsError("Meta did not confirm it.", true); },
     async budget(campaign, adsets, total, currency, end) { const ok = (r: Record<string, unknown>) => { if (r.success !== true) throw new AdsError("Meta did not confirm it.", true); }; ok(await call("POST", campaign, { lifetime_budget: String(minor(total, currency)) })); for (const id of adsets) ok(await call("POST", id, { end_time: end })); },
     async status(campaign) { const c = await call("GET", campaign, { fields: "effective_status" }), ads = await pages(`${campaign}/ads`, { fields: "id,effective_status,ad_review_feedback" }); return { campaign: String(c.effective_status ?? ""), ads: new Map(ads.map((a) => { const g = (a.ad_review_feedback as { global?: Record<string, string> } | undefined)?.global; return [String(a.id), { status: String(a.effective_status ?? ""), why: g ? redactMeta(Object.keys(g).join(", ")).slice(0, 300) : null }]; })) }; },
     async results(campaign, goal, from, to) { const r = await pages(`${campaign}/insights`, { level: "ad", time_increment: "1", time_range: s({ since: from, until: to }), fields: "ad_id,adset_id,spend,impressions,reach,inline_link_clicks,actions" }), n = (v: unknown) => Math.max(0, Math.round(Number(v ?? 0))) || 0; return r.map((x) => ({ ad: String(x.ad_id), adset: String(x.adset_id), day: String(x.date_start), spend: Number(x.spend ?? 0), impressions: n(x.impressions), reach: n(x.reach), clicks: n(x.inline_link_clicks), results: goal === "reach" ? n(x.reach) : n(((x.actions ?? []) as { action_type: string; value: string }[]).find((a) => a.action_type === ACTION[goal])?.value) })); },
     async places(text) { const r = await call("GET", "search", { type: "adgeolocation", location_types: s(["city", "region"]), q: text, limit: "8" }); return ((r.data ?? []) as { key: string; name: string; region?: string; country_name?: string; type: string }[]).map((p) => ({ key: String(p.key), name: [p.name, p.type === "city" ? p.region : null, p.country_name].filter(Boolean).join(", "), type: p.type })); },
+    async size(a) { const r = await call("GET", `${act}/reachestimate`, { targeting_spec: s(people(a)) }), d = (Array.isArray(r.data) ? r.data[0] : r.data) as { users_lower_bound?: number; users_upper_bound?: number; estimate_ready?: boolean } | undefined, from = Number(d?.users_lower_bound), to = Number(d?.users_upper_bound); return d?.estimate_ready === false || !(from >= 0) || !(to > 0) ? null : { from, to }; },
   };
 }
 

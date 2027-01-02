@@ -120,6 +120,7 @@ describe("individual bots", () => {
     let uploads = [{ contentDetails: { videoId: "v1" }, snippet: { title: "Old video" } }];
     await simulate((req, _b, res) => {
       if (req.url!.startsWith("/youtube/v3/channels")) return res.writeHead(200).end(JSON.stringify({ items: [{ id: "UCcompetitor000001", statistics: { subscriberCount: "10000", videoCount: "50", viewCount: "900000" }, contentDetails: { relatedPlaylists: { uploads: "UUcomp" } } }] }));
+      if (req.url!.startsWith("/youtube/v3/videos")) return res.writeHead(200).end(JSON.stringify({ items: [{ id: "v1", statistics: { viewCount: "700", likeCount: "9" } }] }));
       res.writeHead(200).end(JSON.stringify({ items: uploads }));
     }, "YOUTUBE_API_BASE_OVERRIDE");
     await listBots(ws);
@@ -128,6 +129,7 @@ describe("individual bots", () => {
     await runBot(ws, "competitor", { manual: true });
     expect((await listFindings(ws, { bot: "competitor" })).map((f) => f.title)).toContain("Rival Money published: Budgeting for founders");
     expect((await q(`SELECT 1 FROM competitor_snapshots`)).length).toBe(2);
+    const last = (await q1<{ recent: object[] }>(`SELECT recent FROM competitor_snapshots ORDER BY captured_at DESC LIMIT 1`))!.recent; expect(last[0]).not.toHaveProperty("views"); expect(last[1]).toMatchObject({ videoId: "v1", views: 700, likes: 9 }); expect(last[1]).not.toHaveProperty("comments");
   });
   it("Feedback: unanswered questions on own videos; never posts replies (SIMULATED API)", async () => {
     const yt = await youtubeConn();

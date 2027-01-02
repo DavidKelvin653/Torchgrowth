@@ -1,44 +1,33 @@
 import Link from "next/link";
-import { Film } from "lucide-react";
+import { Bookmark, Film, Image as Picture, Layers, Plus, Sparkles } from "lucide-react";
 import { requireWs } from "@/lib/page";
 import { q } from "@/lib/db";
-import { getProject, listProjects, TEMPLATES } from "@/domain/commercial";
-import { PRESETS } from "@/media/commercial";
-import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
-import { Editor, NewFromTemplate } from "./editor";
+import { atLeast } from "@/lib/roles";
+import { loadBrand } from "@/domain/content";
+import { batchOf, creatives, FORMAT_KEYS, type Creative } from "@/growth/creatives";
+import { Panel, Screen } from "@/components/screen";
+import { Button, Empty } from "@/components/ui";
+import { AdCard, Brief, Strip, Variations, type Ad } from "./creative";
+import { CommercialView } from "./view";
 
-export const metadata = { title: "Commercial Studio" };
+export const metadata = { title: "Ad Creative Generator" };
+const ad = (x: Creative): Ad => ({ id: x.id, batch: x.batch, productId: x.product_id, product: x.product, format: x.format, color: x.color, headline: x.headline, sub: x.look.sub, facts: x.look.facts, cta: x.cta, body: x.body, asset: x.asset_id, saved: x.saved });
+const COLORS: [string, string][] = [["#ff8c14", "Orange"], ["#0a5c1f", "Green"], ["#fff3d9", "Cream"], ["#5487b5", "Blue"]];
 
-export default async function CommercialStudio({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
-  const { ws } = await requireWs();
-  const sp = await searchParams;
-  const projects = await listProjects(ws.id);
-  const current = sp.p && projects.some((p) => p.id === sp.p) ? await getProject(ws.id, sp.p) : null;
-  const media = await q<{ id: string; kind: string; original_name: string | null; width: number | null; height: number | null; duration_ms: number | null }>(
-    `SELECT id, kind, original_name, width, height, duration_ms FROM assets WHERE workspace_id=$1 AND validation_status='VALID' AND rights_confirmed AND deleted_at IS NULL AND kind IN ('image','rendered_image','video','rendered_video','audio') ORDER BY created_at DESC LIMIT 120`, [ws.id]);
-  const products = await q<{ id: string; name: string }>(`SELECT id, name FROM products WHERE workspace_id=$1 AND status='ACTIVE' ORDER BY name`, [ws.id]);
-  return (
-    <>
-      <PageHeader title="Commercial Studio" subtitle="Scene-based commercials, explainers and product videos, rendered on your server with FFmpeg (no paid service). Text comes from you or your approved product facts; media from your library." />
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-4">
-          <Card><CardTitle icon={<Film size={20} />} title="New commercial" /><NewFromTemplate templates={Object.entries(TEMPLATES).map(([id, label]) => ({ id, label }))} products={products} videos={media.filter((m) => m.kind.includes("video"))} /></Card>
-          <Card>
-            <CardTitle title="Projects" />
-            {projects.length ? <ul className="space-y-1.5">{projects.map((p) => (
-              <li key={p.id}><Link href={`/commercial?p=${p.id}`} aria-current={p.id === sp.p ? "page" : undefined} className={`block rounded-[10px] border p-2.5 text-sm hover:border-ember/50 ${p.id === sp.p ? "border-ember/60 bg-elevated" : "border-line"}`}>
-                <span className="block truncate font-semibold">{p.name}</span>
-                <span className="mt-0.5 flex flex-wrap gap-1.5 text-xs text-muted"><Badge>{PRESETS[p.timeline.preset]?.label.split(" (")[0]}</Badge>{p.timeline.scenes.length} scenes · {p.renders} renders · {fmtDate(p.updated_at, ws.timezone, false)}</span>
-              </Link></li>
-            ))}</ul> : <Empty title="No commercials yet">Start from a template.</Empty>}
-          </Card>
-        </div>
-        {current ? (
-          <Editor key={`${current.project.id}-${current.project.version}`} project={{ id: current.project.id, name: current.project.name, version: current.project.version, timeline: current.project.timeline }}
-            renders={current.renders.map((r) => ({ id: r.id, language: r.language, preset: r.preset, status: r.status, error: r.error, assetId: r.asset_id, stale: r.project_version !== current.project.version, createdAt: r.created_at.toISOString(), hasSrt: Boolean(r.srt) }))}
-            media={media} presets={Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label }))} />
-        ) : <Card className="hidden h-fit xl:block"><Empty title="Choose or create a commercial">The editor shows its scenes, layers, audio, subtitles and translations here.</Empty></Card>}
-      </div>
-    </>
-  );
+export default async function CreativePage({ searchParams }: { searchParams: Promise<{ tab?: string; p?: string; b?: string; f?: string; product?: string }> }) {
+  const { ws } = await requireWs(), sp = await searchParams, edit = atLeast(ws.role, "editor"), tab = sp.p ? "videos" : ["variations", "saved", "videos"].includes(sp.tab ?? "") ? sp.tab! : "";
+  const tabs = [{ key: "", label: "Create", icon: Sparkles, href: "/commercial" }, { key: "variations", label: "Variations", icon: Layers, href: "/commercial?tab=variations" }, { key: "saved", label: "Saved", icon: Bookmark, href: "/commercial?tab=saved" }, { key: "videos", label: "Videos", icon: Film, href: "/commercial?tab=videos" }];
+  const head = { icon: Picture, title: "Ad Creative Generator", sub: "Turn a product into ads that are ready to run.", tabs, on: tab };
+  if (tab === "videos") return <Screen {...head}><CommercialView ws={ws} p={sp.p} /></Screen>;
+  if (tab) { const list = (await creatives(ws.id, { saved: tab === "saved" })).map(ad); return <Screen {...head} action={edit && <Button asChild variant="primary" size="lg"><Link href="/commercial"><Plus size={19} aria-hidden /> Generate</Link></Button>}>{list.length ? <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">{list.map((a) => <AdCard key={a.id} a={a} edit={edit} />)}</ul> : <Panel><Empty title={tab === "saved" ? "Nothing saved yet" : "No ads yet"}>{tab === "saved" ? "Tap Save under an ad you like." : "Open Create and tap Generate."}</Empty></Panel>}</Screen>; }
+  const [products, photos, brand, all] = await Promise.all([q<{ id: string; name: string; ready: boolean }>(`SELECT id, name, (approved_description<>'' OR cardinality(approved_facts)>0) ready FROM products WHERE workspace_id=$1 AND status='ACTIVE' ORDER BY name LIMIT 500`, [ws.id]),
+    q<{ id: string; name: string }>(`SELECT id, COALESCE(original_name, 'Picture') name FROM assets WHERE workspace_id=$1 AND kind='image' AND validation_status='VALID' AND rights_confirmed AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 60`, [ws.id]), loadBrand(ws.id), sp.product ? [] : batchOf(ws.id, /^[0-9a-f-]{36}$/.test(sp.b ?? "") ? sp.b! : null)]);
+  const wish = FORMAT_KEYS.find((k) => k === sp.f), last = all.at(-1), format = all.length ? (wish && all.some((x) => x.format === wish) ? wish : all[0]!.format) : wish ?? "square", ads = all.filter((x) => x.format === format).map(ad), a0 = ads[0], accent = brand.accentColor && /^#[0-9a-f]{6}$/i.test(brand.accentColor) ? brand.accentColor.toLowerCase() : null, colors = accent && !COLORS.some(([c]) => c === accent) ? [[accent, "Your brand"] as [string, string], ...COLORS.slice(accent ? 1 : 0)] : COLORS, color = a0?.color ?? colors[0]![0];
+  const productId = [sp.product, last?.product_id].find((x) => x && products.some((p) => p.id === x)) ?? products.find((p) => p.ready)?.id ?? products[0]?.id ?? "";
+  return <Screen {...head} action={edit && products.length > 0 && <Button type="submit" form="brief" variant="primary" size="lg"><Plus size={19} aria-hidden /> Generate</Button>}>
+    {!products.length ? <Panel><Empty title="Add a product first">Torch makes ads from what you wrote about a product. <Link href="/products" className="text-ember underline underline-offset-2">Add a product</Link></Empty></Panel> : <><div className="grid gap-4 lg:grid-cols-[230px_minmax(0,1fr)] 2xl:grid-cols-[280px_minmax(0,1fr)]">
+      {edit && <Panel label="Brief"><Brief key={`${last?.batch ?? ""}${format}${color}${productId}`} products={products} photos={photos} colors={colors} start={{ productId, format, color, batch: last?.batch ?? null }} /></Panel>}
+      <Panel title={a0 ? `Creative Variations for ${a0.product ?? "your product"}` : "Creative Variations"}>{ads.length ? <Variations key={`${last!.batch}${format}`} ads={ads} edit={edit} /> : <Empty title="Three ads with one tap">Choose the product and tap Generate. Torch writes them from your own facts and draws the pictures here, at no cost.</Empty>}</Panel></div>
+      {edit && <Strip batch={last?.batch ?? null} format={format} color={color} />}</>}
+  </Screen>;
 }

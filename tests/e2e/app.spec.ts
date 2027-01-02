@@ -124,7 +124,7 @@ test("vertical slice: connect (mock) → product → generate → preview → pu
   expect(rows).toEqual([{ status: "PROVIDER_ACCEPTED", evidence_level: "PROVIDER_ACCEPTED", is_mock: true, attempts: 1 }]);
 
   // Dashboard counts match the database (T24).
-  await page.goto("/dashboard");
+  await page.goto("/dashboard?tab=activity");
   await expect(page.getByText(/Accepted \(30d\) · 1 mock/)).toBeVisible();
   await expect(page.getByText("Worker online").first()).toBeVisible();
 });
@@ -196,7 +196,7 @@ test("phase 2: carousel post, budget planner, owner metrics → analytics, optim
   const postId = page.url().split("/posts/")[1]!;
 
   // Budget planner: owner inputs only; projections + affordability; real results override benchmarks.
-  await page.goto("/budget");
+  await page.goto("/budget?tab=calculator");
   await expect(page.getByText("You pay the platforms directly; Torch never holds advertising money.")).toBeVisible();
   await page.getByLabel("Plan name").fill("Masterclass launch");
   await page.getByLabel("Total budget").fill("30000");
@@ -219,7 +219,7 @@ test("phase 2: carousel post, budget planner, owner metrics → analytics, optim
   await expect(page.getByText("(your results)").first()).toBeVisible();
 
   // Analytics is honest when empty.
-  await page.goto("/analytics");
+  await page.goto("/analytics?tab=channels");
   await expect(page.getByText("No performance data yet")).toBeVisible();
 
   // TEST-ONLY: mark this post as a real (non-mock) publication in the isolated e2e DB so the owner-metrics form can be exercised.
@@ -233,7 +233,7 @@ test("phase 2: carousel post, budget planner, owner metrics → analytics, optim
   await page.getByLabel("comments").fill("12");
   await page.getByRole("button", { name: "Save figures" }).click();
   await expect(page.getByRole("cell", { name: "owner-entered" })).toBeVisible();
-  await page.goto("/analytics");
+  await page.goto("/analytics?tab=channels");
   await expect(page.getByText("3.6%").first()).toBeVisible();
   await expect(page.getByText("owner-entered").first()).toBeVisible();
   await sql(`UPDATE social_connections SET provider='mock' WHERE id=$1`, [p!.connection_id]);
@@ -521,7 +521,7 @@ test("T48: the owner builds a workflow on a phone, tries it out, and it waits fo
   page.setDefaultTimeout(20000); await page.setViewportSize({ width: 360, height: 780 });
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.goto("/workflows"); await expect(page.locator("main form").first()).not.toHaveAttribute("inert"); await fits(); await page.screenshot({ path: "docs/screenshots/workflows-mobile.png", fullPage: true });
-  await page.getByRole("link", { name: "New workflow" }).click();
+  await page.getByRole("link", { name: "Create Workflow" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Rider for Lagos");
   const agent = page.getByRole("combobox", { name: "Agent that does the work" }); await agent.selectOption({ value: await agent.locator("option", { hasText: "Wholesale Desk" }).getAttribute("value") as string });
   const add = page.getByRole("combobox", { name: "Add a step", exact: true });
@@ -1474,7 +1474,7 @@ test("T26: worker offline is shown", async ({ page }) => {
   // The real worker runs beside this test and may report itself in between, so both are done again.
   await expect(async () => {
     await sql(`UPDATE worker_heartbeats SET last_seen_at = now() - interval '10 minutes'`);
-    await page.goto("/dashboard");
+    await page.goto("/dashboard?tab=activity");
     await expect(page.getByText("Worker offline").first()).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 40_000 });
 });
@@ -1886,7 +1886,26 @@ test("T72: TorchRise by text and by a pretended voice, a ring on the open page, 
   } finally { for (const t of ["rise_turns", "rise_tasks", "rise_coach", "rise_entries", "rise_occurrences", "rise_devices", "rise_routines"]) await sql(`DELETE FROM ${t}`); await sql(`DELETE FROM contacts WHERE id=$1`, [cu!.id]); await sql(`DELETE FROM launches WHERE id=$1`, [la!.id]); await sql(`DELETE FROM products WHERE id=$1`, [pr!.id]); await sql(`UPDATE system_settings SET value='{"on":false}' WHERE key='studios'`); await ctx.close(); }
 });
 
-const PAGES = ["/", "/templates", "/templates?v=mine", "/templates?v=review", "/builder", "/plan", "/plan?v=plans", "/plan?v=codes", "/plan?v=settings", "/start", "/import", "/more", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/reports", "/bots", "/budget", "/promote", "/promote?view=new", "/promote?view=settings", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
+test("T81: the growth screens of the design: an ad is drawn, changed and used, a month is planned, a word is followed and a person qualified", async ({ browser }) => {
+  const a = await browser.newContext({ viewport: { width: 320, height: 640 }, timezoneId: "Africa/Lagos" }), p = await a.newPage(); p.setDefaultTimeout(20000); p.on("dialog", (d) => void d.accept());
+  const fits = async (what: string) => { await p.addStyleTag({ content: "* { font-family: \"DejaVu Sans\", Verdana, sans-serif !important; }" }); expect(await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), what).toBeLessThanOrEqual(1); if (SHOT) await p.screenshot({ path: `${SHOT}/${what}.png`, fullPage: true }); };
+  const ws = ((await sql(`SELECT id FROM workspaces ORDER BY created_at LIMIT 1`)) as { id: string }[])[0]!.id, x = ((await sql(`INSERT INTO products(workspace_id, name, kind, approved_description, approved_facts, purchase_url, url_confirmed_at, price, currency) VALUES ($1,'Adire gown','other','A hand-dyed gown in five sizes.','{"Five sizes, from 8 to 16","Dyed by hand in Abeokuta","Ready in seven days"}','https://shop.example.com/adire',now(),45000,'NGN') RETURNING id`, [ws])) as { id: string }[])[0]!.id, lead = ((await sql(`INSERT INTO contacts(workspace_id, name, email, lifecycle, source) VALUES ($1,'Zainab Test','zainab@e2e.test','lead','owner') RETURNING id`, [ws])) as { id: string }[])[0]!.id;
+  const rival = ((await sql(`INSERT INTO competitors(workspace_id, platform, external_id, label) VALUES ($1,'youtube','UCe2e0000000000000000000','Test Rival TV') RETURNING id`, [ws])) as { id: string }[])[0]!.id; await sql(`INSERT INTO competitor_snapshots(competitor_id, subscribers, videos, views, recent, captured_at) SELECT $1, 900, 12, 10000 - g * g * 20, '[{"title":"How we dye","likes":1200,"comments":31,"views":9000}]', now() - make_interval(days => g) FROM generate_series(0, 16) g`, [rival]);
+  await sql(`INSERT INTO trend_topics(workspace_id, source, topic, score, examples, captured_at) SELECT $1, 'youtube:mostPopular:NG', t, 9 - g * s, '[{"title":"A video"}]', now() - make_interval(days => g) FROM generate_series(0, 4) g, (VALUES ('adire styles', 1.5), ('gown ideas', 0.2)) v(t, s)`, [ws]);
+  const quiet = () => sql(`SELECT (SELECT count(*) FROM outbound_messages) || '/' || (SELECT count(*) FROM posts) || '/' || (SELECT count(*) FROM ai_usage) n`), before = await quiet();
+  try {
+    await login(p); await p.goto("/commercial"); await p.waitForLoadState("networkidle"); await p.getByLabel("Product / Offer").selectOption({ label: "Adire gown" }); await p.getByRole("button", { name: "Generate" }).click(); await expect(p.getByRole("button", { name: "Change words" })).toBeVisible({ timeout: 60000 }); await fits("growth-creative");
+    await p.getByRole("button", { name: "Change words" }).click(); await p.getByLabel("Headline", { exact: true }).fill("Dyed by hand for you"); await p.getByRole("button", { name: "Use these words" }).click(); await expect.poll(async () => (await sql(`SELECT 1 FROM ad_creatives WHERE headline='Dyed by hand for you'`)).length, { timeout: 30000 }).toBe(1);
+    const c = ((await sql(`SELECT id FROM ad_creatives WHERE headline='Dyed by hand for you'`)) as { id: string }[])[0]!.id; await p.goto(`/promote?view=new&creative=${c}`); await p.getByLabel("All it may ever spend").fill("20000"); await p.getByRole("button", { name: "Prepare my ads" }).click(); await expect(p).toHaveURL(/\/promote\/[0-9a-f-]{36}$/, { timeout: 60000 }); expect(await sql(`SELECT state FROM ad_campaigns WHERE product_id=$1`, [x])).toEqual([{ state: "draft" }]);
+    await sql(`INSERT INTO ad_days(workspace_id, campaign_id, item_id, day, spend, source) SELECT $1, campaign_id, id, current_date - 1, 41000, 'typed' FROM ad_items WHERE workspace_id=$1 AND campaign_id IN (SELECT id FROM ad_campaigns WHERE product_id=$2) LIMIT 1`, [ws, x]); await p.goto("/budget"); await p.waitForLoadState("networkidle"); await p.getByRole("button", { name: "Change the budget" }).click(); /* Torch suggests what the last 30 days cost. */ await p.getByLabel("Budget for the month").fill("50000"); await p.getByRole("button", { name: "Save Plan" }).click(); await expect.poll(async () => (await sql(`SELECT total::float8 t FROM ad_months WHERE workspace_id=$1`, [ws]))).toEqual([{ t: 50000 }]); await fits("growth-budget"); await p.goto("/targeting?tab=suggestions"); await p.getByRole("link", { name: "Use Buyers of Adire gown" }).click(); await p.waitForURL(/\/targeting\?s=/); await p.waitForLoadState("networkidle"); await fits("growth-targeting"); await p.getByRole("button", { name: "Save audience" }).click(); await expect.poll(async () => (await sql(`SELECT 1 FROM ad_audiences WHERE workspace_id=$1`, [ws])).length).toBe(1);
+    await p.goto("/competitors"); await expect(p.getByText("Test Rival TV").first()).toBeVisible(); await expect(p.getByText("How we dye").first()).toBeVisible(); await expect(p.getByText("Two looks are needed")).toHaveCount(0); await fits("growth-rivals"); await p.goto("/competitors?tab=compare"); await expect(p.getByRole("cell", { name: "Test Rival TV" })).toBeVisible();
+    await p.goto("/seo"); await expect(p.getByRole("heading", { name: "Adire Styles" })).toBeVisible(); await fits("growth-trends"); await p.getByRole("button", { name: "More for gown ideas" }).click(); await p.getByRole("menuitem", { name: "Track keyword" }).click(); await expect.poll(async () => (await sql(`SELECT 1 FROM seo_keywords WHERE workspace_id=$1 AND keyword='gown ideas' AND tracked`, [ws])).length).toBe(1); await p.goto("/seo?tab=saved"); await expect(p.getByRole("cell", { name: "gown ideas", exact: true })).toBeVisible();
+    await p.goto("/seo"); await p.getByRole("link", { name: "Create brief" }).click(); await expect(p.locator("#arena-input")).toHaveValue(/content brief about “adire styles”/); // Written down, not sent.
+    await p.goto(`/crm?c=${lead}`); await p.waitForLoadState("networkidle"); await p.getByRole("button", { name: /^More for Zainab/ }).filter({ visible: true }).first().click(); await p.getByRole("menuitem", { name: "Mark as qualified" }).click(); await expect.poll(async () => (await sql(`SELECT stage FROM deals WHERE contact_id=$1`, [lead])).length).toBe(1); await p.reload(); await expect(p.getByText("Qualified", { exact: true }).filter({ visible: true }).first()).toBeVisible(); await fits("growth-crm"); expect(await quiet()).toEqual(before);
+  } finally { if (SHOT) await p.screenshot({ path: `${SHOT}/growth-last.png`, fullPage: true }); await sql(`DELETE FROM ad_campaigns WHERE product_id=$1`, [x]); await sql(`DELETE FROM ad_creatives WHERE product_id=$1`, [x]); await sql(`DELETE FROM ad_audiences WHERE workspace_id=$1`, [ws]); await sql(`DELETE FROM ad_months WHERE workspace_id=$1`, [ws]); await sql(`DELETE FROM competitors WHERE id=$1`, [rival]); await sql(`DELETE FROM trend_topics WHERE topic IN ('adire styles','gown ideas')`); await sql(`DELETE FROM seo_keywords WHERE keyword='gown ideas'`); await sql(`DELETE FROM deals WHERE contact_id=$1`, [lead]); await sql(`DELETE FROM contacts WHERE id=$1`, [lead]); await sql(`DELETE FROM tracked_links WHERE product_id=$1`, [x]); await sql(`DELETE FROM products WHERE id=$1`, [x]); await a.close(); }
+});
+
+const PAGES = ["/", "/templates", "/templates?v=mine", "/templates?v=review", "/builder", "/plan", "/plan?v=plans", "/plan?v=codes", "/plan?v=settings", "/start", "/import", "/more", "/today", "/orders/fashion", "/briefing", "/impact", "/doctor", "/simulator", "/team", "/dna", "/pages", "/people", "/crm?tab=value", "/missions", "/approvals", "/memory", "/portfolio", "/brand", "/dashboard", "/launch", "/launches", "/connections", "/studio", "/youtube", "/instagram", "/facebook", "/tiktok", "/commercial", "/library", "/calendar", "/campaigns", "/crm", "/messaging", "/commerce", "/seo", "/history", "/intelligence", "/experiments", "/opportunities", "/competitors", "/attribution", "/conversions", "/analytics", "/analytics?tab=channels", "/analytics?tab=attribution", "/analytics?tab=reports", "/studio?tab=library", "/studio?tab=calendar", "/studio?tab=scheduled", "/workflows", "/workflows?tab=templates", "/workflows?tab=runs", "/reports", "/bots", "/budget", "/budget?tab=forecast", "/budget?tab=history", "/budget?tab=calculator", "/targeting", "/targeting?tab=suggestions", "/targeting?tab=saved", "/commercial?tab=variations", "/commercial?tab=saved", "/commercial?tab=videos", "/experiments?tab=results", "/experiments?new=1", "/competitors?tab=content", "/competitors?tab=compare", "/seo?tab=keywords", "/seo?tab=saved", "/seo?tab=website", "/campaigns?tab=new", "/campaigns?tab=templates", "/campaigns?tab=history", "/dashboard?tab=activity", "/dashboard?tab=tasks", "/promote", "/promote?view=new", "/promote?view=settings", "/ai", "/builder", "/agents", "/roadmap", "/search", "/settings"];
 for (const [label, width, height] of [["320", 320, 640], ["390", 390, 844], ["768", 768, 1024], ["1440", 1440, 900]] as const) {
   test(`T20: no horizontal overflow at ${label}px`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: label === "390" || label === "1440" ? 2 : 1 });
@@ -2063,7 +2082,7 @@ test("T76: a discussion is ranked with reasons, its answer is checked, approved 
     await expect(p.getByRole("heading", { name: "The last seven days" })).toBeVisible(); await p.getByRole("button", { name: "New comparison" }).click(); await p.getByLabel("What do you expect?").fill("A short film works better"); await p.getByLabel("First way").fill("Text"); await p.getByLabel("Second way").fill("Text with a film"); await p.getByRole("button", { name: "Begin to compare" }).click(); await expect(p.getByRole("button", { name: "Copy link B" })).toBeVisible(); await fits("listen-compare"); await p.getByLabel(/What did you learn/).fill("Ask more people"); await p.getByRole("button", { name: "End the comparison" }).click(); await expect(p.getByText("Too few people to tell: 0 and 0.", { exact: false })).toBeVisible(); await fits("listen-compared");
     // A creator goes to Partnerships.
     await tab("Today"); await p.getByRole("button", { name: "Add a discussion" }).click(); await p.getByLabel(/Links, one on each line/).fill("My video about the best ankara gown for a wedding dress, every bride in Lagos should see it"); await p.getByLabel("What is it?").selectOption("creator"); await p.getByRole("button", { name: "Add", exact: true }).click(); await expect(p.getByText("1 added.")).toBeVisible(); const more = p.getByRole("button", { name: /Show the rest/ }); await more.click(); await p.getByRole("button", { name: /My video about the best ankara gown/ }).click(); await p.getByRole("button", { name: "Write the name" }).click(); await p.getByLabel("Name of the creator").fill("Dev Dayo"); await p.getByRole("button", { name: "Save", exact: true }).click(); await p.getByRole("button", { name: "Hand to Partnerships" }).click(); await expect(p.getByRole("link", { name: "In Partnerships: Found" })).toBeVisible(); await fits("listen-creator"); await p.getByRole("link", { name: "In Partnerships: Found" }).click(); await expect(p.getByRole("heading", { name: "Dev Dayo" })).toBeVisible(); await p.goto("/listen");
-    await tab("Places"); await fits("listen-places"); await tab("Mission"); await p.getByLabel("A short summary in your notices").selectOption("daily"); await p.getByLabel("Quiet from").selectOption("20"); const when = p.locator("form").filter({ hasText: "When should Torch tell you?" }).getByRole("button", { name: "Save" }); await when.click(); await expect(when).toBeDisabled(); await p.reload(); await expect(p.getByLabel("Quiet from")).toHaveValue("20"); await fits("listen-mission"); await p.getByRole("button", { name: "Pause" }).click(); await expect(p.getByText("Paused", { exact: true })).toBeVisible(); expect(await sent()).toEqual(before);
+    await tab("Places"); await fits("listen-places"); await tab("Mission"); await p.getByLabel("A short summary in your notices").selectOption("daily"); await p.getByLabel("Quiet from").selectOption("20"); const when = p.locator("form").filter({ hasText: "When should Torch tell you?" }).getByRole("button", { name: "Save" }); await Promise.all([p.waitForResponse((r) => r.request().method() === "POST" && r.ok()), when.click()]); await expect(when).toBeDisabled(); await p.reload(); await expect(p.getByLabel("Quiet from")).toHaveValue("20"); await fits("listen-mission"); await p.getByRole("button", { name: "Pause" }).click(); await expect(p.getByText("Paused", { exact: true })).toBeVisible(); expect(await sent()).toEqual(before);
   } finally { await sql(`DELETE FROM system_settings WHERE key='listen'`); await sql(`DELETE FROM listen_missions`); await sql(`DELETE FROM partners WHERE name='Dev Dayo'`); await sql(`DELETE FROM listen_places`); await a.close(); }
 });
 

@@ -1,0 +1,20 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Tag } from "lucide-react";
+import { Button, cn } from "@/components/ui";
+import { ErrorText, Form, useAction, useApi } from "@/components/client";
+
+const SHADES = ["#b4530f", "#1d5ea8", "#14724f", "#6b3fb0", "#a33a63", "#8a6a10"];
+/** The letters of a name. Torch keeps no photos of customers. */
+export function Face({ name, size = 38 }: { name: string; size?: number }) { const w = name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/), t = ((w[0]?.[0] ?? "?") + (w.length > 1 ? w.at(-1)![0]! : "")).toUpperCase(), k = [...name].reduce((n, c) => n + c.charCodeAt(0), 0) % SHADES.length; return <span aria-hidden className="grid shrink-0 place-items-center rounded-full font-semibold text-[#fff]" style={{ width: size, height: size, fontSize: size * 0.37, background: SHADES[k] }}>{t}</span>; }
+export type Line = { id: string; name: string; email: string | null; phone: string | null; stage: string; tone: string; source: string; last: string; href: string };
+export function People({ rows, chosen, edit }: { rows: Line[]; chosen: string | null; edit: boolean }) {
+  const api = useApi(), router = useRouter(), { run, busy, error } = useAction(), [on, setOn] = useState<string[]>([]), [tag, setTag] = useState(""), all = rows.length > 0 && rows.every((r) => on.includes(r.id));
+  const box = (label: string, v: boolean, go: () => void) => <label className="grid size-10 cursor-pointer place-items-center"><input type="checkbox" aria-label={label} className="size-[18px] accent-[#FF6A27]" checked={v} onChange={go} /></label>;
+  return <>{on.length > 0 && <Form className="mb-3 flex flex-wrap items-center gap-2 rounded-[12px] border border-ember/50 bg-ember/10 p-2.5" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/growth", { body: { op: "tag", ids: on, tag } }); setOn([]); setTag(""); }); }}><b className="text-sm">{on.length} chosen</b><label className="min-w-0 flex-1 basis-40"><span className="sr-only">Tag</span><input className="input" required maxLength={30} placeholder="Tag, for example VIP" value={tag} onChange={(e) => setTag(e.target.value)} /></label><Button size="sm" variant="primary" disabled={busy || !tag.trim()}><Tag size={15} aria-hidden />Add the tag</Button><Button type="button" size="sm" variant="ghost" onClick={() => setOn([])}>Clear</Button><ErrorText error={error} /></Form>}
+    <div className="relative -mx-1 overflow-x-auto"><table className="rows min-w-[640px]"><thead><tr>{edit && <th className="!p-0 !pl-1">{box("Choose everyone on this page", all, () => setOn(all ? [] : rows.map((r) => r.id)))}</th>}<th>Contact</th><th>Email</th><th>Phone</th><th>Stage</th><th>Source</th><th>Last Activity</th></tr></thead>
+      <tbody>{rows.map((r) => { const here = r.id === chosen; return <tr key={r.id} aria-current={here ? "true" : undefined} onClick={(e) => { if (!(e.target as HTMLElement).closest("a,input,label")) router.push(r.href, { scroll: false }); }} className={cn("cursor-pointer hover:bg-white/[.04]", here && "bg-gradient-to-r from-ember/35 to-ember/15 outline-1 -outline-offset-1 outline-ember/60")}>{edit && <td className="!p-0 !pl-1">{box(`Choose ${r.name}`, on.includes(r.id), () => setOn((x) => (x.includes(r.id) ? x.filter((y) => y !== r.id) : [...x, r.id])))}</td>}
+        <td><Link href={r.href} scroll={false} className="flex items-center gap-3 font-medium hover:text-ember"><Face name={r.name} size={32} /><span className="max-w-32 truncate" title={r.name}>{r.name}</span></Link></td><td><span className="block max-w-40 truncate 2xl:max-w-56" title={r.email ?? undefined}>{r.email ?? "—"}</span></td><td className="whitespace-nowrap tabular-nums">{r.phone ?? "—"}</td><td><span className={cn("pill", r.tone)}><span aria-hidden className="size-2 rounded-full bg-current" />{r.stage}</span></td><td className="whitespace-nowrap">{r.source}</td><td className="whitespace-nowrap">{r.last}</td></tr>; })}</tbody></table></div></>;
+}

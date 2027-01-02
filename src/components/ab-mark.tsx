@@ -1,0 +1,2 @@
+/** The mark of A/B Testing. */
+export function AbMark({ size = 20, className }: { size?: number | string; className?: string }) { return <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden className={className} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12 5.5 3 9 12M3.2 9h4.6M9.5 20 16 5M16.5 11v10M16.5 11h2.8a2.3 2.3 0 0 1 0 4.8h-2.8M16.5 15.8h3.2a2.6 2.6 0 0 1 0 5.2h-3.2" /></svg>; }

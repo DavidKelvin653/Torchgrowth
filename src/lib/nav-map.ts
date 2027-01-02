@@ -21,6 +21,7 @@ export const AREAS: Area[] = [
     { href: "/simulator", label: "Simulator", hint: "Test a decision before you make it" },
     { href: "/experiments", label: "Experiments", hint: "A/B tests and lessons" },
     { href: "/seo", label: "SEO", hint: "Site audits and search performance" },
+    { href: "/targeting", label: "Targeting Assistant", hint: "Whom your ads should reach" },
     { href: "/budget", label: "Budget Planner", hint: "What you can afford for ads, and Google Ads results" },
     { href: "/competitors", label: "Competitors", hint: "Competitor tracking" },
   ] },
@@ -76,7 +77,7 @@ export const AREAS: Area[] = [
 export type MenuItem = { href: string; label: string; icon: string; tag?: string };
 export const GROWTH_MENU: { title: string | null; items: MenuItem[] }[] = [
   { title: null, items: [{ href: "/dashboard", label: "Dashboard", icon: "home" }, { href: "/campaigns", label: "AI Campaigns", icon: "send", tag: "AI" }, { href: "/promote", label: "Ads Manager", icon: "megaphone" }, { href: "/studio", label: "Content Studio", icon: "file" }, { href: "/workflows", label: "Automation", icon: "flow" }, { href: "/crm", label: "Audience & Leads", icon: "users" }, { href: "/analytics", label: "Analytics & Reports", icon: "chart" }, { href: "/connections", label: "Connect Accounts", icon: "link" }, { href: "/", label: "AI Assistant", icon: "sparkles" }] },
-  { title: "Growth Tools", items: [{ href: "/commercial", label: "Ad Creative Generator", icon: "image" }, { href: "/promote?view=audiences", label: "Targeting Assistant", icon: "target" }, { href: "/budget", label: "Budget Planner", icon: "calculator" }, { href: "/experiments", label: "A/B Testing", icon: "flask" }, { href: "/competitors", label: "Competitor Tracker", icon: "binoculars" }, { href: "/seo", label: "Trend & Keyword Intel", icon: "trend" }, { href: "/more", label: "All tools", icon: "grid" }] },
+  { title: "Growth Tools", items: [{ href: "/commercial", label: "Ad Creative Generator", icon: "image" }, { href: "/targeting", label: "Targeting Assistant", icon: "target" }, { href: "/budget", label: "Budget Planner", icon: "calculator" }, { href: "/experiments", label: "A/B Testing", icon: "ab" }, { href: "/competitors", label: "Competitor Tracker", icon: "binoculars" }, { href: "/seo", label: "Trend & Keyword Intel", icon: "trend" }, { href: "/more", label: "All tools", icon: "grid" }] },
 ];
 /** Which entry of the menu the open page is. A link with a view counts only for that view. */
 export function menuActive(path: string, view: string | null): string | null { const all = GROWTH_MENU.flatMap((g) => g.items.map((i) => i.href)); return all.find((h) => h.includes("?") && h === `${path}?view=${view}`) ?? all.find((h) => !h.includes("?") && isActive(path, h)) ?? null; }

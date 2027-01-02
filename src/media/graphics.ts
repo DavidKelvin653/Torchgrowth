@@ -96,7 +96,7 @@ export function fit(font: Font, text: string, opts: { maxWidth: number; maxLines
   throw new TextOverflowError(opts.field, opts.maxLines);
 }
 
-function textPaths(font: Font, lines: string[], x: number, y: number, size: number, lineHeight: number, fill: string) {
+export function textPaths(font: Font, lines: string[], x: number, y: number, size: number, lineHeight: number, fill: string) {
   return lines.map((l, i) => `<path d="${font.getPath(l, x, y + i * size * lineHeight, size).toPathData(2)}" fill="${fill}"/>`).join("");
 }
 

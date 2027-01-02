@@ -30,3 +30,7 @@ export function TaskStatus({ id }: { id: string }) {
   const { op, busy } = useSeo();
   return <span className="mt-1.5 flex gap-1"><Button size="sm" disabled={busy} onClick={() => op("task.status", { id, status: "done" })}>Done</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => op("task.status", { id, status: "dismissed" })}>Dismiss</Button></span>;
 }
+export function AddPhrase() {
+  const api = useApi(), { run, busy, error } = useAction(), [t, setT] = useState("");
+  return <Form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api("/api/growth", { body: { op: "phrase.add", phrase: t } }); setT(""); }); }}><label className="min-w-0 flex-1 basis-60"><span className="label">Keyword</span><input className="input" required minLength={2} maxLength={100} value={t} onChange={(e) => setT(e.target.value)} placeholder="real estate in lagos" /></label><Button type="submit" variant="primary" disabled={busy}>{busy ? "Saving…" : "Track it"}</Button><ErrorText error={error} /></Form>;
+}

@@ -2,12 +2,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ImageIcon, Sparkles, Wand2 } from "lucide-react";
-import { Badge, Button, Card, CardTitle } from "@/components/ui";
+import { Bookmark, CalendarDays, Ellipsis, Heart, ImagePlus, MessageCircle, Monitor, Send, Smartphone, Sparkles, ThumbsUp, Wand2, X } from "lucide-react";
+import { Badge, Button, cn } from "@/components/ui";
 import { ErrorText, useAction, useApi } from "@/components/client";
+import { Brand, Panel } from "@/components/screen";
+import { marksOf, type Mark } from "@/components/brand-paths";
+import { UploadForm } from "../library/library";
 
-export type StudioInit = { postId?: string; status?: string; connectionId?: string; productId?: string | null; caption?: string; hashtags?: string[]; mediaAssetId?: string | null; includeProductUrl?: boolean; angle?: string };
-type Conn = { id: string; name: string; status: string; isMock: boolean; avatarUrl: string | null };
+export type StudioInit = { postId?: string; status?: string; connectionId?: string; productId?: string | null; caption?: string; hashtags?: string[]; mediaAssetId?: string | null; more?: string[]; includeProductUrl?: boolean; angle?: string };
+type Conn = { id: string; name: string; handle: string | null; provider: string; status: string; isMock: boolean; avatarUrl: string | null };
 type Product = { id: string; name: string; url: string | null; urlConfirmed: boolean; hasCover: boolean };
 type Asset = { id: string; kind: string; original_name: string | null; width: number | null; height: number | null; template_id: string | null };
 type Check = { ok: boolean; errors: string[]; warnings: string[]; length: number; preview: string };
@@ -17,27 +20,31 @@ const ANGLES = [
   ["problem-solution", "Problem → solution"], ["factual-offer", "Approved factual offer"], ["professional-cta", "Professional call to action"],
 ] as const;
 const TEMPLATES = [["book-spotlight", "Book spotlight (needs cover)"], ["educational-tip", "Educational tip"], ["product-offer", "Product offer"]] as const;
+/** These two ask for answers that only their own page has. */
+const OWN: Record<string, string> = { youtube: "/youtube", tiktok: "/tiktok" };
+const ALL: Mark[] = ["instagram", "facebook", "linkedin", "tiktok", "youtube", "x"], LABEL: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", linkedin: "LinkedIn", youtube: "YouTube", tiktok: "TikTok" };
 
-export function Studio({ connections, products, assets, audio, ai, init }: { connections: Conn[]; products: Product[]; assets: Asset[]; audio: { id: string; name: string }[]; ai: { configured: boolean; label: string }; init: StudioInit | null }) {
+export function Studio({ connections, products, assets, audio, ai, init, start, approve }: { /** The first time that is suggested, in the time zone of the business. */ start: string; /** May this person approve and schedule? */ approve: boolean; connections: Conn[]; products: Product[]; assets: Asset[]; audio: { id: string; name: string }[]; ai: { configured: boolean; label: string }; init: StudioInit | null }) {
   const api = useApi();
   const router = useRouter();
   const { run, busy, error } = useAction();
   const usable = connections.filter((c) => c.status === "ACTIVE");
-  const [connectionId, setConnectionId] = useState(init?.connectionId ?? usable[0]?.id ?? connections[0]?.id ?? "");
+  const [chosen, setChosen] = useState<string[]>([init?.connectionId ?? usable.find((c) => !OWN[c.provider])?.id ?? ""].filter(Boolean)), [shown, setShown] = useState(""), [at, setAt] = useState(start), [phone, setPhone] = useState(false), [adding, setAdding] = useState(false), [look, setLook] = useState(0), [results, setResults] = useState<{ name: string; id: string | null; text: string; ok: boolean }[]>([]);
   const [productId, setProductId] = useState<string>(init?.productId ?? "");
   const [angle, setAngle] = useState<string>(init?.angle ?? "book-feature");
   const [variant, setVariant] = useState(0);
   const [caption, setCaption] = useState(init?.caption ?? "");
   const [hashtags, setHashtags] = useState((init?.hashtags ?? []).join(" "));
   const [includeUrl, setIncludeUrl] = useState(init?.includeProductUrl ?? true);
-  const [mediaAssetId, setMediaAssetId] = useState<string | null>(init?.mediaAssetId ?? null);
-  const [mediaKind, setMediaKind] = useState<string | null>(init?.mediaAssetId ? assets.find((a) => a.id === init.mediaAssetId)?.kind ?? "rendered_image" : null);
+  const kindOf = (id: string) => assets.find((a) => a.id === id)?.kind ?? "rendered_image";
+  const [media, setMedia] = useState<{ id: string; kind: string }[]>([init?.mediaAssetId, ...(init?.more ?? [])].filter((x): x is string => Boolean(x)).map((id) => ({ id, kind: kindOf(id) })));
+  const use = (id: string | null, kind: string) => { setMedia(id ? [{ id, kind }] : []); setLook(0); }, mediaKind = media[0]?.kind ?? null, seen = media[Math.min(look, media.length - 1)];
   const [g, setG] = useState({ templateId: "educational-tip", headline: "", subheadline: "", benefits: "", cta: "", size: "square" });
   const [source, setSource] = useState<"manual" | "template" | "ai">("manual");
   const [check, setCheck] = useState<Check | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const product = products.find((p) => p.id === productId);
-  const conn = connections.find((c) => c.id === connectionId);
+  const picked = connections.filter((c) => chosen.includes(c.id)), conn = picked.find((c) => c.id === shown) ?? picked[0], limit = picked.some((c) => c.provider === "instagram") ? 2200 : 3000;
   const destinationUrl = product && includeUrl && product.url && product.urlConfirmed ? product.url : null;
   const tags = useMemo(() => hashtags.split(/[\s,]+/).filter(Boolean), [hashtags]);
 
@@ -55,14 +62,14 @@ export function Studio({ connections, products, assets, audio, ai, init }: { con
     const d = r.draft;
     setCaption(d.caption); setHashtags(d.hashtags.join(" ")); setSource(d.source);
     setG({ templateId: d.templateId, headline: d.headline, subheadline: d.subheadline, benefits: d.benefits.join("\n"), cta: d.cta, size: "square" });
-    setMediaAssetId(d.mediaAssetId); setMediaKind(d.mediaAssetId ? "rendered_image" : null);
+    use(d.mediaAssetId, "rendered_image");
     setNotes([d.source === "ai" ? "Generated by the configured AI model from approved facts. Review carefully." : "Written by deterministic templates from approved facts only.", ...d.renderWarnings]);
     setVariant((v) => v + 1);
   }, { refresh: false });
 
   const render = () => run(async () => {
     const r = await api<{ assetId: string; warnings: string[] }>("/api/content/render", { body: { templateId: g.templateId, productId: productId || null, headline: g.headline, subheadline: g.subheadline || undefined, benefits: g.benefits.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 3), cta: g.cta || undefined, size: g.size } });
-    setMediaAssetId(r.assetId); setMediaKind("rendered_image"); setNotes(r.warnings);
+    use(r.assetId, "rendered_image"); setNotes(r.warnings);
   }, { refresh: false });
 
   const [videoNote, setVideoNote] = useState<string | null>(null);
@@ -72,7 +79,7 @@ export function Studio({ connections, products, assets, audio, ai, init }: { con
   const makeCarousel = () => run(async () => {
     const points = g.benefits.split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 8);
     const r = await api<{ documentAssetId: string; slideAssetIds: string[]; pages: number }>("/api/content/carousel", { body: { productId: productId || null, title: g.headline, subtitle: g.subheadline || undefined, points, cta: g.cta || undefined } });
-    setMediaAssetId(r.documentAssetId); setMediaKind("rendered_document"); setSlides(r.slideAssetIds);
+    use(r.documentAssetId, "rendered_document"); setSlides(r.slideAssetIds);
     setVideoNote(`Carousel ready: ${r.pages}-page PDF document post. Swipe through the preview.`);
   }, { refresh: false });
   const makeVideo = () => run(async () => {
@@ -82,7 +89,7 @@ export function Studio({ connections, products, assets, audio, ai, init }: { con
       await new Promise((res) => setTimeout(res, 2000));
       const a = await api<{ asset: { validation_status: string; validation_error: string | null; duration_ms: number | null } }>(`/api/assets/${r.assetId}`);
       if (a.asset.validation_status === "VALID") {
-        setMediaAssetId(r.assetId); setMediaKind("rendered_video");
+        use(r.assetId, "rendered_video");
         setVideoNote(`Template video ready (${Math.round((a.asset.duration_ms ?? 0) / 1000)} s, no audio). Review it in the preview.`);
         return;
       }
@@ -91,90 +98,63 @@ export function Studio({ connections, products, assets, audio, ai, init }: { con
     setVideoNote("Still rendering. Check Products & Media shortly.");
   }, { refresh: false });
 
+  const input = (c: Conn) => { const first = media[0], ig = c.provider === "instagram" && first; return { connectionId: c.id, productId: productId || null, caption, hashtags: tags, mediaAssetId: first?.id ?? null, includeProductUrl: includeUrl, source, angle: productId ? angle : undefined, templateId: mediaKind === "rendered_image" && source !== "manual" ? g.templateId : undefined, altText: g.headline ? `${g.headline}. ${g.subheadline}`.trim() : undefined,
+    ...(ig ? { platformOptions: media.length > 1 ? { mediaType: "CAROUSEL", carouselAssetIds: media.slice(1).map((m) => m.id) } : { mediaType: first.kind.includes("video") ? "REELS" : "IMAGE" } } : {}) }; };
   const save = () => run(async () => {
-    const payload = { connectionId, productId: productId || null, caption, hashtags: tags, mediaAssetId, includeProductUrl: includeUrl, source, angle: productId ? angle : undefined, templateId: mediaKind === "rendered_image" ? g.templateId : undefined, altText: g.headline ? `${g.headline}. ${g.subheadline}`.trim() : undefined };
-    if (init?.postId) {
-      await api(`/api/posts/${init.postId}`, { method: "PATCH", body: payload });
-      router.push(`/posts/${init.postId}`);
-    } else {
-      const r = await api<{ id: string }>("/api/posts", { body: payload });
-      router.push(`/posts/${r.id}`);
-    }
+    if (init?.postId) { await api(`/api/posts/${init.postId}`, { method: "PATCH", body: input(conn!) }); return router.push(`/posts/${init.postId}`); }
+    const made: string[] = []; for (const c of picked) made.push((await api<{ id: string }>("/api/posts", { body: input(c) })).id);
+    router.push(made.length === 1 ? `/posts/${made[0]}` : "/studio?tab=scheduled");
+  }, { refresh: false });
+  /** One tap approves exactly what the preview shows, for each chosen account. What one account refuses stays a draft and says why. */
+  const schedule = () => run(async () => {
+    const out: typeof results = []; for (const c of picked) { let id: string | null = null; try {
+      id = (await api<{ id: string }>("/api/posts", { body: input(c) })).id; const p = await api<{ post: { latest_revision_id: string } }>(`/api/posts/${id}`);
+      await api(`/api/posts/${id}/approve`, { body: { expectedRevisionId: p.post.latest_revision_id } }); await api(`/api/posts/${id}/schedule`, { body: { local: at } }); out.push({ name: c.name, id, ok: true, text: "is scheduled" });
+    } catch (e) { out.push({ name: c.name, id, ok: false, text: (e as Error).message }); } }
+    if (out.every((r) => r.ok)) return router.push("/studio?tab=scheduled"); setResults(out); setChosen((x) => x.filter((id) => !out[picked.findIndex((c) => c.id === id)]?.ok));
   }, { refresh: false });
 
-  if (!connections.length) return <Card><p>Connect a LinkedIn account first. <Link className="text-ember underline" href="/connections">Go to Connected Accounts</Link></p></Card>;
+  if (!connections.length) return <Panel><p>Connect an account first. Then you can write for it here. <Link className="text-ember underline" href="/connections">Go to Connected Accounts</Link></p></Panel>;
+  const ready = !busy && Boolean(caption.trim()) && picked.length > 0 && (!check || check.ok) && caption.length <= limit, images = media.filter((m) => m.kind.includes("image")).length, tick = (c: Conn) => { setChosen((x) => (x.includes(c.id) ? x.filter((y) => y !== c.id) : [...x, c.id])); setShown(c.id); };
+  const box = "flex min-h-11 flex-1 items-center justify-center gap-2.5 px-2.5", square = (on: boolean) => <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-[5px] border-2 text-[12px] font-black", on ? "border-[#ff8a1f] bg-[#ff8a1f] text-black" : "border-fg/60")}>{on ? "✓" : ""}</span>, name = conn ? conn.handle ?? conn.name : "";
+  const words = check?.preview ?? caption, pictureFirst = conn?.provider === "instagram" || conn?.provider === "tiktok";
+  const shownMedia = seen && (seen.kind === "rendered_document"
+    ? <div className="flex snap-x gap-2 overflow-x-auto p-2" aria-label="Carousel slides">{slides.length ? slides.map((s, i) => <img key={s} src={`/api/assets/${s}/file`} alt={`Slide ${i + 1}`} className="w-[80%] shrink-0 snap-start rounded-[8px]" />) : <a href={`/api/assets/${seen.id}/file`} target="_blank" rel="noopener" className="p-3 text-sm text-ember underline">Open carousel PDF</a>}</div>
+    : seen.kind.includes("video") ? <video src={`/api/assets/${seen.id}/file`} controls className="w-full bg-black" /> : <img src={`/api/assets/${seen.id}/file`} alt="Attached graphic preview" className="max-h-[520px] w-full object-cover" />);
+  const said = <p className="whitespace-pre-wrap break-words px-4 py-3 text-[15px] leading-relaxed">{pictureFirst && words && <b className="mr-2">{name}</b>}{words || <span className="text-[#a6afbb]">Your caption will appear here.</span>}</p>;
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[1fr_440px]">
-      <div className="space-y-4">
-        <Card>
-          <CardTitle title="1. Destination and product" />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="label" htmlFor="acct">Publish as</label>
-              <select id="acct" className="input" value={connectionId} onChange={(e) => setConnectionId(e.target.value)} disabled={Boolean(init?.postId)}>
-                {connections.map((c) => <option key={c.id} value={c.id}>{c.name}{c.isMock ? " (MOCK)" : ""}{c.status !== "ACTIVE" ? ` (${c.status.toLowerCase().replace(/_/g, " ")})` : ""}</option>)}
-              </select>
-              {conn && conn.status !== "ACTIVE" && <p className="mt-1 text-xs text-warn">This account is not confirmed yet. You can draft, but it can't publish until it's confirmed.</p>}
-            </div>
-            <div>
-              <label className="label" htmlFor="prod">Product (optional)</label>
-              <select id="prod" className="input" value={productId} onChange={(e) => setProductId(e.target.value)}>
-                <option value="">None: general post</option>
-                {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </div>
-          </div>
-          {product && (
-            <label className="mt-3 flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-0.5 size-5 accent-[#FF6A27]" checked={includeUrl} onChange={(e) => setIncludeUrl(e.target.checked)} disabled={!product.url} />
-              <span>{product.url ? <>Add purchase link <span className="break-all font-mono text-xs">{product.url}</span> {product.urlConfirmed ? <Badge tone="ok">confirmed</Badge> : <Badge tone="bad">not confirmed: confirm in Library</Badge>}</> : "This product has no purchase link."}</span>
-            </label>
-          )}
-        </Card>
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+      <div className="min-w-0 space-y-4">
+        <Panel title={init?.postId ? "Edit Post" : "Create Post"} id="schedule">
+          <fieldset className="border-t border-line pt-3"><legend className="sr-only">Post to</legend><p aria-hidden className="mb-2 text-sm font-semibold">Post to</p>
+            <div className="grid grid-cols-3 rounded-[12px] border border-line bg-white/[.02] sm:flex sm:flex-wrap">{connections.map((c) => { const on = chosen.includes(c.id), mark = marksOf(c.provider)[0], own = OWN[c.provider], face = <>{mark ? <Brand name={mark} size={27} bare /> : <span className="text-sm">{c.isMock ? "Practice" : c.name}</span>}<span className="sr-only">{mark}: </span>{connections.filter((x) => x.provider === c.provider).length > 1 && <span className="max-w-28 truncate text-sm">{c.name}</span>}</>;
+              return own && !init?.postId ? <Link key={c.id} href={own} title={`${c.name}. This platform asks a few more questions, on its own page.`} className={cn(box, "rounded-[12px] hover:bg-white/[.05]")}>{square(false)}{face}<span className="sr-only">{c.name}, opens its own page</span></Link>
+                : <label key={c.id} title={`${c.name}${c.status === "ACTIVE" ? "" : ". Not confirmed yet: it can only keep drafts."}`} className={cn(box, "cursor-pointer rounded-[12px] border border-transparent", on && "border-[#ff8a1f] bg-ember/10")}><input type="checkbox" className="peer sr-only" checked={on} disabled={Boolean(init?.postId)} onChange={() => tick(c)} /><span className="rounded-[5px] peer-focus-visible:outline-2 peer-focus-visible:outline-ember">{square(on)}</span>{face}<span className="sr-only">{c.name}</span></label>; })}
+              {!init?.postId && ALL.filter((m) => !connections.some((c) => marksOf(c.provider)[0] === m)).map((m) => m === "x" ? <span key={m} title="Torch cannot post to X yet" className={cn(box, "opacity-40")}>{square(false)}<Brand name="x" size={27} bare /><span className="sr-only">X: Torch cannot post there yet</span></span> : <Link key={m} href="/connections" title="Not connected yet. Tap to connect it." className={cn(box, "rounded-[12px] opacity-50 hover:opacity-100")}>{square(false)}<Brand name={m} size={27} bare /><span className="sr-only">Connect {m}</span></Link>)}</div></fieldset>
+          {conn && conn.status !== "ACTIVE" && <p className="mt-2 text-sm text-warn">{conn.name} is not confirmed yet. You can write, but nothing goes out until you confirm it under Connected accounts.</p>}
+          <label className="mb-2 mt-4 block text-sm font-semibold" htmlFor="caption">Caption</label>
+          <div className="relative"><textarea id="caption" className="input min-h-[150px] pb-8" value={caption} onChange={(e) => { setCaption(e.target.value); if (source !== "manual") setSource("manual"); }} maxLength={3000} /><span className={cn("pointer-events-none absolute bottom-2.5 right-3 rounded bg-surface px-1 text-xs tabular-nums", (check?.length ?? caption.length) > limit ? "text-bad" : "text-muted")}>{check?.length ?? caption.length} / {limit}</span></div>
+          {check && (check.errors.length > 0 || check.warnings.length > 0) && <ul className="mt-2 space-y-1 text-sm">{check.errors.map((e) => <li key={e} className="text-bad">✕ {e}</li>)}{check.warnings.map((w) => <li key={w} className="text-warn">! {w}</li>)}</ul>}
+          <p className="mb-2 mt-4 text-sm font-semibold">Media ({media.length})</p>
+          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">{media.map((m, i) => <li key={m.id} className="relative"><button type="button" aria-label={`Show picture ${i + 1}`} aria-pressed={seen?.id === m.id} onClick={() => setLook(i)} className={cn("grid h-24 w-full place-items-center overflow-hidden rounded-[10px] border-2 bg-elevated text-sm", seen?.id === m.id ? "border-[#ff8a1f]" : "border-transparent")}>{m.kind.includes("image") ? <img src={`/api/assets/${m.id}/file`} alt="" className="size-full object-cover" /> : m.kind.includes("video") ? <video src={`/api/assets/${m.id}/file`} muted preload="metadata" className="size-full object-cover" /> : "Carousel PDF"}</button><button type="button" aria-label={`Remove picture ${i + 1}`} onClick={() => { setMedia((x) => x.filter((y) => y.id !== m.id)); setLook(0); }} className="absolute right-1 top-1 grid size-8 place-items-center"><span className="grid size-6 place-items-center rounded-full bg-black/85 text-[#fff]"><X size={15} strokeWidth={3} aria-hidden /></span></button></li>)}
+            <li><button type="button" aria-expanded={adding} onClick={() => setAdding((x) => !x)} className="grid h-24 w-full place-items-center content-center gap-1.5 rounded-[10px] border border-dashed border-fg/40 text-sm hover:border-ember hover:text-ember"><ImagePlus size={26} aria-hidden />Add Media</button></li></ul>
+          {images > 1 && picked.some((c) => c.provider !== "instagram") && <p className="mt-2 text-sm text-muted">Instagram shows all {media.length}. The other accounts show the first one.</p>}
+          {adding && <div className="mt-3 rounded-[12px] border border-line p-3"><UploadForm />{assets.length > 0 && <><p className="mb-2 mt-4 text-sm font-semibold">From your library</p><ul className="grid max-h-64 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-5">{assets.map((a) => { const on = media.some((m) => m.id === a.id); return <li key={a.id}><button type="button" aria-pressed={on} title={a.original_name ?? a.template_id ?? a.kind} onClick={() => { const alone = !a.kind.includes("image") || media.some((m) => !m.kind.includes("image")); setMedia((x) => (on ? x.filter((m) => m.id !== a.id) : alone ? [{ id: a.id, kind: a.kind }] : [...x, { id: a.id, kind: a.kind }].slice(0, 10))); setLook(0); }} className={cn("grid aspect-square w-full place-items-center overflow-hidden rounded-[8px] border-2 bg-elevated p-0 text-xs", on ? "border-[#ff8a1f]" : "border-transparent")}>{a.kind.includes("image") ? <img src={`/api/assets/${a.id}/file`} alt={a.original_name ?? "Picture"} loading="lazy" className="size-full object-cover" /> : a.kind.includes("video") ? "Video" : "PDF"}</button></li>; })}</ul></>}</div>}
+          {!init?.postId && approve && <label className="mb-2 mt-4 block text-sm font-semibold" htmlFor="when">Schedule for</label>}
+          <div className={cn("flex flex-wrap items-center gap-3", init?.postId && "mt-4")}>{init?.postId ? <Button variant="primary" size="lg" disabled={!ready} onClick={save}>Save new revision</Button> : <>{approve && <input id="when" type="datetime-local" className="input !w-auto min-w-0 flex-1 basis-44" value={at} onChange={(e) => setAt(e.target.value)} />}{approve && <Button variant="primary" size="lg" className="flex-1 sm:flex-none" disabled={!ready || !at || picked.some((c) => c.status !== "ACTIVE")} onClick={schedule}><CalendarDays size={20} aria-hidden />{busy ? "Working…" : "Schedule Post"}</Button>}{!approve && <Button variant="primary" disabled={!ready} onClick={save}>Save draft</Button>}</>}</div>
+          {approve && !init?.postId && <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted"><p className="min-w-0 flex-1 basis-52">Schedule Post approves exactly what the preview shows. You can stop it until it goes out.</p><Button size="sm" disabled={!ready} onClick={save}>Save draft</Button></div>}
+          {results.length > 0 && <ul role="status" className="mt-3 space-y-1 text-sm">{results.map((r) => <li key={r.name} className={r.ok ? "text-ok" : "text-warn"}><b>{r.name}</b> {r.ok ? r.text : `was not scheduled: ${r.text}`}{!r.ok && r.id && <> <Link className="underline" href={`/posts/${r.id}`}>Open the draft</Link></>}</li>)}</ul>}
+          <ErrorText error={error} />
+        </Panel>
 
-        {product && (
-          <Card>
-            <CardTitle icon={<Sparkles size={20} />} title="2. Generate from approved facts" subtitle={ai.label} />
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="min-w-[220px] flex-1">
-                <label className="label" htmlFor="angle">Content angle</label>
-                <select id="angle" className="input" value={angle} onChange={(e) => setAngle(e.target.value)}>{ANGLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-              </div>
-              <Button variant="primary" onClick={generate} disabled={busy}><Wand2 size={18} /> {variant ? "Generate another" : "Generate"}</Button>
-            </div>
-            <p className="mt-2 text-xs text-muted">Uses only the product's approved description and facts. Prices appear only if you entered them. Nothing is published from here.</p>
-          </Card>
-        )}
-
-        <Card>
-          <CardTitle title={product ? "3. Edit the caption" : "2. Write the caption"} subtitle="Plain text. Line breaks are preserved. Hashtags are added at the end." />
-          <label className="label" htmlFor="caption">Caption</label>
-          <textarea id="caption" className="input min-h-[220px]" value={caption} onChange={(e) => { setCaption(e.target.value); if (source !== "manual") setSource("manual"); }} maxLength={3000} />
-          <div className="mt-1 flex justify-between text-xs text-muted"><span>{check ? `${check.length} / 3000 characters in final post` : ""}</span><span>{caption.length} in caption</span></div>
-          <label className="label mt-3" htmlFor="tags">Hashtags (up to 5, space-separated)</label>
-          <input id="tags" className="input" value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="BusinessEducation PersonalFinance" />
-          {check && (check.errors.length > 0 || check.warnings.length > 0) && (
-            <ul className="mt-3 space-y-1 text-sm">
-              {check.errors.map((e) => <li key={e} className="text-bad">✕ {e}</li>)}
-              {check.warnings.map((w) => <li key={w} className="text-warn">! {w}</li>)}
-            </ul>
-          )}
-        </Card>
-
-        <Card>
-          <CardTitle icon={<ImageIcon size={20} />} title="Media" subtitle="A branded template graphic, an uploaded image or video, or text only." />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="label" htmlFor="media">Attached media</label>
-              <select id="media" className="input" value={mediaAssetId ?? ""} onChange={(e) => { const a = assets.find((x) => x.id === e.target.value); setMediaAssetId(e.target.value || null); setMediaKind(a?.kind ?? (e.target.value ? "rendered_image" : null)); }}>
-                <option value="">None (text post)</option>
-                {mediaAssetId && !assets.some((a) => a.id === mediaAssetId) && <option value={mediaAssetId}>{mediaKind?.includes("video") ? "Newly rendered video" : "Newly rendered graphic"}</option>}
-                {assets.map((a) => <option key={a.id} value={a.id}>{a.kind.includes("video") ? "🎬 " : a.kind === "rendered_document" ? "📄 " : ""}{a.template_id === "carousel" ? `Carousel: ${a.original_name}` : a.template_id === "template-video" ? "Template video" : a.template_id ? `Graphic: ${a.template_id}` : a.original_name ?? a.kind} {a.width ? `(${a.width}×${a.height})` : ""}</option>)}
-              </select>
-            </div>
-            <div className="text-xs text-muted sm:pt-7">Upload images/videos in <Link href="/library" className="text-ember underline">Products &amp; Media</Link>. You must confirm you hold the rights first.</div>
-          </div>
+        <Panel title="Let Torch write it" icon={<Sparkles size={22} aria-hidden />} sub={ai.label}>
+          <div className="grid gap-3 sm:grid-cols-2"><div><label className="label" htmlFor="prod">Product (optional)</label><select id="prod" className="input" value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">None: general post</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+            {product && <div><label className="label" htmlFor="angle">Content angle</label><select id="angle" className="input" value={angle} onChange={(e) => setAngle(e.target.value)}>{ANGLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>}</div>
+          {product && <><label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-5 accent-[#FF6A27]" checked={includeUrl} onChange={(e) => setIncludeUrl(e.target.checked)} disabled={!product.url} /><span>{product.url ? <>Add purchase link <span className="break-all font-mono text-xs">{product.url}</span> {product.urlConfirmed ? <Badge tone="ok">confirmed</Badge> : <Badge tone="bad">not confirmed: confirm in Library</Badge>}</> : "This product has no purchase link."}</span></label>
+            <Button variant="primary" className="mt-3" onClick={generate} disabled={busy}><Wand2 size={18} /> {variant ? "Generate another" : "Generate"}</Button><p className="mt-2 text-sm text-muted">Torch uses only the facts you approved. A price appears only if you entered it.</p></>}
+          {notes.map((n) => <p key={n} className="mt-2 text-sm text-muted">{n}</p>)}
+          <label className="label mt-4" htmlFor="tags">Hashtags (up to 5, space-separated)</label><input id="tags" className="input" value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="SmallBusiness Lagos" />
           <details className="mt-4 rounded-[12px] border border-line p-3" open={Boolean(g.headline)}>
             <summary className="cursor-pointer font-semibold">Design a template graphic</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -198,35 +178,15 @@ export function Studio({ connections, products, assets, audio, ai, init }: { con
               {videoNote && <p role="status" className="text-sm text-muted sm:col-span-2">{videoNote}</p>}
             </div>
           </details>
-          {notes.map((n) => <p key={n} className="mt-2 text-sm text-muted">{n}</p>)}
-        </Card>
+        </Panel>
       </div>
 
-      <div className="space-y-4 xl:sticky xl:top-20 xl:self-start">
-        <Card>
-          <CardTitle title="Preview" subtitle="The exact text and media that will be sent." />
-          <article className="overflow-hidden rounded-[12px] border border-line bg-[#1d2226]" aria-label="Post preview">
-            <div className="flex items-center gap-2 p-3">
-              {conn?.avatarUrl ? <img src={conn.avatarUrl} alt="" className="size-10 rounded-full" /> : <div className="grid size-10 place-items-center rounded-full bg-[#0A66C2] text-sm font-bold">in</div>}
-              <div className="leading-tight"><p className="text-sm font-semibold">{conn?.name ?? "—"}{conn?.isMock ? " (MOCK)" : ""}</p><p className="text-xs text-muted">Now · Public</p></div>
-            </div>
-            <p className="whitespace-pre-wrap break-words px-3 pb-3 text-[14px] leading-relaxed">{check?.preview ?? (caption || <span className="text-muted">Your caption will appear here.</span>)}</p>
-            {mediaAssetId && mediaKind === "rendered_document" ? (
-              <div className="flex snap-x gap-2 overflow-x-auto p-2" aria-label="Carousel slides">
-                {slides.length ? slides.map((s, i) => <img key={s} src={`/api/assets/${s}/file`} alt={`Slide ${i + 1}`} className="w-[80%] shrink-0 snap-start rounded-[8px]" />)
-                  : <a href={`/api/assets/${mediaAssetId}/file`} target="_blank" rel="noopener" className="p-3 text-sm text-ember underline">Open carousel PDF</a>}
-              </div>
-            ) : mediaAssetId && (mediaKind?.includes("video")
-              ? <video src={`/api/assets/${mediaAssetId}/file`} controls className="w-full bg-black" />
-              : <img src={`/api/assets/${mediaAssetId}/file`} alt="Attached graphic preview" className="w-full" />)}
-          </article>
-          <div className="mt-4 space-y-2">
-            <Button variant="primary" className="w-full" disabled={busy || !caption.trim() || !connectionId || (check ? !check.ok : false)} onClick={save}>{init?.postId ? "Save new revision" : "Save draft"}</Button>
-            <p className="text-center text-xs text-muted">Next: review, approve, then schedule or publish on the post page.</p>
-            <ErrorText error={error} />
-          </div>
-        </Card>
-      </div>
+      <Panel className="lg:sticky lg:top-20" title={conn ? `${conn.isMock ? "Practice" : LABEL[conn.provider] ?? conn.name} Preview` : "Preview"} icon={conn && marksOf(conn.provider)[0] ? <Brand name={marksOf(conn.provider)[0]!} size={32} bare /> : undefined} right={<span role="group" aria-label="Size of the preview" className="flex overflow-hidden rounded-[10px] border border-line">{([[false, Monitor, "Large screen"], [true, Smartphone, "Phone"]] as const).map(([v, I, l]) => <button key={l} type="button" aria-label={l} aria-pressed={phone === v} onClick={() => setPhone(v)} className={cn("grid h-9 w-12 place-items-center", phone === v ? "bg-ember/25 text-ember-2 outline-1 -outline-offset-1 outline-ember" : "text-fg/80")}><I size={18} aria-hidden /></button>)}</span>}>
+        {picked.length > 1 && <div className="mb-3 flex flex-wrap gap-2">{picked.map((c) => <button key={c.id} type="button" aria-pressed={conn?.id === c.id} onClick={() => setShown(c.id)} className={cn("field-chip", conn?.id === c.id && "field-chip-on")}>{marksOf(c.provider)[0] && <Brand name={marksOf(c.provider)[0]!} size={18} bare />}{c.name}</button>)}</div>}
+        <article aria-label="Post preview" className={cn("mx-auto overflow-hidden rounded-[12px] border border-white/20 bg-[#121518] text-[#f5f6f8]", phone ? "max-w-[320px]" : "max-w-[560px]")}>
+          <div className="flex items-center gap-3 p-3.5">{conn?.avatarUrl ? <img src={conn.avatarUrl} alt="" className="size-10 rounded-full" /> : <span aria-hidden className="grid size-10 place-items-center rounded-full bg-gradient-to-br from-[#ff8a1f] to-[#c2410c] font-bold">{(conn?.name ?? "T").charAt(0).toUpperCase()}</span>}<div className="min-w-0 flex-1 leading-tight"><p className="truncate text-sm font-semibold">{name || "—"}{conn?.isMock ? " (MOCK)" : ""}</p><p className="truncate text-xs text-[#a6afbb]">{pictureFirst ? conn?.name : "Now · Public"}</p></div><Ellipsis size={20} aria-hidden /></div>
+          {!pictureFirst && said}{shownMedia}{(pictureFirst || shownMedia) && <div aria-hidden className="flex items-center gap-4 px-4 pt-3">{pictureFirst ? <><Heart size={24} /><MessageCircle size={24} /><Send size={23} /><Bookmark size={24} className="ml-auto" /></> : <><ThumbsUp size={20} /><MessageCircle size={20} /><Send size={19} /></>}</div>}{pictureFirst ? said : <div className="h-3" />}
+        </article></Panel>
     </div>
   );
 }

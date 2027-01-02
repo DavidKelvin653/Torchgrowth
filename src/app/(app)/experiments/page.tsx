@@ -1,88 +1,34 @@
 import Link from "next/link";
-import { CalendarClock, FlaskConical, Type, Video } from "lucide-react";
+import { Archive, ChartNoAxesColumnIncreasing, Clock, FlaskConical, Megaphone, Plus, Trophy, Users } from "lucide-react";
 import { requireWs } from "@/lib/page";
-import { q } from "@/lib/db";
-import { growthInsights, listExperiments, METRIC_LABEL, VARIABLE_LABEL } from "@/domain/growth";
-import { listFindings } from "@/domain/bots/runtime";
-import { Badge, Card, CardTitle, Empty, PageHeader, fmtDate } from "@/components/ui";
-import { FindingsList } from "@/components/findings";
-import { ExperimentActions, NewExperiment } from "./forms";
+import { atLeast } from "@/lib/roles";
+import { tests, type Test } from "@/growth/tests";
+import { Panel, Pill, Screen, Thumb } from "@/components/screen";
+import { AbMark } from "@/components/ab-mark";
+import { Kebab } from "@/components/kebab";
+import { Button, Empty, cn } from "@/components/ui";
+import { Details, Lessons, NewPostTest } from "./lessons";
 
-export const metadata = { title: "Growth Lab" };
-const pct = (x: number | null | undefined, d = 1) => (x === null || x === undefined ? "—" : `${(x * 100).toFixed(d)}%`);
-const TONE: Record<string, "ok" | "bad" | "info" | undefined> = { concluded: "ok", inconclusive: undefined, running: "info", draft: undefined, cancelled: "bad" };
+export const metadata = { title: "A/B Testing" };
+const INK = ["var(--s2)", "var(--s4)", "var(--s3)", "var(--s5)", "var(--s1)", "#7c8796"];
+const left = (d: Date, now: number) => { const h = Math.floor((d.getTime() - now) / 36e5); return h < 0 ? null : h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h remaining` : `${h}h remaining`; };
+const show = (t: Test, r: number | null) => (r === null ? "—" : t.percent ? `${(r * 100).toFixed(r < 0.1 ? 1 : 0)}%` : t.metric.includes("%") ? `${r.toFixed(0)}%` : Math.round(r).toLocaleString("en-GB"));
 
-type B = { label: string; n: number; medianEngagementRate: number | null };
-function Buckets({ rows, min, fmt = (b: B) => pct(b.medianEngagementRate) }: { rows: B[]; min: number; fmt?: (b: B) => string }) {
-  if (!rows.length) return <p className="text-xs text-muted">No data yet.</p>;
-  const max = Math.max(...rows.map((r) => r.medianEngagementRate ?? 0), 1e-9);
-  return <ul className="space-y-1.5 text-sm">{rows.map((r) => (
-    <li key={r.label}><div className="flex justify-between gap-2"><span>{r.label}</span><span className={`text-xs ${r.n < min ? "text-muted" : ""}`}>{fmt(r)} · n={r.n}{r.n < min ? " (too few)" : ""}</span></div>
-      <div className="progress mt-1"><span style={{ width: `${((r.medianEngagementRate ?? 0) / max) * 100}%`, opacity: r.n < min ? 0.35 : 1 }} /></div></li>
-  ))}</ul>;
+function Card({ t, edit, now }: { t: Test; edit: boolean; now: number }) {
+  const time = t.ends && left(t.ends, now), top = Math.max(1e-9, ...t.arms.map((a) => a.rate ?? 0)), two = t.arms.length === 2, seen = t.arms.reduce((n, a) => n + a.shown, 0), stop = { label: "Cancel test", bad: true, path: `/api/experiments/${t.id}`, body: { action: "cancel" }, ask: "Cancel this test? Its posts are not changed." };
+  return <section aria-label={t.name} className="card min-w-0 p-3 sm:p-4"><header className="relative flex flex-wrap items-center gap-3 border-b border-line px-1 pb-3"><span aria-hidden className={cn("grid size-11 shrink-0 place-items-center rounded-[10px]", t.kind === "ad" ? "bg-ember/20 text-ember-2" : "bg-info/20 text-info")}>{t.kind === "ad" ? <Megaphone size={24} /> : <FlaskConical size={24} />}</span><div className="min-w-0 flex-1 basis-44"><h2 className="text-lg font-bold leading-snug max-sm:pr-9">{t.name}</h2><p className="truncate text-sm text-fg/85">{t.about}</p></div><Pill state={t.state}>{t.cancelled ? "Cancelled" : undefined}</Pill>{time && <span className="flex items-center gap-2 text-sm sm:border-l sm:border-line sm:pl-4"><Clock size={19} aria-hidden />{time}</span>}<Kebab className="max-sm:!absolute max-sm:-right-1 max-sm:top-0" name={t.name} items={t.kind === "ad" ? [{ label: "Open the campaign", href: t.href }] : [{ label: "See all numbers", href: t.href }, ...(edit && !t.finished ? [{ label: "Check results now", path: `/api/experiments/${t.id}`, body: { action: "evaluate" } }, stop] : [])]} /></header>
+    <div className={cn("mt-3 grid gap-3 sm:gap-4", two ? "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" : "xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]")}><ul className={cn("grid gap-3 sm:gap-4", two ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-3")}>{t.arms.map((a, i) => <li key={a.label} className="min-w-0 overflow-hidden rounded-[13px] border border-line bg-white/[.015]"><p className="flex items-center gap-2.5 p-2.5 text-sm font-medium"><span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-[7px] text-base font-bold text-[#fff]" style={{ background: `color-mix(in srgb, ${INK[i]} 78%, #000)` }}>{a.label}</span>Variant {a.label}{t.winner === a.label && <Trophy size={17} className="ml-auto text-ok" aria-label="Winner" />}</p><Link href={a.href} className="block px-2 pb-2">{a.asset ? <Thumb asset={a.asset} name={a.words} className="aspect-[1.22] w-full rounded-[9px]" /> : <span className="grid aspect-[1.22] w-full content-center overflow-hidden rounded-[9px] p-4 text-sm font-bold leading-snug text-[#fff] sm:text-xl" style={{ background: `linear-gradient(140deg, color-mix(in srgb, ${INK[i]} 62%, #000), color-mix(in srgb, ${INK[i]} 24%, #08090c))` }}><span className="line-clamp-5">{a.words || "No text"}</span></span>}<span className="mt-1.5 block truncate text-xs text-muted">{a.words}</span></Link></li>)}</ul>
+      <div className="min-w-0 space-y-3 rounded-[13px] border border-line p-3"><dl className="grid grid-cols-2 gap-3">{t.arms.slice(0, 4).map((a) => <div key={a.label} className={cn("relative rounded-[10px] border p-3", t.winner === a.label ? "border-ok/70 bg-ok/20" : "border-line bg-white/[.02]")}><dt className="truncate text-sm font-semibold" title={t.metric}>{t.metric} ({a.label})</dt><dd className="text-2xl font-extrabold 2xl:text-3xl">{show(t, a.rate)}</dd>{t.winner === a.label && <Trophy size={21} aria-hidden className="absolute right-2.5 top-2.5 text-ok" />}</div>)}</dl>
+        <p className="flex items-center gap-3 rounded-[10px] border border-line p-3"><Users size={25} strokeWidth={1.7} aria-hidden className="shrink-0" /><span className="text-sm"><b className="block font-semibold">Sample Size</b>{seen.toLocaleString("en-GB")} views</span></p>
+        <div className="rounded-[10px] border border-line p-3"><p className="text-sm font-semibold">{t.metric} Comparison</p><ul className="mt-2 space-y-2">{t.arms.map((a, i) => <li key={a.label} className="grid grid-cols-[1.6rem_2.9rem_minmax(0,1fr)] items-center gap-2 text-sm"><span className="grid h-6 place-items-center rounded-[5px] bg-elevated font-bold">{a.label}</span><b>{show(t, a.rate)}</b><span aria-hidden className="h-3 overflow-hidden rounded-[4px] bg-fg/15"><span className="block h-full rounded-[4px]" style={{ width: `${((a.rate ?? 0) / top) * 100}%`, background: t.winner === a.label ? "var(--color-ok)" : INK[i] }} /></span></li>)}</ul></div>
+        <p className="text-sm text-muted">{t.verdict}</p></div></div></section>;
 }
-
-export default async function GrowthLab() {
-  const { ws } = await requireWs();
-  const [experiments, insights, trends] = await Promise.all([
-    listExperiments(ws.id), growthInsights(ws.id, ws.timezone),
-    listFindings(ws.id, { kinds: ["trend_match", "emerging_topic", "unanswered_question", "competitor_upload", "competitor_growth"] }),
-  ]);
-  const posts = await q<{ id: string; status: string; provider: string; caption: string; created_at: Date }>(
-    `SELECT p.id, p.status, c.provider, COALESCE(r.caption,'') caption, p.created_at FROM posts p JOIN social_connections c ON c.id=p.connection_id LEFT JOIN post_revisions r ON r.id=p.latest_revision_id
-      WHERE p.workspace_id=$1 AND p.status NOT IN ('REJECTED','CANCELLED') AND p.created_at > now() - interval '60 days'
-        AND NOT EXISTS (SELECT 1 FROM growth_experiment_posts g WHERE g.post_id=p.id) ORDER BY p.created_at DESC LIMIT 80`, [ws.id]);
-  return (
-    <>
-      <PageHeader title="Growth Lab" subtitle="Evidence-based organic growth: test one change at a time on real posts, judge it on real platform metrics, and keep what works. Torch never buys engagement, automates follows or messages people." />
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="min-w-0 space-y-4">
-          <Card>
-            <CardTitle icon={<FlaskConical size={20} />} title="Experiments" subtitle="A winner is declared only when the difference is statistically significant (two-proportion z-test, p < 0.05 corrected for the number of arms). Results update hourly once posts are published and their metrics have matured." />
-            {experiments.length ? <ul className="space-y-3">{experiments.map((e) => (
-              <li key={e.id} className="rounded-[12px] border border-line p-3">
-                <div className="flex flex-wrap items-center gap-2"><b className="min-w-0 break-words">{e.name}</b><Badge tone={TONE[e.status]}>{e.status}</Badge><Badge>{VARIABLE_LABEL[e.variable]}</Badge><Badge>{METRIC_LABEL[e.metric]}</Badge><span className="text-xs text-muted">{e.provider} · {fmtDate(e.created_at, ws.timezone, false)}</span></div>
-                <p className="mt-1 text-sm text-muted">{e.hypothesis}</p>
-                {e.result && <p className="mt-2 text-sm"><b>{e.result.confidence === "significant" ? "Result: " : e.result.confidence === "directional" ? "Directional: " : "So far: "}</b>{e.result.verdict}</p>}
-                <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[420px] text-left text-sm">
-                  <thead className="text-xs text-muted"><tr><th className="py-1">Arm</th><th>Posts</th><th>Published</th><th>Measured</th><th>Exposure</th><th>{METRIC_LABEL[e.metric]}</th></tr></thead>
-                  <tbody className="divide-y divide-line">{[...new Set(e.posts.map((p) => p.arm))].map((arm) => {
-                    const s = e.result?.arms.find((a) => a.arm === arm);
-                    const ps = e.posts.filter((p) => p.arm === arm);
-                    return <tr key={arm} className={e.result?.winner === arm ? "text-ok" : ""}><td className="py-1 font-semibold">{arm}{ps[0]?.note ? <span className="ml-1 font-normal text-muted">{ps[0].note}</span> : null}</td><td>{ps.map((p, k) => <Link key={p.post_id} className="mr-1 text-ember underline" href={`/posts/${p.post_id}`}>{k + 1}</Link>)}</td>
-                      <td>{s?.published ?? 0}</td><td>{s?.matured ?? 0}</td><td>{s?.exposure ?? "—"}</td><td>{s?.value == null ? "—" : e.metric === "views" ? Math.round(s.value) : e.metric === "avg_view_pct" ? `${s.value.toFixed(0)}%` : pct(s.value, 2)}</td></tr>;
-                  })}</tbody></table></div>
-                {["draft", "running"].includes(e.status) && <ExperimentActions id={e.id} />}
-              </li>
-            ))}</ul> : <Empty title="No experiments yet">Create two or more variations of a post (different angle, hook, caption, thumbnail or time), then group them here. Each variant still needs your approval before it is published.</Empty>}
-          </Card>
-          <Card>
-            <CardTitle title="New experiment" subtitle="Pick posts from one platform and assign each to an arm. Variants must be genuinely different content; posting duplicates can break platform rules." />
-            {posts.length >= 2 ? <NewExperiment posts={posts.map((p) => ({ id: p.id, status: p.status, provider: p.provider, caption: p.caption.slice(0, 90), created: fmtDate(p.created_at, ws.timezone, false) }))} />
-              : <Empty title="Not enough posts">Create post drafts in the Content Studio, or ask Creative for variations, then come back.</Empty>}
-          </Card>
-        </div>
-        <div className="min-w-0 space-y-4">
-          {insights.platforms.length ? insights.platforms.map((p) => (
-            <Card key={p.platform}>
-              <CardTitle icon={<CalendarClock size={20} />} title={`${p.platform}: when to post`} subtitle={`${p.posts} measured posts, 180 days, ${ws.timezone}. Median engagement rate.`} />
-              <p className="mb-2 text-sm">{p.timing.bestDaypart ? <>Best so far: <b>{p.timing.bestDaypart.label}</b>{p.timing.bestDay ? <> on <b>{p.timing.bestDay.label}</b></> : null}.</> : `Needs ${insights.minSample}+ posts in a time slot before recommending one.`}
-                {p.timing.untestedDayparts.length > 0 && <span className="text-muted"> Untested: {p.timing.untestedDayparts.join(", ")}.</span>}</p>
-              <Buckets rows={p.timing.byDaypart} min={insights.minSample} />
-              <div className="mt-3"><CardTitle icon={<Type size={18} />} title="Captions" /></div>
-              <Buckets rows={p.captions.byLength.map((b) => ({ ...b, label: `${b.label} characters` }))} min={insights.minSample} />
-              <div className="mt-2"><Buckets rows={p.captions.question} min={insights.minSample} /></div>
-              {p.retention && <><div className="mt-3"><CardTitle icon={<Video size={18} />} title="Video retention" subtitle={`Median ${p.retention.medianAvgViewPct?.toFixed(0)}% viewed across ${p.retention.videos} videos`} /></div>
-                <Buckets rows={p.retention.byDuration.map((b) => ({ label: b.label, n: b.n, medianEngagementRate: b.medianAvgViewPct }))} min={insights.minSample} fmt={(b) => `${b.medianEngagementRate?.toFixed(0)}% viewed`} />
-                <p className="mt-2 text-xs text-muted">Lowest: {p.retention.lowest.map((x) => `"${x.caption}" ${x.avgViewPct?.toFixed(0)}%`).join(" · ")}</p></>}
-            </Card>
-          )) : <Card><Empty title="No measured posts yet">Timing, caption and retention patterns appear once published posts have metrics (from the platform API or entered by you). Simulated posts are never counted.</Empty></Card>}
-          <Card>
-            <CardTitle title="Trends, competitors and audience questions" subtitle="From the Trends, Competitor and Feedback bots (official APIs only)." />
-            <FindingsList items={trends.slice(0, 8)} empty="No trend or competitor findings yet. Enable the bots in Tracking Bots." />
-          </Card>
-        </div>
-      </div>
-    </>
-  );
+export default async function AbTesting({ searchParams }: { searchParams: Promise<{ tab?: string; new?: string }> }) {
+  const { ws } = await requireWs(), sp = await searchParams, edit = atLeast(ws.role, "editor"), tab = ["results", "archive"].includes(sp.tab ?? "") ? sp.tab! : "", all = await tests(ws), now = new Date().getTime(), list = all.filter((t) => (tab ? t.finished : !t.finished)).sort((a, b) => ["running", "paused", "draft"].indexOf(a.state) - ["running", "paused", "draft"].indexOf(b.state));
+  const tabs = [{ key: "", label: "Experiments", icon: FlaskConical, href: "/experiments" }, { key: "results", label: "Results", icon: ChartNoAxesColumnIncreasing, href: "/experiments?tab=results" }, { key: "archive", label: "Archive", icon: Archive, href: "/experiments?tab=archive" }];
+  const head = { icon: AbMark, title: "A/B Testing", sub: "Test ads and posts to find what works better.", tabs, on: sp.new ? "-" : tab, action: edit && <Button asChild variant="primary" size="lg"><Link href="/experiments?new=1"><Plus size={19} aria-hidden /> New Test</Link></Button> };
+  if (sp.new && edit) return <Screen {...head}><Panel icon={<Megaphone size={22} aria-hidden />} title="Test two ads" sub="Choose a product and what it may cost. Torch writes two different ads, shows both and counts the clicks. Nothing is spent before your yes." right={<Button asChild variant="primary"><Link href="/promote?view=new">Prepare two ads</Link></Button>} /><Panel icon={<FlaskConical size={22} aria-hidden />} title="Test posts" sub="Pick posts from one platform and give each a letter. They must be really different; posting copies can break the rules of a platform."><NewPostTest ws={ws} /></Panel></Screen>;
+  if (tab === "results") return <Screen {...head}>{all.some((t) => t.arms.some((a) => a.rate !== null)) && <Panel title="All tests"><div className="relative overflow-x-auto"><table className="rows min-w-[560px]"><thead><tr><th>Test</th><th>Measure</th><th>Versions</th><th>Winner</th><th>Views</th></tr></thead><tbody>{all.filter((t) => t.arms.some((a) => a.rate !== null)).map((t) => <tr key={t.id}><td className="font-medium"><Link href={t.href} className="hover:text-ember">{t.name}</Link></td><td>{t.metric}</td><td>{t.arms.map((a) => `${a.label} ${show(t, a.rate)}`).join(" · ")}</td><td>{t.winner ? <span className="inline-flex items-center gap-1.5 font-semibold text-ok"><Trophy size={15} aria-hidden />{t.winner}</span> : "Not clear"}</td><td>{t.arms.reduce((n, a) => n + a.shown, 0).toLocaleString("en-GB")}</td></tr>)}</tbody></table></div></Panel>}
+    <Panel title="Tests with posts" sub="A winner is named only when the difference is hardly chance. Torch looks every hour once the numbers have settled."><Details ws={ws} /></Panel><Lessons ws={ws} /></Screen>;
+  return <Screen {...head}>{list.length ? list.slice(0, tab ? 40 : 20).map((t) => <Card key={t.id} t={t} edit={edit} now={now} />) : <Panel><Empty title={tab ? "Nothing finished yet" : "No tests running"}>{tab ? "Finished and cancelled tests stand here." : "Tap New Test. Torch can write two ads for you, or compare posts that you have."}</Empty></Panel>}</Screen>;
 }

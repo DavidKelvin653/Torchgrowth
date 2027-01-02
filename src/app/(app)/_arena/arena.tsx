@@ -21,7 +21,7 @@ type MentionChip = { type: string; id: string; label: string };
 type Msg = { mentions: MentionChip[]; contributions: { agent: string; kind: string; content: string }[]; id: string; role: "user" | "assistant" | "system"; agent: string | null; content: string; status: string; error: string | null; attachments: { assetId: string; name: string; sentToModel: boolean }[];
   toolEvents: { tool: string; status: string; summary?: string; error?: string; approvalId?: string; link?: string }[]; routeReason: string | null; model: string | null; providerLabel: string | null; tokens: number | null; costUsd: number | null; createdAt: string };
 export type ArenaData = {
-  studio: StudioId | null; path: { paused: boolean; step: string | null } | null; tz: string; toolLabels: Record<string, string>; models: { ref: string; label: string; tier: string }[]; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
+  ask: string | null; studio: StudioId | null; path: { paused: boolean; step: string | null } | null; tz: string; toolLabels: Record<string, string>; models: { ref: string; label: string; tier: string }[]; workspaceName: string; aiReady: boolean; preferredProvider: string | null;
   conversations: { id: string; title: string; updatedAt: string; lastAgent: string | null; messages: number }[];
   current: { id: string; title: string; mode: string; agent: string | null; messages: Msg[] } | null;
   approvals: { id: string; tool: string; input: unknown; reason: string; status: string }[];
@@ -79,6 +79,8 @@ export function Arena({ data }: { data: ArenaData }) {
   const { csrf, workspaceId } = useApp();
   // What someone was writing is still there after looking at another page or studio.
   const words = useDraft(`arena:${data.current?.id ?? "new"}`, ""), input = words.value;
+  // Words brought along from another screen. They are only written down; a person sends them.
+  useEffect(() => { if (data.ask) { words.set(data.ask); window.history.replaceState(null, "", "/"); } }, [data.ask]);
   const setInput = (v: string | ((t: string) => string)) => { const t = typeof v === "function" ? v(input) : v; if (t) words.set(t); else words.reset(); };
   const [mode, setMode] = useState<Mode>("chat");
   const [modelRef, setModelRef] = useState("");

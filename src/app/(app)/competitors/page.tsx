@@ -1,58 +1,44 @@
-import { Binoculars, Info } from "lucide-react";
+import Link from "next/link";
+import { Binoculars, Flame, Heart, MessageCircle, Play, Plus, Scale, SquarePlay } from "lucide-react";
+import { DateTime } from "luxon";
 import { requireWs } from "@/lib/page";
-import { q, q1 } from "@/lib/db";
+import { q1 } from "@/lib/db";
+import { atLeast } from "@/lib/roles";
 import { listFindings } from "@/domain/bots/runtime";
-import { Card, CardTitle, CapabilityBadge, Empty, PageHeader, fmtDate } from "@/components/ui";
+import { growth, rivals, shares, type Rival, type Video } from "@/growth/market";
+import { changeOf, Delta, Panel, Screen, ViewAll } from "@/components/screen";
+import { AreaChart, Pick, Spark } from "@/components/charts";
+import { INKS } from "@/components/inks";
+import { Button, CapabilityBadge, Empty, fmtDate } from "@/components/ui";
 import { FindingsList } from "@/components/findings";
-import { AddCompetitor, RemoveCompetitor } from "./forms";
+import { Kebab } from "@/components/kebab";
+import { AddCompetitor } from "./forms";
 
-export const metadata = { title: "Competitor Intelligence" };
-
-export default async function CompetitorsPage() {
-  const { ws } = await requireWs();
-  const yt = await q1(`SELECT 1 FROM social_connections WHERE workspace_id=$1 AND provider='youtube' AND status='ACTIVE' AND confirmed_at IS NOT NULL`, [ws.id]);
-  const comps = await q<{ id: string; label: string; external_id: string; subscribers: string | null; videos: string | null; views: string | null; captured_at: Date | null; prev_subs: string | null; recent: { videoId?: string; title?: string; publishedAt?: string }[] | null }>(
-    `SELECT c.id, c.label, c.external_id, s.subscribers, s.videos, s.views, s.captured_at, p.subscribers prev_subs, s.recent FROM competitors c
-       LEFT JOIN LATERAL (SELECT * FROM competitor_snapshots WHERE competitor_id=c.id ORDER BY captured_at DESC LIMIT 1) s ON true
-       LEFT JOIN LATERAL (SELECT subscribers FROM competitor_snapshots WHERE competitor_id=c.id ORDER BY captured_at DESC OFFSET 1 LIMIT 1) p ON true
-      WHERE c.workspace_id=$1 ORDER BY c.created_at`, [ws.id]);
-  const findings = await listFindings(ws.id, { bot: "competitor" });
-  const n = (x: string | null) => (x === null ? "hidden" : Number(x).toLocaleString("en-GB"));
-  return (
-    <>
-      <PageHeader title="Competitor Intelligence" subtitle="Public statistics and new uploads of competitor YouTube channels, via the official YouTube Data API." />
-      <Card className="mb-4">
-        <CardTitle icon={<Info size={20} />} title="Platform coverage" />
-        <ul className="space-y-1.5 text-sm">
-          <li className="flex flex-wrap items-center gap-2"><b>YouTube</b><CapabilityBadge status={yt ? "connected" : "needs_connection"} /> <span className="text-muted">Public channel statistics and uploads (1 quota unit per lookup).</span></li>
-          <li className="flex flex-wrap items-center gap-2"><b>LinkedIn</b><CapabilityBadge status="unavailable" /> <span className="text-muted">LinkedIn&apos;s API exposes no competitor data for personal profiles, and scraping is not allowed.</span></li>
-          <li className="flex flex-wrap items-center gap-2"><b>Instagram</b><CapabilityBadge status="permission_restricted" /> <span className="text-muted">Business Discovery needs Facebook-Login-based Instagram access with Meta app review; not available with Instagram Login.</span></li>
-        </ul>
-      </Card>
-      <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
-        <div className="space-y-4">
-          {comps.length ? comps.map((c) => {
-            const delta = c.subscribers && c.prev_subs ? Number(c.subscribers) - Number(c.prev_subs) : null;
-            return (
-              <Card key={c.id}>
-                <CardTitle icon={<Binoculars size={20} />} title={c.label} subtitle={`Channel ${c.external_id}${c.captured_at ? ` · checked ${fmtDate(c.captured_at, ws.timezone)}` : " · not checked yet"}`} action={<RemoveCompetitor id={c.id} />} />
-                {c.captured_at ? (
-                  <>
-                    <dl className="grid grid-cols-3 gap-2 text-sm">
-                      <div><dt className="text-muted">Subscribers</dt><dd className="font-semibold">{n(c.subscribers)}{delta !== null ? <span className={delta >= 0 ? "text-ok" : "text-bad"}> ({delta >= 0 ? "+" : ""}{delta.toLocaleString("en-GB")})</span> : null}</dd></div>
-                      <div><dt className="text-muted">Videos</dt><dd className="font-semibold">{n(c.videos)}</dd></div>
-                      <div><dt className="text-muted">Total views</dt><dd className="font-semibold">{n(c.views)}</dd></div>
-                    </dl>
-                    {c.recent?.length ? <ul className="mt-3 space-y-1 text-sm">{c.recent.map((v) => <li key={v.videoId}><a className="hover:text-ember" href={`https://www.youtube.com/watch?v=${v.videoId}`} target="_blank" rel="noopener noreferrer">{v.title}</a> <span className="text-xs text-muted">{v.publishedAt ? fmtDate(v.publishedAt, ws.timezone, false) : ""}</span></li>)}</ul> : null}
-                  </>
-                ) : <p className="text-sm text-muted">The Competitor bot will check this channel on its next run (turn it on in Tracking Bots).</p>}
-              </Card>
-            );
-          }) : <Empty title="No competitors yet">Add a YouTube channel by @handle or channel ID.</Empty>}
-          <Card><CardTitle title="Competitor updates" /><FindingsList items={findings} empty="No updates yet." /></Card>
-        </div>
-        <Card className="h-fit"><CardTitle title="Add a YouTube channel" subtitle="Public channels only." />{yt ? <AddCompetitor /> : <p className="text-sm text-muted">Connect and confirm your YouTube account first.</p>}</Card>
-      </div>
-    </>
-  );
+export const metadata = { title: "Competitor Tracker" };
+const short = (n: number | null) => (n === null ? "—" : n.toLocaleString("en-GB", { notation: "compact", maximumFractionDigits: 1 }).toUpperCase());
+const Tile = ({ i, name, small }: { i: number; name: string; small?: boolean }) => <span aria-hidden className={`grid shrink-0 place-items-center rounded-[10px] border border-white/15 font-extrabold text-[#fff] ${small ? "size-9 text-xs" : "size-14 text-lg 2xl:size-16 2xl:text-xl"}`} style={{ background: `linear-gradient(145deg, color-mix(in srgb, ${INKS[i % INKS.length]} 55%, #000), #050607)` }}>{name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</span>;
+type Post = Video & { rival: Rival; i: number };
+function Posts({ list, tz }: { list: Post[]; tz: string }) {
+  return <ul className="divide-y divide-line">{list.map((v, k) => <li key={`${v.id}${k}`} className="flex items-center gap-3 py-3"><span aria-hidden className="relative block aspect-[16/10] w-24 shrink-0 rounded-[8px] bg-elevated bg-cover bg-center sm:w-28" style={v.id && /^[\w-]{11}$/.test(v.id) ? { backgroundImage: `url(https://i.ytimg.com/vi/${v.id}/mqdefault.jpg)` } : undefined}><span className="absolute bottom-1.5 right-1.5 grid size-6 place-items-center rounded-[5px] bg-black/75 text-[#fff]"><Play size={13} fill="currentColor" /></span></span>
+    <div className="min-w-0 flex-1"><p className="line-clamp-2 font-semibold leading-snug">{v.id ? <a href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`} target="_blank" rel="noopener noreferrer" className="hover:text-ember">{v.title}</a> : v.title}</p><p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm"><span className="inline-flex items-center gap-1.5"><Play size={15} aria-hidden /><span className="sr-only">Views </span>{short(v.views)}</span><span className="inline-flex items-center gap-1.5"><Heart size={15} aria-hidden /><span className="sr-only">Likes </span>{short(v.likes)}</span><span className="inline-flex items-center gap-1.5"><MessageCircle size={15} aria-hidden /><span className="sr-only">Comments </span>{short(v.comments)}</span></p></div>
+    <div className="flex w-16 shrink-0 flex-col items-center gap-1.5 text-center"><Tile i={v.i} name={v.rival.label} small /><span className="sr-only">{v.rival.label}</span><span className="text-xs">{v.at ? DateTime.fromISO(v.at).setZone(tz).toRelative({ locale: "en" }) : ""}</span></div></li>)}</ul>;
+}
+export default async function CompetitorsPage({ searchParams }: { searchParams: Promise<{ tab?: string; days?: string; add?: string; r?: string }> }) {
+  const { ws } = await requireWs(), sp = await searchParams, edit = atLeast(ws.role, "editor"), tab = ["content", "compare"].includes(sp.tab ?? "") ? sp.tab! : "", days = sp.days === "30" ? 30 : sp.days === "90" ? 90 : 7, today = DateTime.now().setZone(ws.timezone).toISODate()!, from = DateTime.fromISO(today).minus({ days: days - 1 }).toISODate()!;
+  const [list, yt, findings] = await Promise.all([rivals(ws, Math.max(days + 2, 62)), q1(`SELECT 1 FROM social_connections WHERE workspace_id=$1 AND provider='youtube' AND status='ACTIVE' AND confirmed_at IS NOT NULL`, [ws.id]), tab ? [] : listFindings(ws.id, { bot: "competitor" })]);
+  const tabs = [{ key: "", label: "Watchlist", icon: Binoculars, href: "/competitors" }, { key: "content", label: "Content", icon: SquarePlay, href: "/competitors?tab=content" }, { key: "compare", label: "Compare", icon: Scale, href: "/competitors?tab=compare" }];
+  const head = { icon: Binoculars, title: "Competitor Tracker", sub: "Watch competitors, see how they grow and find content that works.", tabs, on: tab, action: edit && <Button asChild variant="primary" size="lg"><Link href="/competitors?add=1"><Plus size={19} aria-hidden /> Add competitor</Link></Button> };
+  const posts: Post[] = list.flatMap((rival, i) => rival.recent.map((v) => ({ ...v, rival, i }))).sort((a, b) => (b.views ?? b.likes ?? -1) - (a.views ?? a.likes ?? -1)), labels = Array.from({ length: days }, (_, i) => DateTime.fromISO(from).plus({ days: i }).toFormat("d LLL")), shown = [...list].map((r, i) => ({ r, i, g: growth(r, today, 7) }));
+  const add = (sp.add || !list.length) && edit && <div className="grid gap-4 lg:grid-cols-2"><Panel title="Add a YouTube channel" sub="Write its @handle. Only public channels.">{yt ? <AddCompetitor /> : <p className="text-sm">Torch looks channels up through your own YouTube account. <Link href="/connections" className="text-ember underline underline-offset-2">Connect it first</Link></p>}</Panel>
+    <Panel title="What can be watched"><ul className="space-y-3 text-sm"><li className="flex flex-wrap items-center gap-2"><b>YouTube</b><CapabilityBadge status={yt ? "connected" : "needs_connection"} /> <span className="w-full text-muted">Public numbers and new videos.</span></li><li className="flex flex-wrap items-center gap-2"><b>LinkedIn</b><CapabilityBadge status="unavailable" /> <span className="w-full text-muted">LinkedIn&apos;s API exposes no competitor data for personal profiles, and scraping is not allowed.</span></li><li className="flex flex-wrap items-center gap-2"><b>Instagram</b><CapabilityBadge status="permission_restricted" /> <span className="w-full text-muted">Meta allows it only after a review of the app.</span></li></ul></Panel></div>;
+  if (!list.length) return <Screen {...head}><Panel><Empty title="No competitors yet">Add a channel you want to keep an eye on. Torch looks at it every day.</Empty></Panel>{add}</Screen>;
+  if (tab === "content") { const pick = posts.filter((p) => !sp.r || p.rival.id === sp.r); return <Screen {...head}><Panel title="Newest videos of your competitors" sub="Sorted by views, as of the last look." right={<Pick name="r" label="Competitor" value={sp.r ?? ""} options={[["", "All competitors"], ...list.map((r) => [r.id, r.label] as const)]} />}>{pick.length ? <div className="lg:columns-2 lg:gap-8 [&>ul]:[column-span:none]"><Posts list={pick} tz={ws.timezone} /></div> : <Empty title="No videos yet">Torch reads them with the next look.</Empty>}</Panel></Screen>; }
+  if (tab === "compare") return <Screen {...head}><Panel title="Side by side" sub="Public numbers of YouTube."><div className="relative overflow-x-auto"><table className="rows min-w-[640px]"><thead><tr><th>Channel</th><th>Subscribers</th><th>All views</th><th>Videos</th><th>New views (7d)</th><th>Change</th><th>New views (30d)</th><th>Looked at</th></tr></thead><tbody>{shown.map(({ r, g }) => <tr key={r.id}><td className="font-medium">{r.label}</td><td>{short(r.subscribers)}</td><td>{short(r.views)}</td><td>{r.videos?.toLocaleString("en-GB") ?? "—"}</td><td>{short(g.now)}</td><td><Delta c={changeOf(g.now, g.before)} none="—" /></td><td>{short(growth(r, today, 30).now)}</td><td className="text-muted">{r.checked ? fmtDate(r.checked, ws.timezone, false) : "Not yet"}</td></tr>)}</tbody></table></div></Panel></Screen>;
+  const biggest = [...shown].sort((a, b) => (b.g.now ?? -1) - (a.g.now ?? -1)).slice(0, 5), split = shares(biggest.map((x) => x.r), from, today), drawn = split.some((s) => s.filter((v) => v !== null).length > 1);
+  return <Screen {...head}>{add}
+    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{shown.slice(0, 6).map(({ r, i, g }) => <li key={r.id} className="card relative flex min-w-0 items-center gap-3 p-3.5"><Tile i={i} name={r.label} /><div className="min-w-0 flex-1"><p className="truncate pr-5 text-base font-bold 2xl:text-lg" title={r.label}>{r.label}</p><p className="text-sm">{g.now === null ? `${short(r.views)} views in all` : `${short(g.now)} new views`}</p><p className="whitespace-nowrap"><Delta c={changeOf(g.now, g.before)} none={r.checked ? "Counting" : "Not looked at yet"} />{g.before !== null && g.now !== null && <span className="text-sm text-muted"> (7d)</span>}</p></div><Spark values={g.line} label={`${r.label}: new views of each day`} className="!w-16 shrink-0 self-end 2xl:!w-28 2xl:self-center" />{edit && <span className="absolute right-0 top-0"><Kebab name={r.label} items={[{ label: "Videos", href: `/competitors?tab=content&r=${r.id}` }, { label: "Stop watching", bad: true, path: `/api/competitors/${r.id}`, method: "DELETE", ask: `Stop watching ${r.label}? Its history is deleted.` }]} /></span>}</li>)}</ul>
+    {list.length > 6 && <p className="text-sm"><Link href="/competitors?tab=compare" className="text-ember underline underline-offset-2">See all {list.length} channels</Link></p>}
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.52fr)_minmax(0,1fr)]"><Panel title="Share of New Views" sub="How each day's new views are split among the channels you watch." right={<Pick name="days" label="Period" value={String(days)} options={[["7", "Last 7 Days"], ["30", "Last 30 Days"], ["90", "Last 90 Days"]]} />}>{drawn ? <AreaChart title="Share of new views" labels={labels} series={biggest.map(({ r, i }, k) => ({ name: r.label, ink: INKS[i % INKS.length]!, values: split[k]! }))} format="percent" legend="bottom" /> : <Empty title="Two looks are needed">Torch looks once a day and compares. The line begins after the second day.</Empty>}</Panel>
+      <Panel icon={<Flame size={24} aria-hidden />} title="Top Competitor Posts" right={<ViewAll href="/competitors?tab=content" />}>{posts.length ? <div className="border-t border-line"><Posts list={posts.slice(0, 3)} tz={ws.timezone} /></div> : <p className="text-sm text-muted">No videos read yet.</p>}</Panel></div>
+    <Panel title="Competitor updates"><FindingsList items={findings.slice(0, 8)} empty="Nothing new yet. The Competitor bot looks once a day when it is switched on." />{!findings.length && <Link href="/bots" className="mt-2 inline-block text-sm text-ember underline underline-offset-2">Tracking Bots</Link>}</Panel></Screen>;
 }

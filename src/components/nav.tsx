@@ -1,8 +1,9 @@
 "use client";
+import { AbMark } from "./ab-mark";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Binoculars, Calculator, CircleDot, FileText, FlaskConical, House, ImageIcon, Link2, Megaphone, Menu, Send, Sparkles, Target, TrendingUp, Users, Workflow, X, Bot, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardList, Compass, Flame, Handshake, LayoutGrid, LogOut, Monitor, Moon, PenLine, Pin, PinOff, Rocket, Search, Sun } from "lucide-react";
+import { Binoculars, Calculator, CircleDot, FileText, FlaskConical, House, ImageIcon, Link2, Megaphone, Menu, Sparkles, Target, TrendingUp, Users, Workflow, X, Bot, ChartNoAxesCombined, ChevronDown, CircleHelp, ClipboardList, Compass, Flame, Handshake, LayoutGrid, LogOut, Monitor, Moon, PenLine, Pin, PinOff, Rocket, Search, Sun } from "lucide-react";
 import { ACCOUNT_PAGES, ALL_PAGES, GROWTH_MENU, QUICK_ACTIONS, isActive, menuActive, type Area } from "@/lib/nav-map";
 import { STUDIOS, areaIn, areasFor, homeStudio } from "@/lib/studios";
 import { cn } from "./ui";
@@ -28,8 +29,10 @@ export function SideNav({ pins, decisions, wide = false }: { pins: string[]; dec
   const live = usePins(pins);
   const pinned = live.map((h) => ALL_PAGES.find((p) => p.href === h)).filter((p) => p !== undefined);
   const name = wide ? undefined : "md:sr-only lg:not-sr-only", below = wide ? "block" : "hidden lg:block";
+  // On a growth screen the growth menu comes first, and the five areas follow under it.
+  const first = !studio && ownScreen(path);
   return (
-    <div>{studio === "growth" ? <GrowthMenu decisions={decisions} wide={wide} label="Main" /> : <nav aria-label="Main" className="flex flex-col gap-1">
+    <div className="flex flex-col">{studio === "growth" ? <GrowthMenu decisions={decisions} wide={wide} label="Main" /> : <nav aria-label="Main" className={cn("flex flex-col gap-1", first && "lg:order-1 lg:mt-3 lg:border-t lg:border-line lg:pt-3")}>
       {areasFor(studio).map((a) => { const I = ICON[a.id]!; const on = area?.id === a.id; return (
         <Link key={a.id} href={a.home} aria-current={on ? "page" : undefined} title={a.label}
           className={cn("relative flex min-h-11 items-center gap-3 rounded-[12px] px-3 text-[15px] font-medium text-muted transition-colors hover:bg-white/[.05] hover:text-fg md:justify-center lg:justify-start", wide && "md:justify-start", on && "nav-on")}>
@@ -37,9 +40,9 @@ export function SideNav({ pins, decisions, wide = false }: { pins: string[]; dec
           <span className={name}>{a.label}</span>
           {a.id === "arena" && decisions > 0 && <span className={cn("ml-auto rounded-full bg-ember px-1.5 text-[11px] font-bold text-black", !wide && "hidden lg:inline")} aria-label={`${decisions} decisions waiting`}>{decisions > 99 ? "99+" : decisions}</span>}
         </Link>); })}</nav>}
-      {!studio && <GrowthMenu decisions={0} wide={wide} label="Growth engine" />}
+      {!studio && <GrowthMenu decisions={0} wide={wide} label="Growth engine" first={first} />}
       {pinned.length > 0 && (
-        <nav aria-label="Pinned" className={cn("mt-4", below)}>
+        <nav aria-label="Pinned" className={cn("mt-4", first && "lg:order-2", below)}>
           <p className="mb-1 px-3 text-xs text-muted">Pinned</p>
           {pinned.map((p) => <Link key={p.href} href={p.href} aria-current={isActive(path, p.href) ? "page" : undefined} className="flex min-h-9 items-center rounded-[10px] px-3 text-sm text-muted hover:bg-white/[.05] hover:text-fg aria-[current]:text-fg">{p.label}</Link>)}
         </nav>
@@ -48,12 +51,15 @@ export function SideNav({ pins, decisions, wide = false }: { pins: string[]; dec
   );
 }
 
-const MENU_ICON: Record<string, typeof Flame> = { home: House, send: Send, megaphone: Megaphone, file: FileText, flow: Workflow, users: Users, chart: ChartNoAxesCombined, link: Link2, sparkles: Sparkles, image: ImageIcon, target: Target, calculator: Calculator, flask: FlaskConical, binoculars: Binoculars, trend: TrendingUp, grid: LayoutGrid };
+const MENU_ICON: Record<string, React.ComponentType<{ size?: number; strokeWidth?: number; className?: string; "aria-hidden"?: boolean }>> = { home: House, send: Rocket, ab: AbMark, megaphone: Megaphone, file: FileText, flow: Workflow, users: Users, chart: ChartNoAxesCombined, link: Link2, sparkles: Sparkles, image: ImageIcon, target: Target, calculator: Calculator, flask: FlaskConical, binoculars: Binoculars, trend: TrendingUp, grid: LayoutGrid };
+/** Screens that carry their own head and views, as all of the growth engine does. */
+const SCREENS = new Set(GROWTH_MENU.flatMap((g) => g.items.map((i) => i.href.split("?")[0]!)).filter((h) => h !== "/" && h !== "/connections"));
+const ownScreen = (path: string) => SCREENS.has(path) || path.startsWith("/promote");
 /** Growth work in one list. In Growth Studio it is the menu itself; without studios it stands under the five areas. */
-function GrowthMenu({ decisions, wide, label }: { decisions: number; wide: boolean; label: string }) {
+function GrowthMenu({ decisions, wide, label, first }: { decisions: number; wide: boolean; label: string; first?: boolean }) {
   const path = usePathname(), view = useSearchParams().get("view"), on = menuActive(path, view), main = label === "Main", groups = main ? GROWTH_MENU : GROWTH_MENU.map((g) => ({ title: g.title ?? "Growth engine", items: g.items.filter((i) => i.href !== "/") }));
-  return <nav aria-label={label} className={cn("flex flex-col gap-1", !main && (wide ? "mt-5" : "mt-5 hidden lg:flex"))}>{groups.map((g, n) => <div key={n} className={cn("flex flex-col gap-1", n > 0 && "mt-3 border-t border-line pt-3")}>{g.title && <p className={cn("px-3 pb-1 text-sm text-muted", main && !wide && "hidden lg:block")}>{g.title}</p>}
-    {g.items.map((i) => { const I = MENU_ICON[i.icon] ?? CircleDot, here = on === i.href; return <Link key={i.href} href={i.href} title={i.label} aria-current={here ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3.5 rounded-[11px] px-3 text-[15px] font-medium text-fg/85 lg:min-h-10 transition-colors hover:bg-white/[.05] hover:text-fg", main && !wide && "md:justify-center lg:justify-start", here && "nav-on")}><I size={20} strokeWidth={1.75} aria-hidden className="shrink-0" /><span className={cn("min-w-0", main && !wide && "md:sr-only lg:not-sr-only")}>{i.label}</span>{i.tag && <span aria-hidden className={cn("ml-auto rounded-[6px] border border-ember/50 bg-ember/15 px-1.5 text-[11px] font-bold text-ember-2", main && !wide && "hidden lg:inline")}>{i.tag}</span>}{main && i.href === "/" && decisions > 0 && <span aria-label={`${decisions} decisions waiting`} className={cn("ml-auto rounded-full bg-ember px-1.5 text-[11px] font-bold text-black", !wide && "hidden lg:inline")}>{decisions > 99 ? "99+" : decisions}</span>}</Link>; })}</div>)}</nav>;
+  return <nav aria-label={label} className={cn("flex flex-col gap-1", !main && (wide ? "mt-5" : "mt-5 hidden lg:flex"), first && "lg:mt-0")}>{groups.map((g, n) => <div key={n} className={cn("flex flex-col gap-1", n > 0 && "mt-3 border-t border-line pt-3")}>{g.title && <p className={cn("px-3 pb-1 text-sm text-muted", main && !wide && "hidden lg:block", first && n === 0 && "lg:sr-only")}>{g.title}</p>}
+    {g.items.map((i) => { const I = MENU_ICON[i.icon] ?? CircleDot, here = on === i.href; return <Link key={i.href} href={i.href} title={i.label} aria-current={here ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3.5 rounded-[11px] px-3 text-[15px] font-medium text-fg/85 lg:min-h-10 lg:gap-3 lg:px-2.5 lg:text-[13.5px] 2xl:gap-3.5 2xl:px-3 2xl:text-[15px] transition-colors hover:bg-white/[.05] hover:text-fg", main && !wide && "md:justify-center lg:justify-start", here && "nav-on")}><I size={20} strokeWidth={1.75} aria-hidden className="shrink-0" /><span className={cn("min-w-0", main && !wide && "md:sr-only lg:not-sr-only")}>{i.label}</span>{i.tag && <span aria-hidden className={cn("ml-auto rounded-[6px] border border-ember/50 bg-ember/15 px-1.5 text-[11px] font-bold text-ember-2", main && !wide && "hidden lg:inline")}>{i.tag}</span>}{main && i.href === "/" && decisions > 0 && <span aria-label={`${decisions} decisions waiting`} className={cn("ml-auto rounded-full bg-ember px-1.5 text-[11px] font-bold text-black", !wide && "hidden lg:inline")}>{decisions > 99 ? "99+" : decisions}</span>}</Link>; })}</div>)}</nav>;
 }
 
 /** The same menu on a phone, behind one button. */
@@ -91,7 +97,7 @@ export function AreaTabs({ pins }: { pins: string[] }) {
     await api("/api/prefs", { body: { pins: next } }).catch(() => window.dispatchEvent(new CustomEvent(PINS_CHANGED, { detail: live })));
   };
   return (
-    <div className={cn("mb-6 flex items-center gap-1 border-b border-line", path.startsWith("/promote") && "lg:hidden")}>
+    <div className={cn("mb-6 flex items-center gap-1 border-b border-line", ownScreen(path) && "lg:hidden")}>
       <TabStrip area={area} path={path} />
       {current && ALL_PAGES.some((p) => p.href === current.href) && <button onClick={() => void toggle()} aria-pressed={pinned} aria-label={pinned ? `Unpin ${current.label}` : `Pin ${current.label}`} title={pinned ? "Unpin" : "Pin to sidebar"} className="ml-auto hidden size-10 shrink-0 place-items-center rounded-full text-muted hover:text-fg lg:grid">{pinned ? <PinOff size={16} /> : <Pin size={16} />}</button>}
     </div>

@@ -1,0 +1,42 @@
+import Link from "next/link";
+import type { ComponentType, ReactNode } from "react";
+import { ChevronRight, CircleCheck, Pause, Pencil, Play, type LucideIcon } from "lucide-react";
+import { BRAND_PATHS, type Mark } from "./brand-paths";
+import { Reveal } from "./reveal";
+import { cn } from "./ui";
+
+/** One look for every screen of the growth engine: a warm band with the name, one orange button, and the views of the screen under it. */
+export type Tab = { key: string; label: string; icon: LucideIcon; href: string };
+export function Screen({ icon: I, title, sub, action, tabs, on, label, children }: { icon: ComponentType<{ size?: number; strokeWidth?: number; className?: string; "aria-hidden"?: boolean }>; title: string; sub: string; action?: ReactNode; tabs?: Tab[]; on?: string; label?: string; children: ReactNode }) {
+  return <div className="wide-page"><header className="screen-head">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3"><I size={44} strokeWidth={1.6} aria-hidden className="screen-icon hidden shrink-0 sm:block" /><div className="min-w-0 flex-1 basis-60"><h1 className="text-2xl font-extrabold tracking-tight sm:text-[28px] sm:leading-tight">{title}</h1><p className="mt-0.5 text-sm text-fg/80 sm:text-[15px]">{sub}</p></div>{action}</div>
+      {tabs && <nav aria-label={label ?? `${title} views`} className="no-scrollbar mt-4 flex w-full overflow-x-auto rounded-[12px] border border-line bg-surface sm:w-fit sm:max-w-full">{tabs.map((t) => <Link key={t.key} href={t.href} aria-current={on === t.key ? "page" : undefined} className="screen-tab"><t.icon size={18} strokeWidth={1.9} aria-hidden />{t.label}</Link>)}<Reveal on={on ?? ""} /></nav>}
+    </header><div className="mt-4 space-y-4">{children}</div></div>;
+}
+/** A box of a screen. `flush` lets a table or a list reach the edges. */
+export function Panel({ title, sub, icon, right, children, className, id, label }: { title?: ReactNode; sub?: ReactNode; icon?: ReactNode; right?: ReactNode; children?: ReactNode; className?: string; id?: string; label?: string }) {
+  return <section id={id} aria-label={label} className={cn("card min-w-0 scroll-mt-24 p-4 sm:p-5", className)}>{(title || right) && <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">{icon && <span className="text-ember-2">{icon}</span>}<div className="min-w-0 flex-1 basis-40"><h2 className="text-lg font-bold leading-snug">{title}</h2>{sub && <p className="text-sm text-muted">{sub}</p>}</div>{right}</div>}{children}</section>;
+}
+export type Change = { text: string; up: boolean; good: boolean | null } | null;
+/** How much more or less than before. Nothing is said when there is nothing to compare with. */
+export function changeOf(now: number | null, before: number | null, o: { goodUp?: boolean | null; kind?: "percent" | "points" | "times" } = {}): Change {
+  if (now === null || before === null) return null; const k = o.kind ?? "percent"; if (k === "percent" && before === 0) return null;
+  const d = k === "percent" ? ((now - before) / before) * 100 : k === "points" ? (now - before) * 100 : now - before; if (!Number.isFinite(d)) return null; const flat = Math.abs(d) < 0.005, goodUp = o.goodUp === undefined ? true : o.goodUp;
+  return { text: `${d > 0 ? "+" : ""}${k === "times" ? `${d.toFixed(2)}x` : d.toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}${k === "percent" ? "%" : k === "points" ? " pp" : ""}`, up: d >= 0, good: flat || goodUp === null ? null : d > 0 === goodUp };
+}
+export function Delta({ c, none }: { c: Change; none?: string }) { return c ? <span className={cn("inline-flex items-center gap-1.5 text-sm font-medium", c.good === null ? "text-muted" : c.good ? "text-ok" : "text-warn")}><span aria-hidden className={cn("border-x-[5px] border-x-transparent", c.up ? "border-b-[8px] border-b-current" : "border-t-[8px] border-t-current")} /><span className="sr-only">{c.up ? "Up" : "Down"}</span>{c.text}</span> : <span className="text-sm text-muted">{none ?? "Nothing to compare yet"}</span>; }
+export type Kpi = { label: string; value: string; icon: LucideIcon; change?: Change; none?: string; href?: string };
+export function Kpis({ items, cols, small }: { items: Kpi[]; /** Six in a row, or four beside a panel. */ small?: boolean; /** Class names for the columns on wide screens. */ cols: string }) {
+  return <dl className={cn("grid grid-cols-2 gap-3 sm:gap-4", cols)}>{items.map((k) => <div key={k.label} className={cn("kpi", small && "lg:!gap-2 lg:!px-2.5")}><k.icon size={small ? 25 : 34} strokeWidth={1.7} aria-hidden className="hidden shrink-0 text-ember-2 sm:block" /><div className="min-w-0"><dt className={cn("text-sm text-fg/85", small && "lg:whitespace-nowrap lg:text-[13px] 2xl:text-sm")}>{k.label}</dt><dd className={cn("tile-figure font-bold leading-tight tabular-nums", small ? "!text-[clamp(1.1rem,5vw,1.3rem)] lg:whitespace-nowrap lg:!text-[1.02rem] 2xl:!text-[1.4rem]" : "!text-[clamp(1.1rem,5vw,1.55rem)]")}>{k.href ? <Link href={k.href} className="hover:text-ember">{k.value}</Link> : k.value}</dd>{k.change !== undefined && <dd className="mt-0.5"><Delta c={k.change} none={k.none} /></dd>}</div></div>)}</dl>;
+}
+const PILL = { running: ["pill-ok", Play, "Running"], draft: ["pill-muted", Pencil, "Draft"], paused: ["pill-warn", Pause, "Paused"], done: ["pill-ok", CircleCheck, "Completed"], ended: ["pill-muted", CircleCheck, "Ended"] } as const;
+export type PillState = keyof typeof PILL;
+export function Pill({ state, children }: { state: PillState; children?: ReactNode }) { const [c, I, l] = PILL[state]; return <span className={cn("pill", c)}><I size={13} fill={state === "running" || state === "paused" ? "currentColor" : "none"} aria-hidden />{children ?? l}</span>; }
+export function ViewAll({ href, children = "View all" }: { href: string; children?: ReactNode }) { return <Link href={href} className="inline-flex min-h-9 items-center gap-1 text-sm text-fg/90 hover:text-ember">{children}<ChevronRight size={17} aria-hidden /></Link>; }
+
+const INK: Record<Mark, [bg: string, ink: string, name: string]> = { facebook: ["#1877f2", "#fff", "Facebook"], instagram: ["linear-gradient(45deg,#f9ce34,#ee2a7b 50%,#6228d7)", "#fff", "Instagram"], youtube: ["#ff0000", "#fff", "YouTube"], tiktok: ["#010101", "#fff", "TikTok"], x: ["#000", "#fff", "X"], linkedin: ["#0a66c2", "#fff", "LinkedIn"], meta: ["#0467df", "#fff", "Facebook and Instagram"], whatsapp: ["#1fa855", "#fff", "WhatsApp"], google: ["#fff", "#4285f4", "Google"] };
+/** The platform a thing belongs to. Its name is always there for a screen reader, and as a title. */
+export function Brand({ name, size = 24, bare }: { name: Mark; size?: number; /** The name already stands beside it. */ bare?: boolean }) { const [bg, ink, label] = INK[name], full = name === "facebook" || name === "linkedin"; return <span role={bare ? undefined : "img"} aria-hidden={bare || undefined} aria-label={bare ? undefined : label} title={bare ? undefined : label} className={cn("inline-grid shrink-0 place-items-center", name === "facebook" ? "rounded-full" : "rounded-[28%]", name !== "facebook" && "ring-1 ring-white/10")} style={{ width: size, height: size, background: full ? "transparent" : bg }}><svg viewBox="0 0 24 24" width={full ? size : size * 0.62} height={full ? size : size * 0.62} fill={full ? bg : ink}><path d={BRAND_PATHS[name]} /></svg></span>; }
+/** A picture of a campaign, or its first letter when there is none. */
+export function Thumb({ asset, name, className }: { asset: string | null; name: string; className?: string }) { return asset ? <img src={`/api/assets/${asset}/file`} alt="" loading="lazy" className={cn("bg-elevated object-cover", className)} /> : <span aria-hidden className={cn("grid place-items-center bg-gradient-to-br from-ember/35 to-ember/5 font-bold text-ember-2", className)}>{name.trim().charAt(0).toUpperCase() || "T"}</span>; }
+export function Meter({ value, label, tone }: { value: number; label: string; tone?: "blue" | "green" }) { const v = Math.min(100, Math.max(0, value)); return <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v)} className="h-2.5 overflow-hidden rounded-full bg-white/12 [html[data-theme=light]_&]:bg-elevated"><div className="h-full rounded-full" style={{ width: `${v}%`, background: tone === "blue" ? "var(--s2)" : tone === "green" ? "var(--s3)" : "linear-gradient(90deg,#ff8a1f,#ff6a00)" }} /></div>; }

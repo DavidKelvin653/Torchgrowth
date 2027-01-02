@@ -125,10 +125,17 @@ async function rehearse(id: string, dump: string, want: Print): Promise<{ ok: bo
     const u = new URL(url); u.pathname = `/${name}`; const c = new pg.Client({ connectionString: u.toString() }); await c.connect();
     try { const bad = differs(want, await fingerprint(c as unknown as Queryable)); if (bad.length) throw new Error(`Put back into an empty database, ${bad.length} tables were different: ${bad.slice(0, 5).join(", ")}`); } finally { await c.end(); }
     return { ok: true, note: null };
-  } finally { await drop(name); await q(`UPDATE backups SET scratch_db=NULL WHERE id=$1`, [id]); }
+  } finally { await removeCopy(id, name); }
 }
 /** Only a name this file made and wrote down. */
-async function drop(name: string) { if (/^torch_backup_check_[0-9a-f]{16}$/.test(name)) await pool().query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch((e) => log("warn", "test database not removed", { err: (e as Error).message })); }
+async function drop(name: string): Promise<boolean> {
+  if (!/^torch_backup_check_[0-9a-f]{16}$/.test(name)) return true; let err = "";
+  // FORCE is refused while the database's own clean-up works in it. The plain form sends that one away by itself.
+  for (const force of [" WITH (FORCE)", "", "", ""]) try { await pool().query(`DROP DATABASE IF EXISTS ${name}${force}`); return true; } catch (e) { err = (e as Error).message; }
+  log("warn", "test database not removed", { err }); return false;
+}
+/** It is forgotten only when it is gone, because it holds a copy of everything. Otherwise the next backup tries again. */
+async function removeCopy(id: string, name: string) { if (await drop(name)) await q(`UPDATE backups SET scratch_db=NULL WHERE id=$1`, [id]); }
 
 // ---- one backup ----------------------------------------------------------------------------------------
 export type Backup = { id: string; started_at: Date; finished_at: Date | null; status: "running" | "ok" | "failed"; file_name: string | null; bytes: string | null; row_count: string | null; file_count: number | null; lost_files: number | null; restored: boolean; restore_note: string | null; here: boolean; away: boolean; away_note: string | null; problem: string | null };
@@ -137,7 +144,8 @@ const mb = (n: number) => `${Math.max(1, Math.round(n / 1024 ** 2)).toLocaleStri
 
 /** What a restart cut off. Its file was never finished and its test database is of no use. */
 async function cutOff() {
-  for (const b of await q<{ id: string; scratch_db: string | null }>(`UPDATE backups SET status='failed', finished_at=now(), problem='Torch was restarted during the backup' WHERE status='running' AND started_at < now() - interval '2 hours' RETURNING id, scratch_db`)) if (b.scratch_db) await drop(b.scratch_db);
+  await q(`UPDATE backups SET status='failed', finished_at=now(), problem='Torch was restarted during the backup' WHERE status='running' AND started_at < now() - interval '2 hours'`);
+  for (const b of await q<{ id: string; scratch_db: string }>(`SELECT id, scratch_db FROM backups WHERE status<>'running' AND scratch_db IS NOT NULL`)) await removeCopy(b.id, b.scratch_db);
 }
 export async function backUp(o: { rehearse?: boolean } = {}): Promise<Backup> {
   await cutOff();

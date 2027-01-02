@@ -150,3 +150,71 @@ body:has(.paper) * { visibility: hidden; }
 body:has(.paper) .paper, body:has(.paper) .paper * { visibility: visible; }
 .paper { position: absolute; top: 0; left: 0; width: 100%; margin: 0; }
 }
+
+/* Screens of the growth engine */
+html { --s1: #f26419; --s2: #3987e5; --s3: #199e70; --s4: #9085e9; --s5: #d55181; --s6: #7c8796; }
+.screen-head { position: relative; margin: -4px 0 0; }
+.screen-head::before { content: ""; position: absolute; z-index: -1; inset: -24px -16px -14px; pointer-events: none; background: radial-gradient(70% 130% at 62% 0%, rgba(255,106,39,.17), transparent 72%); }
+@media (min-width: 640px) { .screen-head::before { inset: -24px -24px -14px; } }
+.kpi > svg { color: #ff8a1f; filter: drop-shadow(0 0 10px rgba(255,106,39,.5)); }
+.screen-icon { color: #ff8a1f; filter: drop-shadow(0 0 12px rgba(255,106,39,.55)); }
+.screen-tab { display: inline-flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 9px; min-height: 44px; padding: 0 clamp(12px, 3.4vw, 22px); white-space: nowrap; font-size: 15px; font-weight: 500; color: color-mix(in srgb, var(--color-fg) 88%, transparent); border-radius: 10px; }
+.screen-tab { position: relative; }
+.screen-tab + .screen-tab:not([aria-current])::before { content: ""; position: absolute; left: 0; top: 13px; bottom: 13px; width: 1px; background: var(--color-line); }
+.screen-tab[aria-current] + .screen-tab::before { display: none; }
+.screen-tab:hover { color: var(--color-fg); background: rgba(255,106,39,.08); }
+.screen-tab[aria-current] { color: #fff; font-weight: 700; background: linear-gradient(180deg, #f26419, #c2410c); box-shadow: 0 0 20px -6px rgba(255,106,39,.9), inset 0 0 0 1px rgba(255,160,90,.55); }
+.kpi { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(255,255,255,.14); background: radial-gradient(90% 120% at 0% 0%, rgba(255,106,39,.10), transparent 60%), linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.01)), var(--color-surface); }
+.pill { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.pill-ok { color: #6ff0a4; border-color: rgba(61,220,132,.45); background: #0c3a20; }
+.pill-warn { color: #ffd27a; border-color: rgba(245,185,66,.5); background: #4a3208; }
+.pill-blue { color: #a9d2ff; border-color: rgba(74,163,245,.5); background: #123a66; }
+.pill-violet { color: #d9c0ff; border-color: rgba(167,121,233,.5); background: #46227a; }
+.pill-muted { color: #e8ebef; border-color: rgba(255,255,255,.22); background: #2b2f36; }
+.pick { appearance: none; min-height: 40px; max-width: 100%; padding: 0 36px 0 14px; font-size: 14px; color: var(--color-fg); border: 1px solid rgba(255,255,255,.18); border-radius: 10px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a6afbb' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 15px, var(--color-surface); }
+.pick option { background: var(--color-surface); color: var(--color-fg); }
+.rows { width: 100%; text-align: left; font-size: 14px; border-collapse: collapse; }
+.rows th { padding: 10px 12px; font-weight: 500; white-space: nowrap; color: color-mix(in srgb, var(--color-fg) 90%, transparent); }
+.rows td { padding: 9px 12px; white-space: nowrap; }
+@media (min-width: 1024px) and (max-width: 1535px) { .rows { font-size: 13px; } .rows th { padding: 9px 8px; } .rows td { padding: 8px 8px; } }
+.rows-dense th, .rows-dense td { padding-left: 6px; padding-right: 6px; }
+.rows .stick { position: sticky; right: 0; background: var(--color-surface); }
+.rows .stick:has([role="menu"]) { z-index: 30; }
+.rows tr { border-top: 1px solid var(--color-line); }
+.field-chip { display: inline-flex; align-items: center; gap: 9px; min-height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.04); font-size: 14px; }
+.field-chip-on { border-color: #ff8a1f; background: rgba(255,106,39,.15); }
+html[data-theme="light"] .kpi { border-color: var(--color-line); background: var(--color-surface); }
+html[data-theme="light"] .pick, html[data-theme="light"] .field-chip { border-color: var(--color-line); }
+html[data-theme="light"] .pill-blue { color: #0b4a86; background: #e0efff; } html[data-theme="light"] .pill-violet { color: #55259c; background: #efe6ff; } html[data-theme="light"] .pill-ok { color: #0b5c31; background: #dff5e8; } html[data-theme="light"] .pill-warn { color: #704900; background: #fdf0cf; } html[data-theme="light"] .pill-muted { color: #3b4048; border-color: var(--color-line); background: var(--color-elevated); }
+@media (prefers-color-scheme: light) {
+  html[data-theme="system"] .kpi { border-color: var(--color-line); background: var(--color-surface); }
+  html[data-theme="system"] .pick, html[data-theme="system"] .field-chip { border-color: var(--color-line); }
+  html[data-theme="system"] .pill-blue { color: #0b4a86; background: #e0efff; } html[data-theme="system"] .pill-violet { color: #55259c; background: #efe6ff; } html[data-theme="system"] .pill-ok { color: #0b5c31; background: #dff5e8; } html[data-theme="system"] .pill-warn { color: #704900; background: #fdf0cf; } html[data-theme="system"] .pill-muted { color: #3b4048; border-color: var(--color-line); background: var(--color-elevated); }
+}
+
+/* The picture of a workflow: dots behind it, one colour for each kind of step. */
+.flow { background-image: radial-gradient(rgba(255,255,255,.13) 1px, transparent 1.2px); background-size: 18px 18px; }
+html[data-theme=light] .flow { background-image: radial-gradient(rgba(0,0,0,.16) 1px, transparent 1.2px); }
+.flow-node { position: absolute; display: flex; align-items: center; gap: 9px; padding: 0 10px; border-radius: 11px; border: 1.5px solid var(--ink); background: color-mix(in srgb, var(--ink) 16%, var(--color-surface)); box-shadow: 0 0 18px -8px var(--ink); text-align: left; }
+.flow-node > svg { color: var(--ink); flex-shrink: 0; }
+a.flow-node:hover { background: color-mix(in srgb, var(--ink) 26%, var(--color-surface)); }
+input.switch { appearance: none; width: 42px; height: 24px; border-radius: 99px; background: #5b626c; position: relative; cursor: pointer; transition: background .15s; }
+input.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; }
+input.switch:checked { background: #f97316; }
+input.switch:checked::after { transform: translateX(18px); }
+input.switch:focus-visible { outline: 2px solid var(--color-ember); outline-offset: 2px; }
+@media (forced-colors: active) { input.switch { appearance: auto; } }
+
+/* Two knobs on one line. Only the knobs take a touch. */
+.range2 input { position: absolute; inset: 0; width: 100%; height: 32px; margin: 0; background: none; appearance: none; pointer-events: none; }
+.range2 input::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 26px; height: 26px; border-radius: 50%; border: 4px solid var(--color-ember); background: #fff; cursor: grab; }
+.range2 input::-moz-range-thumb { pointer-events: auto; width: 18px; height: 18px; border-radius: 50%; border: 4px solid var(--color-ember); background: #fff; cursor: grab; }
+.range2 input::-moz-range-track { background: none; }
+.range2 input:focus-visible { outline: none; }
+.range2 input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(255,106,39,.5); }
+.slide { appearance: none; width: 100%; height: 30px; background: none; cursor: pointer; }
+.slide::-webkit-slider-runnable-track { height: 8px; border-radius: 99px; background: linear-gradient(90deg, var(--color-ember) var(--at), color-mix(in srgb, var(--color-fg) 24%, transparent) var(--at)); }
+.slide::-moz-range-track { height: 8px; border-radius: 99px; background: linear-gradient(90deg, var(--color-ember) var(--at), color-mix(in srgb, var(--color-fg) 24%, transparent) var(--at)); }
+.slide::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -7px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); }
+.slide::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); }
+.slide:focus-visible { outline: 2px solid var(--color-ember); outline-offset: 2px; border-radius: 8px; }

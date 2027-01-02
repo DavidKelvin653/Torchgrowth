@@ -26,6 +26,10 @@ beforeEach(async () => { await q(`TRUNCATE backups, app_errors, alerts, alert_de
 afterAll(async () => { process.env.ASSET_ROOT = before; delete process.env.AGENT_CONNECT_ALLOW_LOCAL; resetEnvCache(); fs.rmSync(root, { recursive: true, force: true }); });
 
 describe("backups", () => {
+  it("removes a test copy that could not be removed earlier, and never another database", async () => {
+    const name = "torch_backup_check_00000000000000aa"; await pool().query(`DROP DATABASE IF EXISTS ${name}`); await pool().query(`CREATE DATABASE ${name}`); await q(`INSERT INTO backups(status, finished_at, scratch_db) VALUES ('ok', now(), $1), ('failed', now(), 'postgres')`, [name]);
+    await backUp({ rehearse: false }); expect(await q(`SELECT datname FROM pg_database WHERE datname IN ($1, 'postgres')`, [name])).toEqual([{ datname: "postgres" }]); expect(await q(`SELECT 1 FROM backups WHERE scratch_db IS NOT NULL`)).toEqual([]);
+  });
   it("hold every record and file, are tested, and open without Torch by the documented script", async () => {
     const a = await photo("first photo"), b = await photo("second, ₦5,000"); fs.mkdirSync(path.join(root, "inbox/x"), { recursive: true }); fs.writeFileSync(path.join(root, "inbox/x/voice"), "chat file");
     await q(`UPDATE system_settings SET value='{"stopped": false}' WHERE key='global_stop'`);

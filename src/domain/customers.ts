@@ -210,8 +210,8 @@ export function rulesText(r: SegmentRulesT): string {
 }
 /** Paid orders, paid invoices and orders of a connected store. Practice and refunded ones never count. */
 const BOUGHT = `(SELECT max(at) FROM (SELECT o.paid_at at FROM open_orders o WHERE o.contact_id=c.id AND NOT o.test AND o.status<>'cancelled' UNION ALL SELECT i.paid_at FROM invoices i WHERE i.contact_id=c.id AND i.kind='invoice' AND NOT i.test AND i.status='paid' UNION ALL SELECT s.occurred_at FROM commerce_orders s WHERE s.contact_id=c.id AND s.status='paid') b)`;
-export async function segmentContacts(workspaceId: string, raw: unknown, limit = 5000, c?: Queryable) {
-  const r = SegmentRules.parse(raw);
+export async function segmentContacts(workspaceId: string, raw: unknown, limit = 5000, c?: Queryable, /** Looks at this one person only. */ only?: string) {
+  const r = SegmentRules.parse(raw), one = only ? ` AND c.id='${z.string().uuid().parse(only)}'` : "";
   const days = (n: number) => `now() - make_interval(days => ${Math.trunc(n)})`; // checked numbers from the schema above
   // Who was born on 29 February is greeted on the 28th in other years.
   const here = `(SELECT now() AT TIME ZONE w.timezone FROM workspaces w WHERE w.id=c.workspace_id)`, day = r.birthdayOn === "today" ? `to_char(${here},'MM-DD')` : `'${r.birthdayOn}'`;
@@ -219,7 +219,7 @@ export async function segmentContacts(workspaceId: string, raw: unknown, limit =
   const consentJoin = r.consent ? `AND EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (channel, purpose) status FROM consents k WHERE k.contact_id=c.id AND k.channel=$7 AND k.purpose=$8 ORDER BY channel, purpose, recorded_at DESC) s WHERE s.status='granted')
      AND NOT EXISTS (SELECT 1 FROM suppressions x WHERE x.workspace_id=c.workspace_id AND x.channel=$7 AND x.address = CASE WHEN $7='email' THEN c.email ELSE c.phone END)` : "";
   return q<ContactRow>(`SELECT c.* FROM contacts c WHERE c.workspace_id=$1 AND ($2::text[] IS NULL OR c.lifecycle = ANY($2)) AND ($3::text[] IS NULL OR c.tags && $3) AND c.score >= $4
-      AND ($5::int IS NULL OR c.last_activity_at > now() - make_interval(days => $5)) AND ($6::int IS NULL OR COALESCE(c.last_activity_at, c.created_at) < now() - make_interval(days => $6))${bought} ${consentJoin}
+      AND ($5::int IS NULL OR c.last_activity_at > now() - make_interval(days => $5)) AND ($6::int IS NULL OR COALESCE(c.last_activity_at, c.created_at) < now() - make_interval(days => $6))${bought} ${consentJoin}${one}
       ORDER BY c.score DESC LIMIT ${Math.min(limit, 20000)}`,
     [workspaceId, r.lifecycle ?? null, r.tagsAny ?? null, r.minScore ?? -1000, r.activeWithinDays ?? null, r.inactiveForDays ?? null, ...(r.consent ? [r.consent.channel, r.consent.purpose] : [])], c as never);
 }

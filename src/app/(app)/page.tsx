@@ -14,10 +14,10 @@ import { Arena, type ArenaData } from "./_arena/arena";
 export const metadata = { title: "Arena" };
 
 /** Torch Arena: the chat-first home. All data is real; nothing is generated until the owner sends a message. */
-export default async function ArenaPage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
+export default async function ArenaPage({ searchParams }: { searchParams: Promise<{ c?: string; ask?: string }> }) {
   const { ws, user } = await requireWs();
   const sp = await searchParams, { on, studio } = await currentStudio(user.id);
-  if (on && !studio && !sp.c) return <StudioChoice name={ws.name} />;
+  if (on && !studio && !sp.c && !sp.ask) return <StudioChoice name={ws.name} />;
   const conversations = await listConversations(ws.id);
   const selectedId = sp.c && /^[0-9a-f-]{36}$/.test(sp.c) && conversations.some((c) => c.id === sp.c) ? sp.c : null;
   const current = selectedId ? await getConversation(ws.id, selectedId) : null;
@@ -52,7 +52,7 @@ export default async function ArenaPage({ searchParams }: { searchParams: Promis
     tz: ws.timezone,
     models: (await catalogue(ws.id).catch(() => [])).map((c) => ({ ref: c.ref, label: `${c.label}${c.vision ? " · images" : ""}${c.builtin ? " · built-in" : ""}`, tier: c.tier })),
     toolLabels: Object.fromEntries(Object.values(TOOLS).map((t) => [t.id, t.title])),
-    workspaceName: ws.name,
+    workspaceName: ws.name, ask: sp.ask?.slice(0, 600) ?? null,
     aiReady: providers.some((p) => p.enabled),
     preferredProvider: providers.find((p) => p.enabled)?.label ?? null,
     conversations: conversations.map((c) => ({ id: c.id, title: c.title, updatedAt: c.updated_at.toISOString(), lastAgent: c.last_agent, messages: c.messages })),

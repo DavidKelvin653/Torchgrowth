@@ -6,12 +6,12 @@ import { Form, ErrorText, useAction, useApi } from "@/components/client";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function CampaignForm({ tz, connections, products }: { tz: string; connections: { id: string; name: string }[]; products: { id: string; name: string }[] }) {
+export function CampaignForm({ tz, connections, products, start }: { /** From a template. */ start?: { name: string; goal: string; weekdays: number[]; time: string; days: number | null }; tz: string; connections: { id: string; name: string }[]; products: { id: string; name: string }[] }) {
   const api = useApi();
   const router = useRouter();
   const { run, busy, error } = useAction();
   const today = new Date().toISOString().slice(0, 10);
-  const [f, setF] = useState({ name: "Money Mechanics daily", goal: "", connectionId: connections[0]?.id ?? "", productIds: products.map((p) => p.id), weekdays: [1, 2, 3, 4, 5, 6, 7], localTime: "09:00", timezone: tz, startsOn: today, endsOn: "", approvalMode: "MANUAL", image: true });
+  const [f, setF] = useState({ name: start?.name ?? "", goal: start?.goal ?? "", connectionId: connections[0]?.id ?? "", productIds: products.map((p) => p.id), weekdays: start?.weekdays ?? [1, 2, 3, 4, 5, 6, 7], localTime: start?.time ?? "09:00", timezone: tz, startsOn: today, endsOn: start?.days ? new Date(Date.parse(today) + (start.days - 1) * 864e5).toISOString().slice(0, 10) : "", approvalMode: "MANUAL", image: true });
   const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
   if (!connections.length || !products.length) return <Card><p>You need at least one connected account and one product first.</p></Card>;
   return (
@@ -21,7 +21,7 @@ export function CampaignForm({ tz, connections, products }: { tz: string; connec
         router.push(`/campaigns/${r.id}`);
       }, { refresh: false }); }}>
         <div className="sm:col-span-2"><label className="label" htmlFor="cn">Name</label><input id="cn" className="input" required maxLength={120} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-        <div className="sm:col-span-2"><label className="label" htmlFor="cg">Goal (for your reference)</label><input id="cg" className="input" maxLength={300} value={f.goal} onChange={(e) => setF({ ...f, goal: e.target.value })} placeholder="Promote the Money Mechanics books and masterclass" /></div>
+        <div className="sm:col-span-2"><label className="label" htmlFor="cg">Goal (for your reference)</label><input id="cg" className="input" maxLength={300} value={f.goal} onChange={(e) => setF({ ...f, goal: e.target.value })} placeholder="Make our new menu known" /></div>
         <div className="sm:col-span-2"><label className="label" htmlFor="ca">Publish to account</label><select id="ca" className="input" value={f.connectionId} onChange={(e) => setF({ ...f, connectionId: e.target.value })}>{connections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
         <fieldset className="sm:col-span-2"><legend className="label">Products to rotate</legend>
           <div className="flex flex-wrap gap-2">{products.map((p) => <label key={p.id} className="flex min-h-11 items-center gap-2 rounded-[10px] border border-line px-3 text-sm"><input type="checkbox" className="size-5 accent-[#FF6A27]" checked={f.productIds.includes(p.id)} onChange={() => setF({ ...f, productIds: toggle(f.productIds, p.id) })} />{p.name}</label>)}</div></fieldset>
