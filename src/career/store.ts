@@ -1,5 +1,7 @@
 import { DateTime } from "luxon";
 import type { PoolClient } from "pg";
+import { checkedFor } from "@/network/network";
+import { masked } from "@/lib/private-data";
 import { z } from "zod";
 import { sha256Hex, randomToken } from "@/lib/crypto";
 import { q, q1, tx } from "@/lib/db";
@@ -54,7 +56,7 @@ const ProfileIn = z.object({ name: s(120), headline: s(200), about: s(2000), ema
 const ItemIn = z.object({ id: Id.optional(), kind: z.enum(["project", "work", "education", "certificate", "volunteering"]), title: s(160).min(1, "Give it a name"), org: opt(160), from: month, to: month, problem: opt(2000), did: opt(4000), proof: opt(2000), hard: opt(2000), improve: opt(2000), tools: words.default([]), link: link(500), source: z.enum(["typed", "pasted", "link"]).default("typed"), sure: z.boolean(), cleared: z.boolean() }).strict().refine((i) => !i.from || !i.to || i.from <= i.to, { message: "The end is before the start", path: ["to"] });
 const JobIn = z.object({ id: Id.optional(), kind: z.enum(["job", "internship", "scholarship", "freelance", "mentoring"]).default("job"), title: s(200).min(1, "What is the role called?"), org: opt(200), place: opt(200), mode: z.enum(["remote", "hybrid", "onsite"]).nullish().transform((v) => v ?? null), pay: opt(200), eligible: opt(500), link: link(1000), body: opt(20000), closesOn: day, notes: opt(4000), read: z.boolean().default(false) }).strict();
 const CvIn = z.object({ name: s(120), headline: s(200), about: s(2000), contact: z.array(s(300)).max(8).transform((a) => a.filter(Boolean)), skills: words, sections: z.array(z.object({ title: s(60), entries: z.array(z.object({ title: s(200), sub: s(200), when: s(60), lines: z.array(s(500)).max(12).transform((a) => a.filter(Boolean)) }).strict()).max(30) }).strict()).max(8) }).strict();
-const FIELDS = ["about", "skills", "certificates", "email", "phone", "links"] as const;
+const FIELDS = ["about", "skills", "checked", "certificates", "email", "phone", "links"] as const;
 const MAX = { career_items: 100, career_jobs: 300, career_cvs: 50, career_drafts: 200, career_people: 300, career_shares: 50 } as const;
 const none = { ok: true as const };
 
@@ -133,7 +135,7 @@ export async function change(user: string, tz: string, op: string, b: Record<str
       }
       case "practice.remove": await one(`DELETE FROM career_practice WHERE user_id=$1 AND id=$2 RETURNING id`, [Id.parse(b.id)], "Answer"); return none;
       case "share.make": {
-        await room("career_shares"); const i = z.object({ recipient: s(120).min(1, "Who is it for?"), fields: z.array(z.enum(FIELDS)).max(6), items: z.array(Id).max(20), days: z.union([z.literal(7), z.literal(30), z.literal(90)]) }).strict().parse(b), ok = await q<{ id: string }>(`SELECT id FROM career_items WHERE user_id=$1 AND id=ANY($2) AND confirmed_at IS NOT NULL AND cleared`, [user, i.items], c);
+        await room("career_shares"); const i = z.object({ recipient: s(120).min(1, "Who is it for?"), fields: z.array(z.enum(FIELDS)).max(7), items: z.array(Id).max(20), days: z.union([z.literal(7), z.literal(30), z.literal(90)]) }).strict().parse(b), ok = await q<{ id: string }>(`SELECT id FROM career_items WHERE user_id=$1 AND id=ANY($2) AND confirmed_at IS NOT NULL AND cleared`, [user, i.items], c);
         if (ok.length !== new Set(i.items).size) throw new AppError("NOT_CLEARED", "You can only share work that you confirmed and may show", 422); if (!ok.length && !i.fields.includes("about") && !i.fields.includes("skills")) throw new AppError("EMPTY", "Choose something to show", 422);
         const token = randomToken(32); await q(`INSERT INTO career_shares(user_id, token_hash, recipient, fields, items, expires_at) VALUES ($1,$2,$3,$4,$5,$6)`, [user, sha256Hex(token), i.recipient, i.fields, ok.map((x) => x.id), DateTime.fromJSDate(now).plus({ days: i.days }).toJSDate()], c); return { url: `${env().APP_BASE_URL.replace(/\/$/, "")}/c/${token}` };
       }
@@ -170,7 +172,8 @@ export async function checkJobs(get?: Get, limit = 40) {
   for (const j of due) await checkJob(j.user_id, j.id, get).catch(() => undefined); return due.length;
 }
 
-export type Shared = { name: string; headline: string; about: string | null; skills: { name: string; state: string }[]; items: Item[]; contact: string[]; recipient: string; expires: string };
+const dayOf = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+export type Shared = { name: string; headline: string; about: string | null; skills: { name: string; state: string; seen?: string }[]; items: Item[]; contact: string[]; recipient: string; expires: string };
 /** What a link shows now. Read fresh each time, so that taking something back works at once. */
 export async function openShare(token: string, count = true): Promise<Shared | null> {
   if (!/^[\w-]{20,100}$/.test(token)) return null;
@@ -178,5 +181,7 @@ export async function openShare(token: string, count = true): Promise<Shared | n
   const me = r && (await careerRow(r.user_id)); if (!r || !me) return null; const f = new Set(r.fields), p = me.profile;
   const items = await q<Item>(`SELECT ${I} FROM career_items WHERE user_id=$1 AND confirmed_at IS NOT NULL AND cleared AND (id=ANY($2) OR ($3 AND kind='certificate')) ORDER BY COALESCE(to_month, from_month) DESC NULLS FIRST`, [r.user_id, r.items, f.has("certificates")]), shown = new Set(items.map((i) => i.id));
   const skills = f.has("skills") ? (await q<Skill>(`SELECT name, level, item_id FROM career_skills WHERE user_id=$1 AND level='can' ORDER BY item_id IS NULL, lower(name)`, [r.user_id])).map((k) => ({ name: k.name, state: k.item_id && shown.has(k.item_id) ? `Evidence attached: ${items.find((i) => i.id === k.item_id)!.title}` : "Self-reported" })) : [];
-  return { name: p.name, headline: p.headline, about: f.has("about") ? p.about : null, skills, items, contact: [f.has("email") ? p.email : "", f.has("phone") ? p.phone : "", ...(f.has("links") ? p.links : [])].filter(Boolean), recipient: r.recipient, expires: r.expires_at };
+  // Who looked is not named: the reviewer agreed to be read by members, not by everybody who gets a link.
+  const seen = f.has("checked") && skills.length ? await checkedFor(r.user_id) : [];
+  return { name: p.name, headline: p.headline, about: f.has("about") ? p.about : null, skills: skills.map((k) => { const x = seen.find((y) => y.skill.toLowerCase() === k.name.toLowerCase()); return x ? { ...k, seen: `Another member of Torch looked at: ${masked(x.looked)}, on ${dayOf(x.on)}. Until ${dayOf(x.until)}.` } : k; }), items, contact: [f.has("email") ? p.email : "", f.has("phone") ? p.phone : "", ...(f.has("links") ? p.links : [])].filter(Boolean), recipient: r.recipient, expires: r.expires_at };
 }

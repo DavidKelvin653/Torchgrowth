@@ -306,3 +306,9 @@ Next: commission and instalments, a People department once there are real tools 
 - **Working**: all of it, without a model and without a message outside Torch. **Simulated only**: the members in the tests. **Planned**: see "Not done" in `docs/studios.md`.
 - **Before opening it**: terms of use, and somebody who checks every day.
 - **Next task**: what is left of `docs/studios-spec.md` needs the owner (accounts, signed partners, a native app, budget for rewards). Choose later work with them.
+
+## Three small gaps closed, and a plan for the pilot (2 Jan 2027, branch `business-builder`)
+- **Files** `src/listen/spent.ts` with `listen/spent.tsx` (ops `spent.add`, `spent.remove`), **migration** 076 (one table, undo line at its top); `src/network/meetings.ts`, `network/soon.tsx`, `/api/network/meeting` (calendar file); `checkedFor` in `network.ts`, field `checked` in `career/store.ts`; `docs/pilot.md`.
+- **Rules to keep**: a meeting is personal, so it never goes into `notifications`, which a whole business reads. A career link never names who looked at a skill.
+- **Working**: all three, without a model. **Simulated only**: people in tests, and the calendar file has not been opened on a real phone. **Planned**: nothing new.
+- **Next task**: the release (`docs/production-release.md`, waits for the private repository and its two secrets), then `docs/pilot.md`.

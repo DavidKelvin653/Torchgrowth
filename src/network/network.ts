@@ -39,6 +39,8 @@ export async function network(user: string, now = new Date()): Promise<Net> {
     mine: mine.map((l) => ({ ...l, over: l.closes_on < today, people: live.includes(l) ? people.filter((p) => !had.has(`${l.id}:${p.id}`)).map((p) => ({ p, why: fit(l, p), w: weight(l, p) })).filter((x) => x.why).sort((a, b) => b.w - a.w).slice(0, 10).map(({ p, why }) => ({ id: p.id, name: p.name, headline: p.headline, about: p.about, place: p.place, available: p.available, skills: p.skills, why: why!, checked: checked.get(p.id) ?? [] })) : [] })) };
 }
 /** How many people wait for an answer, for the morning briefing. */
+/** Skills of this person that a member looked at, for the person's own career link. Nothing while the network or this part is closed, or the person is suspended or gone. */
+export const checkedFor = async (user: string): Promise<Checked[]> => { if (!(await flags()).reviews) return []; const m = await q1<{ id: string }>(`SELECT id FROM network_members WHERE user_id=$1 AND suspended_at IS NULL AND left_at IS NULL`, [user]); return m ? ((await checkedOf([m.id])).get(m.id) ?? []) : []; };
 export const waiting = async (user: string) => ((await flags()).members ? (await q1<{ n: number }>(`SELECT count(*)::int n FROM network_intros i JOIN network_members m ON m.id=i.to_id JOIN network_members f ON f.id=i.from_id JOIN network_listings l ON l.id=i.listing_id WHERE m.user_id=$1 AND i.state='asked' AND f.suspended_at IS NULL AND l.state='open' AND l.closes_on >= (now() AT TIME ZONE 'utc')::date AND ${NOT_BLOCKED("i.from_id", "i.to_id")}`, [user]))!.n : 0);
 
 const kinds = Object.keys(KINDS) as [Kind];

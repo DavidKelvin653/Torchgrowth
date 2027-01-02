@@ -218,3 +218,12 @@ describe("the week, and when Torch says something", () => {
     expect([isQuiet(23, 21, 7), isQuiet(7, 21, 7), isQuiet(13, 12, 14), isQuiet(3, 5, 5)]).toEqual([true, false, true, false]);
   });
 });
+
+describe("what a mission took", () => {
+  it("keeps hours and money apart, adds each currency for itself, and refuses what cannot be", async () => {
+    const go = (b: object) => change(ws, owner, "spent.add", { id: mission, on: TODAY, note: "", ...b }, { now }), see = async () => (await listenView(ws, mission, now)).report!.spent; expect(await see()).toEqual({ minutes: 0, money: [], rows: [] });
+    await go({ kind: "work", hours: 1, minutes: 45 }); await go({ kind: "work", hours: 0.5, minutes: 0, note: "Wrote two answers" }); await go({ kind: "money", amount: "5,000", currency: "NGN" }); await go({ kind: "money", amount: "2.50", currency: "USD" }); expect(await see()).toMatchObject({ minutes: 135, money: ["₦5,000", "$2.50"] });
+    await expect(go({ kind: "work", hours: 0, minutes: 0 })).rejects.toThrow(/one minute/); await expect(go({ kind: "work", hours: 25, minutes: 0 })).rejects.toThrow(/24 hours/); await expect(go({ kind: "money", amount: "-5", currency: "NGN" })).rejects.toThrow(/amount/); await expect(go({ kind: "work", hours: 1, minutes: 0, on: "2027-01-11" })).rejects.toThrow(/not come/);
+    const row = (await see()).rows[0]!.id; await expect(change(other, owner, "spent.remove", { id: row }, { now })).rejects.toThrow(/not found/i); await expect(change(other, owner, "spent.add", { id: mission, on: TODAY, kind: "work", hours: 1, minutes: 0 }, { now })).rejects.toThrow(/not found/i); await change(ws, owner, "spent.remove", { id: row }, { now }); expect((await see()).rows).toHaveLength(3); expect(await q(`SELECT 1 FROM expenses`)).toEqual([]);
+  });
+});

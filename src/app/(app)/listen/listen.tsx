@@ -7,6 +7,7 @@ import { FACTOR, LABELS, WEIGHT, type Label } from "@/listen/rules";
 import type { Card, PlaceRow, Signal, View } from "@/listen/listen";
 import { Answer } from "./answer";
 import { Compare, Notices, Week } from "./compare";
+import { SpentOn } from "./spent";
 import { Measure } from "./measure";
 import { MissionForm } from "./mission";
 import { useListen, type Done } from "./op";
@@ -21,7 +22,7 @@ export function Listen({ v, view, can, today }: { v: View; view: string; can: Ca
   return <div inert={!ready} className="mt-6">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><p className="min-w-0 flex-1 basis-60">{m.objective}</p>{m.simulated ? <Badge tone="warn">Made-up example</Badge> : m.state !== "active" && <Badge tone="warn">{m.state === "paused" ? "Paused" : "Ended"}</Badge>}</div>
     {v.missions.length > 1 && <label className="mt-3 block"><span className="label">Mission</span><select className="input" value={m.id} onChange={(e) => c.router.push(`/listen?m=${e.target.value}`)}>{v.missions.map((x) => <option key={x.id} value={x.id}>{x.simulated ? "Example: " : ""}{x.objective.slice(0, 70)}{x.state === "ended" ? " (ended)" : ""}</option>)}</select></label>}
-    {view === "places" ? <Places places={v.places} can={can} fixed={m.simulated} /> : view === "results" ? <Results v={v} can={can} /> : view === "mission" ? <Settings v={v} can={can} /> : <Today v={v} can={can} today={today} />}
+    {view === "places" ? <Places places={v.places} can={can} fixed={m.simulated} /> : view === "results" ? <Results v={v} can={can} today={today} /> : view === "mission" ? <Settings v={v} can={can} /> : <Today v={v} can={can} today={today} />}
   </div>;
 }
 
@@ -67,10 +68,10 @@ function PlaceForm({ p, can }: { p: PlaceRow; can: Can }) {
 function Places({ places, can, fixed }: { places: PlaceRow[]; can: Can; fixed: boolean }) {
   return places.length ? <ul className="mt-6 divide-y divide-line border-y border-line">{places.map((p) => <li key={p.id} className="py-4"><p className="font-medium break-words">{p.name}</p><p className="text-sm text-muted">{[REPLIES[p.replies], p.checked_at && `checked on ${date(p.checked_at)}`, p.last_ok && `last read on ${date(p.last_ok)}`, p.last_problem && `could not be read on ${date(p.problem_at!)}: ${p.last_problem}`].filter(Boolean).join(", ")}</p>{!fixed && <PlaceForm key={`${p.replies}${p.rules_url}`} p={p} can={can} />}</li>)}</ul> : <p className="mt-6 text-muted">Places appear here with the first thing you add.</p>;
 }
-function Results({ v, can }: { v: View; can: Can }) {
+function Results({ v, can, today }: { v: View; can: Can; today: string }) {
   const r = v.report!, rows: [string, number][] = [["Read", r.signals], ["Cards", r.cards], ["Answers approved", r.approved], ["Answers refused", r.rejected], ["Posted, as you said", r.posted], ["Not sure whether posted", r.unsure], ["Left alone on purpose", r.left]];
   return <div className="mt-6">{v.mission!.simulated && <p className="mb-5 border-l-2 border-warn pl-4">Everything in this report is made up.</p>}{!v.mission!.simulated && <Week w={r.week} />}{!v.mission!.simulated && <h2 className="mb-2 mt-8 text-lg font-semibold">Since the beginning</h2>}<dl className="divide-y divide-line border-y border-line">{rows.map(([l, n]) => <div key={l} className="flex justify-between gap-4 py-2.5"><dt>{l}</dt><dd className="font-semibold tabular-nums">{n}</dd></div>)}</dl>
-    {!v.mission!.simulated && <><Measure m={v.mission!} r={r.measured} can={can} /><Compare m={v.mission!} tests={r.tests} can={can} /></>}
+    {!v.mission!.simulated && <><Measure m={v.mission!} r={r.measured} can={can} /><Compare m={v.mission!} tests={r.tests} can={can} /><SpentOn id={v.mission!.id} s={r.spent} can={can} today={today} /></>}
     <h2 className="mt-8 text-lg font-semibold">Your own numbers</h2>{r.numbers.length ? <ul className="mt-2 divide-y divide-line border-y border-line">{r.numbers.map((n, i) => <li key={i} className="py-3"><p className="font-medium">{n.title || "Numbers"}</p><p className="text-sm text-muted">{n.visitors === null ? "Visitors unknown" : `${n.visitors} visitors`}, {n.activated === null ? "successes unknown" : `${n.activated} of them reached the goal`}. {n.rate === null ? "No rate can be worked out." : `That is ${(n.rate * 100).toFixed(1).replace(/\.0$/, "")}%.`} Typed in by you, not measured by Torch.</p></li>)}</ul> : <p className="mt-1 text-muted">None yet. Torch does not guess them.</p>}
     <h2 className="mt-8 text-lg font-semibold">What is missing</h2>{v.gaps.length ? <ul className="mt-2 list-disc space-y-1 pl-5">{v.gaps.map((g) => <li key={g}>{g}</li>)}</ul> : <p className="mt-1 text-muted">Nothing known.</p>}{v.mission!.simulated && r.best && <><h2 className="mt-8 text-lg font-semibold">Look at next</h2><p className="mt-1">{r.best}</p></>}</div>;
 }

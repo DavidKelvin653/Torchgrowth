@@ -2,8 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { q, q1 } from "@/lib/db";
 import { groupOp, groupsFor } from "@/network/groups";
 import { change, flags, moderate, network, queue, setFlags } from "@/network/network";
+import { meetingFile, meetingsOf, soonMeetings } from "@/network/meetings";
+import { change as career, openShare } from "@/career/store";
 import { checkedOf, given, reviewOp, skillsFor } from "@/network/reviews";
-import { resetDb, seedOwner } from "../helpers";
+import { brief } from "@/rise/brief";
+import { resetDb, seedOwner, seedWorkspace } from "../helpers";
 
 let ada: string, bola: string, chi: string, boss: string;
 const person = async (name: string, o: object = {}) => { const id = (await q1<{ id: string }>(`INSERT INTO users(email, password_hash, role) VALUES ($1,'x','member') RETURNING id`, [`${name.toLowerCase()}@secret.test`]))!.id; await change(id, "join", { name, adult: true, ...o }); return id; };
@@ -48,6 +51,21 @@ describe("meetings", () => {
     await expect(groupOp(ada, "event.save", meet(g, { starts: "2020-01-01T10:00" }))).rejects.toThrow(/180 days/); await expect(groupOp(ada, "event.save", meet(g, { zone: "Mars/Base" }))).rejects.toThrow(); await q(`UPDATE network_events SET starts_at=now()-interval '1 hour'`); await expect(groupOp(ada, "event.go", { id: w.id, go: true })).rejects.toThrow(/not found/i); await q(`UPDATE network_events SET starts_at=now()+interval '1 day'`); await groupOp(bola, "group.leave", { id: g }); expect((await see(ada, g)).one!.events[0]!.state).toBe("cancelled");
   });
 });
+describe("reminders of meetings", () => {
+  const LAGOS = "Africa/Lagos";
+  it("only the one who comes is reminded, today or tomorrow, and is told when it does not take place", async () => {
+    const g = await group(); await inside(g, bola, chi); await groupOp(ada, "event.save", meet(g)); const e = (await see(bola, g)).one!.events[0]!, at = new Date(e.starts_at), before = (h: number) => new Date(at.getTime() - h * 3600_000); expect(await meetingsOf(bola)).toEqual([]); await groupOp(bola, "event.go", { id: e.id, go: true });
+    expect(await soonMeetings(bola, LAGOS, before(60))).toEqual([]); expect(await soonMeetings(bola, LAGOS, before(24))).toMatchObject([{ when: "tomorrow at 18:00", on: true }]); expect(await soonMeetings(bola, LAGOS, before(2))).toMatchObject([{ when: "today at 18:00" }]); expect(await soonMeetings(bola, LAGOS, new Date(at.getTime() + 1))).toEqual([]); expect(await meetingsOf(chi)).toEqual([]);
+    await setFlags({ members: true, groups: true }); expect(await meetingsOf(bola)).toEqual([]); await setFlags({ members: true, groups: true, events: true }); await groupOp(ada, "event.cancel", { id: e.id }); expect(await meetingsOf(bola)).toMatchObject([{ on: false, cancelled: true }]); await q(`UPDATE network_events SET state='suspended'`); expect(await meetingsOf(bola)).toMatchObject([{ on: false, cancelled: false }]); await groupOp(bola, "group.leave", { id: g }); expect(await meetingsOf(bola)).toEqual([]);
+  });
+  it("the briefing says it to the one who comes, and the shared notices of a business never do", async () => {
+    const g = await group(); await inside(g, bola); await groupOp(ada, "event.save", meet(g)); const e = (await see(bola, g)).one!.events[0]!; await groupOp(bola, "event.go", { id: e.id, go: true }); const w = await seedWorkspace(boss), at = new Date(new Date(e.starts_at).getTime() - 3 * 3600_000), says = async (u: string) => JSON.stringify((await brief({ id: w, timezone: LAGOS } as Parameters<typeof brief>[0], u, ["career"], at)).points);
+    expect(await says(bola)).toContain("You said you come to “Portfolio evening” today at 18:00, Yaba."); expect(await says(bola)).not.toContain("Allen"); expect(await says(chi)).toBe("[]"); await groupOp(ada, "event.cancel", { id: e.id }); expect(await says(bola)).toContain("was cancelled"); expect(await q(`SELECT 1 FROM notifications`)).toEqual([]);
+  });
+  it("the calendar file cannot be broken by what somebody typed", () => {
+    const f = meetingFile({ id: "x", group: "g", name: "G", title: "Evening; part 1, è\r\nBEGIN:VEVENT", starts: "2027-01-10T17:00:00Z", place: "Yaba", how: "á".repeat(200), on: true, cancelled: false }, "https://t.test/network"), lines = f.split("\r\n"); expect(lines.every((l) => Buffer.byteLength(l) <= 75)).toBe(true); expect(lines.filter((l) => l === "BEGIN:VEVENT")).toHaveLength(1); expect(f).toContain("SUMMARY:Evening\\; part 1\\, è\\nBEGIN:VEVENT"); expect(f).toContain("DTSTART:20270110T170000Z"); expect(f.replaceAll("\r\n ", "")).toContain("á".repeat(200));
+  });
+});
 describe("T32: a skill is looked at by a person, or it is only what somebody says", () => {
   const PROOF = "Two logos for bakeries: https://bola.test/work", looker = async () => { await reviewOp(ada, "review.offer", { skills: ["graphic design"], why: "Ten years as a designer in Lagos." }); await moderate(boss, "reviewer.yes", { id: await id(ada) }); }, asked = async () => { await reviewOp(bola, "review.ask", { skill: "Graphic design", proof: PROOF }); return (await q1<{ id: string }>(`SELECT id FROM network_reviews WHERE state='asked'`))!.id; };
   const yes = (r: string, o: object = {}) => reviewOp(ada, "review.decide", { id: r, yes: true, looked: "Two finished logos", apart: true, ...o }), shown = async () => (await checkedOf([await id(bola)])).get(await id(bola));
@@ -62,6 +80,11 @@ describe("T32: a skill is looked at by a person, or it is only what somebody say
     const r = (await given(await id(ada)))[0]!.id; await expect(reviewOp(chi, "review.revoke", { id: r, why: "No reason" })).rejects.toThrow(/not found/i); await reviewOp(ada, "review.revoke", { id: r, why: "The logos were made by somebody else." }); expect(await shown()).toBeUndefined();
     await reviewOp(bola, "review.object", { id: r, why: "I made them myself." }); await expect(reviewOp(bola, "review.object", { id: r, why: "Again" })).rejects.toThrow(/not found/i); expect((await queue()).objections[0]).toMatchObject({ name: "Bola", by: "Ada" }); await moderate(boss, "objection.again", { id: r }); expect((await skillsFor(await me(ada))).todo).toEqual([]); await expect(yes(r)).rejects.toThrow(/not found/i);
     await reviewOp(chi, "review.offer", { skills: ["Graphic design"], why: "I teach design at a school." }); await moderate(boss, "reviewer.yes", { id: await id(chi) }); await reviewOp(chi, "review.decide", { id: r, yes: false, looked: "The same logos", why: "Show the sketches too.", apart: true }); expect((await skillsFor(await me(bola))).mine[0]).toMatchObject({ state: "no", by: "Chi", why: "Show the sketches too." }); expect(await shown()).toBeUndefined();
+  });
+  it("the person may put it on a career link: without the name of who looked, and gone when it is taken back", async () => {
+    await looker(); await yes(await asked()); const c = (op: string, b: object = {}) => career(bola, "Africa/Lagos", op, b as Record<string, unknown>); await c("start", { goal: "work", roleKey: "web" }); await c("profile", { name: "Bola", headline: "", about: "", email: "", phone: "", links: [] }); await c("skill", { name: "graphic design", level: "can" }); await c("skill", { name: "Git", level: "can" });
+    const link = async (fields: string[]) => (await c("share.make", { recipient: "Ada", fields, items: [], days: 7 }) as { url: string }).url.split("/c/")[1]!, plain = (await openShare(await link(["skills"])))!; expect(plain.skills.every((k) => !k.seen)).toBe(true); const t = await link(["skills", "checked"]), s = (await openShare(t))!; expect(s.skills.find((k) => k.name === "graphic design")!.seen).toMatch(/Another member of Torch looked at: Two finished logos/); expect(s.skills.find((k) => k.name === "Git")!.seen).toBeUndefined(); expect(JSON.stringify(s.skills)).not.toMatch(/by Ada|ada@secret|bola\.test/);
+    await reviewOp(ada, "review.revoke", { id: (await given(await id(ada)))[0]!.id, why: "It was not theirs." }); expect((await openShare(t))!.skills.every((k) => !k.seen)).toBe(true);
   });
   it("nobody judges somebody they blocked or were introduced to, and leaving empties it", async () => {
     await looker(); const r = await asked(); await q(`INSERT INTO network_listings(member_id, kind, title, body, pay, closes_on, state) VALUES ($1,'project','t','b','unpaid',current_date + 5,'open')`, [await id(ada)]); await q(`INSERT INTO network_intros(listing_id, from_id, to_id, message, from_contact, to_contact, state) SELECT id, $1, $2, 'x', 'x', 'y', 'accepted' FROM network_listings`, [await id(bola), await id(ada)]); await expect(yes(r)).rejects.toThrow(/not found/i); await q(`DELETE FROM network_intros`); await q(`INSERT INTO network_blocks VALUES ($1,$2)`, [await id(bola), await id(ada)]); await expect(yes(r)).rejects.toThrow(/not found/i); await q(`DELETE FROM network_blocks`);

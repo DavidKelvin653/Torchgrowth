@@ -6,7 +6,7 @@ import { requireWs } from "@/lib/page";
 import { atLeast } from "@/lib/roles";
 import { currentStudio } from "@/domain/studios";
 import { view } from "@/career/store";
-import { flags } from "@/network/network";
+import { checkedFor, flags } from "@/network/network";
 import { Benefits } from "./benefits";
 import { Cvs } from "./cv";
 import { Jobs } from "./jobs";
@@ -30,7 +30,7 @@ export default async function Career({ searchParams }: { searchParams: Promise<{
   return <div className="max-w-3xl"><PageHeader title="Your career" subtitle={note} />
     <ViewTabs label="Career views" base="/career" tabs={VIEWS} view={v} />
     <div className="mt-8">
-      {v === "find" ? <Find me={me} /> : v === "you" ? <You me={me} /> : v === "cv" ? <Cvs me={me} /> : v === "jobs" ? <Jobs key={sp.j ?? ""} me={me} open={sp.j ?? null} /> : v === "people" ? <People me={me} network={(await flags()).members} /> : v === "share" ? <Share me={me} /> : v === "benefits" ? <Benefits me={me} network={await flags()} />
+      {v === "find" ? <Find me={me} /> : v === "you" ? <You me={me} /> : v === "cv" ? <Cvs me={me} /> : v === "jobs" ? <Jobs key={sp.j ?? ""} me={me} open={sp.j ?? null} /> : v === "people" ? <People me={me} network={(await flags()).members} /> : v === "share" ? <Share me={me} seen={(await checkedFor(user.id)).length > 0} /> : v === "benefits" ? <Benefits me={me} network={await flags()} />
         : v === "posts" ? <Posts me={me} brand={ws.name} accounts={atLeast(ws.role, "editor") ? await q<{ id: string; name: string }>(`SELECT id, display_name "name" FROM social_connections WHERE workspace_id=$1 AND provider IN ('linkedin','mock') AND status='ACTIVE' ORDER BY created_at LIMIT 10`, [ws.id]) : []} />
         : v === "practice" ? <Practice key={sp.j ?? ""} me={me} job={sp.j ?? null} talk={sp.talk === "1"} coach={owner ? ((await q1(`SELECT 1 FROM ai_providers WHERE enabled AND workspace_id=$1 LIMIT 1`, [ws.id])) ? "ready" : "no-ai") : "not-owner"} /> : <Today me={me} />}
     </div></div>;
