@@ -12,10 +12,10 @@ import { inQuiet } from "./schedule";
 import { understand, type Clock } from "./talk";
 
 type Ws = Workspace & { role: Role };
-const Pending = z.discriminatedUnion("do", [z.object({ do: z.literal("remind"), what: z.string().max(300) }).strict(), z.object({ do: z.literal("move") }).strict(), z.object({ do: z.literal("draft") }).strict()]);
+export const SayPending = z.discriminatedUnion("do", [z.object({ do: z.literal("remind"), what: z.string().max(300) }).strict(), z.object({ do: z.literal("move") }).strict(), z.object({ do: z.literal("draft") }).strict()]);
 /** Everything a page sends back is only a pointer. What it points at is read again here, with this person's rights. */
-export const SayInput = z.object({ text: z.string().trim().min(1).max(1000), topic: z.enum(Object.keys(TOPICS) as [keyof typeof TOPICS]).nullable().default(null), seen: z.array(z.string().max(20)).max(20).default([]), minutes: z.number().int().min(1).max(600).nullable().default(null), pending: Pending.nullable().default(null), occurrence: z.uuid().nullable().default(null) }).strict();
-export type Said = { say: string; topic?: string | null; minutes?: number; pending?: z.infer<typeof Pending> | null; options?: string[]; stop?: true; /** Something was stored. Said only after it was. */ kept?: { label: string; href: string } };
+export const SayInput = z.object({ text: z.string().trim().min(1).max(1000), topic: z.enum(Object.keys(TOPICS) as [keyof typeof TOPICS]).nullable().default(null), seen: z.array(z.string().max(20)).max(20).default([]), minutes: z.number().int().min(1).max(600).nullable().default(null), pending: SayPending.nullable().default(null), occurrence: z.uuid().nullable().default(null) }).strict();
+export type Said = { say: string; topic?: string | null; minutes?: number; pending?: z.infer<typeof SayPending> | null; /** No rule fits. */ unknown?: true; options?: string[]; stop?: true; /** Something was stored. Said only after it was. */ kept?: { label: string; href: string } };
 
 const at12 = (h: number, m: number) => DateTime.fromObject({ hour: h, minute: m }).toFormat(m ? "h:mm a" : "h a").toLowerCase();
 /** The moment that was meant, or the two it could be. A bare "nine" is taken only when one of them is near and in the daytime. */
@@ -81,7 +81,7 @@ export async function say(ws: Ws, userId: string, raw: unknown, now = new Date()
     case "short": return p ? { say: h.minutes <= 15 ? `Then only this today: ${p.small} The rest can wait until tomorrow.` : `${h.minutes} minutes is enough. ${p.act}`, topic: p.topic, minutes: h.minutes, pending: null } : { say: "That is enough for one small step. Choose a direction first.", pending: null };
     case "yes": if (!p) return { say: "Tell me what you would like to do.", pending: null }; if (i.occurrence && p.focus) await keepFocus(userId, i.occurrence, p.focus); return { say: `${i.minutes && i.minutes <= 15 ? p.small : p.act} Open it with the button below.`, topic: p.topic, pending: null };
     case "time": return { say: "What should I do at that time?", options: p ? ["Remind me of this"] : [], pending: null };
-    default: return { say: "I did not understand that. You can say “why”, “what else”, “draft three questions” or “remind me at 9 am”.", pending: null };
+    default: return { say: "I did not understand that. You can say “why”, “what else”, “draft three questions” or “remind me at 9 am”.", pending: null, unknown: true };
   }
 }
 
@@ -111,4 +111,4 @@ export async function editEntry(ws: { id: string }, userId: string, id: string, 
   if (!r) throw notFound("Note");
 }
 /** Everything TorchRise keeps about the person, for them to take away. */
-export const mineAsText = async (userId: string) => JSON.stringify({ routine: await q1(`SELECT days, wake_at, evening_at, timezone, travel, speak, voice, lang, rate, volume, snooze, quiet_from, quiet_to, topics, active FROM rise_routines WHERE user_id=$1`, [userId]) ?? null, rings: await q(`SELECT kind, due_at, ring_at, text, status, delivery FROM rise_occurrences WHERE user_id=$1 ORDER BY due_at`, [userId]), notes: await q(`SELECT kind, text, ref, created_at FROM rise_entries WHERE user_id=$1 ORDER BY created_at`, [userId]), phone: (await q1<{ label: string }>(`SELECT label FROM rise_devices WHERE user_id=$1`, [userId]))?.label ?? null }, null, 2);
+export const mineAsText = async (userId: string) => JSON.stringify({ routine: await q1(`SELECT days, wake_at, checkin_at, evening_at, timezone, travel, speak, voice, lang, rate, volume, snooze, quiet_from, quiet_to, topics, active FROM rise_routines WHERE user_id=$1`, [userId]) ?? null, rings: await q(`SELECT kind, due_at, ring_at, text, status, delivery FROM rise_occurrences WHERE user_id=$1 ORDER BY due_at`, [userId]), notes: await q(`SELECT kind, text, ref, created_at FROM rise_entries WHERE user_id=$1 ORDER BY created_at`, [userId]), goals_and_tasks: await q(`SELECT kind, text, due_on::text, state, created_at, ended_at FROM rise_tasks WHERE user_id=$1 ORDER BY created_at`, [userId]), conversations: await q(`SELECT who, text, ai, created_at FROM rise_turns WHERE user_id=$1 ORDER BY id`, [userId]), coach: await q1(`SELECT ai, keep FROM rise_coach WHERE user_id=$1`, [userId]) ?? null, phone: (await q1<{ label: string }>(`SELECT label FROM rise_devices WHERE user_id=$1`, [userId]))?.label ?? null }, null, 2);

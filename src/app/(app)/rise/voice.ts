@@ -8,9 +8,12 @@ const recogniser = () => { const w = window as unknown as Record<string, (new ()
 export const canListen = () => typeof window !== "undefined" && Boolean(recogniser()), canSpeak = () => typeof window !== "undefined" && "speechSynthesis" in window;
 /** Only this page may use the microphone. Coming here from another page keeps that page's rule until a reload. */
 export const micAllowedHere = () => { const p = (document as unknown as { featurePolicy?: { allowsFeature(f: string): boolean } }).featurePolicy; return !p || p.allowsFeature("microphone"); };
+const wordsOf = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+/** The words that Torch did not just say itself. Short answers are taken whole when they begin with a word that stops a speaker. */
+export function notEcho(heard: string, spoken: string) { const own = new Set(wordsOf(spoken)), w = wordsOf(heard), i = w.findIndex((x) => !own.has(x)); if (i < 0) return ""; const rest = w.slice(i), fresh = rest.filter((x) => !own.has(x)).length; return fresh >= 2 || /^(stop|wait|no)$/.test(rest[0]!) ? (rest.length === 1 ? `${rest[0]} ` : rest.join(" ")) : ""; }
 export type Talk = "off" | "listening" | "thinking" | "speaking";
 
-export function useVoice(o: { lang: string; rate: number; volume: number; voice: string | null; muted: boolean; onHeard: (text: string, sure: boolean) => void; onNote: (text: string) => void }) {
+export function useVoice(o: { lang: string; rate: number; volume: number; voice: string | null; muted: boolean; /** Listen while speaking, so that the person can simply start talking. */ over: boolean; onHeard: (text: string, sure: boolean) => void; onNote: (text: string) => void }) {
   const [talk, setTalk] = useState<Talk>("off"), [partial, setPartial] = useState(""), now = useRef(o), on = useRef(false), empty = useRef(0), rec = useRef<Rec | null>(null), turn = useRef(0);
   useEffect(() => { now.current = o; });
   const hush = useCallback(() => { turn.current++; if (canSpeak()) window.speechSynthesis.cancel(); const r = rec.current; rec.current = null; if (r) { r.onend = r.onresult = r.onerror = null; try { r.abort(); } catch { /* already over */ } } setPartial(""); }, []);
@@ -30,16 +33,28 @@ export function useVoice(o: { lang: string; rate: number; volume: number; voice:
     };
     rec.current = r; setTalk("listening"); try { r.start(); } catch { stop(); }
   }, [hush, stop]);
+  /** Listens while Torch speaks. What Torch itself says comes back through the microphone, so those words are left out; two others cut it short. */
+  const listenOver = useCallback((spoken: string, cut: () => void) => {
+    const R = recogniser(); if (!R) return; const mine = turn.current, r = new R(); let mineNow = false, said = ""; r.lang = now.current.lang; r.continuous = true; r.interimResults = true;
+    r.onresult = (e) => {
+      if (mine !== turn.current) return; const all = Array.from(e.results), words = notEcho(all.map((x) => x[0].transcript).join(" "), spoken); if (!mineNow && words.split(" ").length < 2) return;
+      if (!mineNow) { mineNow = true; cut(); window.speechSynthesis.cancel(); setTalk("listening"); } said = words; setPartial(words); if (all.at(-1)!.isFinal) { r.onend = null; try { r.abort(); } catch { /* over */ } finish(); }
+    };
+    const finish = () => { if (mine !== turn.current || !mineNow) return; rec.current = null; setPartial(""); empty.current = 0; setTalk("thinking"); now.current.onHeard(said, true); };
+    r.onerror = () => undefined; r.onend = finish; rec.current = r; try { r.start(); } catch { rec.current = null; }
+  }, []);
   const again = useRef(listen); useEffect(() => { again.current = listen; }, [listen]);
   const speak = useCallback((text: string, force = false) => {
     const c = now.current, then = () => { if (on.current) again.current(); else setTalk("off"); };
     if (!canSpeak() || (c.muted && !force)) return then(); hush(); const mine = turn.current, u = new SpeechSynthesisUtterance(text); u.lang = c.lang; u.rate = c.rate; u.volume = c.volume / 100; const v = window.speechSynthesis.getVoices().find((x) => x.name === c.voice); if (v) u.voice = v;
-    u.onend = u.onerror = () => { if (mine === turn.current) then(); }; setTalk("speaking"); window.speechSynthesis.speak(u);
-  }, [hush]);
+    let cut = false; u.onend = u.onerror = () => { if (mine === turn.current && !cut) then(); }; setTalk("speaking"); window.speechSynthesis.speak(u); if (on.current && c.over) listenOver(text, () => { cut = true; });
+  }, [hush, listenOver]);
+  /** Torch speaks first and then listens, as in a conversation. */
+  const begin = useCallback((text: string) => { on.current = true; empty.current = 0; speak(text, true); }, [speak]);
   const start = useCallback(() => { on.current = true; empty.current = 0; listen(); }, [listen]);
   // Leaving the page, locking the phone or switching apps ends it.
   useEffect(() => { const f = () => { if (document.hidden) stop(); }; document.addEventListener("visibilitychange", f); window.addEventListener("pagehide", stop); return () => { document.removeEventListener("visibilitychange", f); window.removeEventListener("pagehide", stop); on.current = false; hush(); }; }, [hush, stop]);
-  return { talk, partial, start, stop, speak, listen };
+  return { talk, partial, start, stop, speak, listen, begin };
 }
 
 /** A plain, neutral tone made on the phone itself, so it needs no connection. False when the browser does not allow sound before a tap. */

@@ -180,3 +180,12 @@ Slice 5, careers (T27 onwards, "First usable slice" in the spec): career start, 
 | T12 | PASS: the full suites ran with it |
 
 **Simulated**: the example mission, twelve made-up things for the ten jobs. **Phase 2 and 3, not built**: a connected source, posting through an account. They need accounts that only the owner can connect. Also not built: hours of work next to the costs of a mission. **The TorchForge pilot has not begun.** **Undo**: second line of migration 071.
+
+## TorchRise as a conversation (2 Jan 2027)
+- **No telephone.** There were never calls and there are none now: a browser message rings, the person taps **Start talking**, Torch speaks first and then listens. A website cannot start talking or listening by itself; every phone asks for that tap.
+- **Voice** is what the browser has (speech recognition and spoken text), so it costs nothing. Talking over Torch cuts it short: the page listens while it speaks, leaves out its own words (`notEcho` in `rise/voice.ts`) and takes the rest as the next turn. Voice and typing are one conversation, kept on the server.
+- **Rules first** (`src/rise/promise.ts`, `talk.ts`): goals, tasks, done, move, drop, list, progress, advice, reminders. A promise said in passing ("I will...") is written down after a yes. Something promised and not ticked off is asked about once a day, never counted.
+- **A model** (`src/rise/coach.ts`, purpose `rise_coach`, the business's own AI and its budgets) answers only what the rules do not understand, only in the person's own turn and only after **Turn AI on**. It has no tools and can only suggest one task, which needs a yes. Email addresses and phone numbers are covered first. No alarm, check-in or timer ever asks it.
+- **Check-in during the day** is a third moment beside morning and evening.
+- **Privacy**: words only, never sound; deleted after 30 days, kept, or never stored, as the person chooses. Goals, tasks and talks belong to one person in one brand, and are in their download and their delete.
+- **Simulated only**: the microphone, the voices and the model in the tests. Real phones differ in how well they hear while they speak; the switch "I can interrupt by talking" and the button Interrupt stay for that. **Later, if paid for**: a live speech model with more natural turns.

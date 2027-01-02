@@ -312,3 +312,9 @@ Next: commission and instalments, a People department once there are real tools 
 - **Rules to keep**: a meeting is personal, so it never goes into `notifications`, which a whole business reads. A career link never names who looked at a skill.
 - **Working**: all three, without a model. **Simulated only**: people in tests, and the calendar file has not been opened on a real phone. **Planned**: nothing new.
 - **Next task**: the release (`docs/production-release.md`, waits for the private repository and its two secrets), then `docs/pilot.md`.
+
+## TorchRise as a conversation (2 Jan 2027, branch `business-builder`)
+- **Files** `src/rise/coach.ts`, `src/rise/promise.ts`, `rise/coach.tsx`; changed: `rise.tsx`, `voice.ts`, `setup.tsx`, `routine.ts` (moment `checkin`, clean-up after 30 days), `say.ts` (download), `/api/rise`. **Migration** 077, three tables and one column, undo line at its top.
+- **Rules to keep**: rules before the model; no timer asks a model; the model has no tools and a suggestion needs a yes; nothing personal goes into `notifications`; no sound is stored.
+- **Working**: all of it without a model. **Simulated only**: microphone, voices and the model. **Not tried**: any real phone.
+- **Next task**: the eleven screens in the owner's pictures of 2 Jan 2027.

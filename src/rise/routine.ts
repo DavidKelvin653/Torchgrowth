@@ -13,18 +13,18 @@ import { inQuiet, LATE_MINUTES, MAX_SNOOZES, nextAt, type Times } from "./schedu
 /** One routine per person. It rings the person themselves, never a customer, and it does nothing else: it changes no mission and no campaign. */
 const Time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose a time"), Zone = z.string().max(60).refine((v) => IANAZone.isValidZone(v), "Unknown time zone");
 export const RoutineInput = z.object({
-  days: z.array(z.number().int().min(1).max(7)).min(1, "Choose at least one day").max(7).transform((d) => [...new Set(d)].sort()), wakeAt: Time, eveningAt: Time.nullable(), timezone: Zone, travel: z.enum(["stay", "follow"]), speak: z.boolean(), voice: z.string().max(200).nullable(), lang: z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).max(12),
+  days: z.array(z.number().int().min(1).max(7)).min(1, "Choose at least one day").max(7).transform((d) => [...new Set(d)].sort()), wakeAt: Time, checkinAt: Time.nullable().default(null), eveningAt: Time.nullable(), timezone: Zone, travel: z.enum(["stay", "follow"]), speak: z.boolean(), voice: z.string().max(200).nullable(), lang: z.string().regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).max(12),
   rate: z.number().min(0.5).max(1.5), volume: z.number().int().min(0).max(100), snooze: z.union([z.literal(5), z.literal(10), z.literal(15), z.literal(30)]), quietFrom: Time, quietTo: Time, topics: z.array(z.enum(Object.keys(TOPICS) as [keyof typeof TOPICS])).min(1, "Choose at least one topic"),
 }).strict();
-type Row = Times & { id: string; user_id: string; workspace_id: string; active: boolean; travel: "stay" | "follow"; speak: boolean; voice: string | null; lang: string; rate: string; volume: number; snooze: number; quiet_from: string; quiet_to: string; topics: string[] };
+type Row = Times & { checkin_at: string | null; id: string; user_id: string; workspace_id: string; active: boolean; travel: "stay" | "follow"; speak: boolean; voice: string | null; lang: string; rate: string; volume: number; snooze: number; quiet_from: string; quiet_to: string; topics: string[] };
 export type Routine = z.infer<typeof RoutineInput> & { id: string; active: boolean; workspaceId: string };
 const hm = (t: string) => t.slice(0, 5);
 export const routineRow = (userId: string, c?: Queryable) => q1<Row>(`SELECT * FROM rise_routines WHERE user_id=$1`, [userId], c);
-const shape = (r: Row): Routine => ({ id: r.id, active: r.active, workspaceId: r.workspace_id, days: r.days, wakeAt: hm(r.wake_at), eveningAt: r.evening_at && hm(r.evening_at), timezone: r.timezone, travel: r.travel, speak: r.speak, voice: r.voice, lang: r.lang, rate: Number(r.rate), volume: r.volume, snooze: r.snooze as 10, quietFrom: hm(r.quiet_from), quietTo: hm(r.quiet_to), topics: r.topics as Routine["topics"] });
+const shape = (r: Row): Routine => ({ id: r.id, active: r.active, workspaceId: r.workspace_id, days: r.days, wakeAt: hm(r.wake_at), checkinAt: r.checkin_at && hm(r.checkin_at), eveningAt: r.evening_at && hm(r.evening_at), timezone: r.timezone, travel: r.travel, speak: r.speak, voice: r.voice, lang: r.lang, rate: Number(r.rate), volume: r.volume, snooze: r.snooze as 10, quietFrom: hm(r.quiet_from), quietTo: hm(r.quiet_to), topics: r.topics as Routine["topics"] });
 
 /** Makes sure that each part of a running routine has exactly one next moment. Safe to repeat: the database allows each moment once. */
 async function plan(r: Row, now: Date, c?: Queryable) {
-  for (const [kind, time] of [["morning", r.wake_at], ["evening", r.evening_at]] as const) {
+  for (const [kind, time] of [["morning", r.wake_at], ["checkin", r.checkin_at], ["evening", r.evening_at]] as const) {
     if (!time || !r.active || (await q1(`SELECT 1 FROM rise_occurrences WHERE user_id=$1 AND kind=$2 AND status IN ('planned','snoozed')`, [r.user_id, kind], c))) continue;
     // One that was skipped or has rung already is passed over, also when it lies ahead.
     const last = await q1<{ due_at: Date }>(`SELECT due_at FROM rise_occurrences WHERE user_id=$1 AND kind=$2 AND status<>'cancelled' AND due_at > $3 ORDER BY due_at DESC LIMIT 1`, [r.user_id, kind, now], c), at = nextAt(r.days, time, r.timezone, last?.due_at ?? now);
@@ -39,8 +39,8 @@ export async function saveRoutine(ws: { id: string }, userId: string, raw: unkno
   const i = RoutineInput.parse(raw);
   await tx(async (c) => {
     await q(`SELECT 1 FROM users WHERE id=$1 FOR UPDATE`, [userId], c);
-    const r = (await q1<Row>(`INSERT INTO rise_routines(user_id, workspace_id, days, wake_at, evening_at, timezone, travel, speak, voice, lang, rate, volume, snooze, quiet_from, quiet_to, topics) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-      ON CONFLICT (user_id) DO UPDATE SET workspace_id=$2, active=true, days=$3, wake_at=$4, evening_at=$5, timezone=$6, travel=$7, speak=$8, voice=$9, lang=$10, rate=$11, volume=$12, snooze=$13, quiet_from=$14, quiet_to=$15, topics=$16, updated_at=now() RETURNING *`, [userId, ws.id, i.days, i.wakeAt, i.eveningAt, i.timezone, i.travel, i.speak, i.voice, i.lang, i.rate, i.volume, i.snooze, i.quietFrom, i.quietTo, i.topics], c))!;
+    const r = (await q1<Row>(`INSERT INTO rise_routines(user_id, workspace_id, days, wake_at, evening_at, timezone, travel, speak, voice, lang, rate, volume, snooze, quiet_from, quiet_to, topics, checkin_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+      ON CONFLICT (user_id) DO UPDATE SET workspace_id=$2, active=true, days=$3, wake_at=$4, evening_at=$5, timezone=$6, travel=$7, speak=$8, voice=$9, lang=$10, rate=$11, volume=$12, snooze=$13, quiet_from=$14, quiet_to=$15, topics=$16, checkin_at=$17, updated_at=now() RETURNING *`, [userId, ws.id, i.days, i.wakeAt, i.eveningAt, i.timezone, i.travel, i.speak, i.voice, i.lang, i.rate, i.volume, i.snooze, i.quietFrom, i.quietTo, i.topics, i.checkinAt], c))!;
     await drop(userId, c); await plan(r, now, c);
   });
   await audit({ workspaceId: ws.id, actor: `user:${userId}`, action: "rise.saved" });
@@ -50,7 +50,7 @@ export async function pauseRoutine(userId: string, on: boolean, now = new Date()
   await tx(async (c) => { const r = await q1<Row>(`UPDATE rise_routines SET active=$2, updated_at=now() WHERE user_id=$1 RETURNING *`, [userId, on], c); if (!r) throw notFound("Routine"); await drop(userId, c); if (on) await plan(r, now, c); });
   const r = (await routineRow(userId))!; await audit({ workspaceId: r.workspace_id, actor: `user:${userId}`, action: on ? "rise.resumed" : "rise.paused" });
 }
-export const forgetRoutine = (userId: string) => tx(async (c) => { for (const t of ["rise_entries", "rise_occurrences", "rise_devices", "rise_routines"]) await q(`DELETE FROM ${t} WHERE user_id=$1`, [userId], c); });
+export const forgetRoutine = (userId: string) => tx(async (c) => { for (const t of ["rise_turns", "rise_tasks", "rise_coach", "rise_entries", "rise_occurrences", "rise_devices", "rise_routines"]) await q(`DELETE FROM ${t} WHERE user_id=$1`, [userId], c); });
 /** Where the phone is now. Only a routine that follows the phone changes. */
 export async function phoneIn(userId: string, zone: string, now = new Date()) {
   const tz = Zone.parse(zone); return tx(async (c) => { const r = await q1<Row>(`UPDATE rise_routines SET timezone=$2, updated_at=now() WHERE user_id=$1 AND travel='follow' AND timezone<>$2 RETURNING *`, [userId, tz], c); if (r) { await drop(userId, c); await plan(r, now, c); } return { moved: Boolean(r) }; });
@@ -60,7 +60,7 @@ export async function nextOnly(userId: string, id: string, minutes: number | nul
   if (!r) throw new AppError("PASSED", "That one can no longer be changed that way", 409); await planAlone(userId, now);
 }
 
-export type Occurrence = { id: string; kind: "morning" | "evening" | "reminder"; workspaceId: string; at: string; text: string | null; status: string; delivery: string | null; snoozes: number };
+export type Occurrence = { id: string; kind: "morning" | "checkin" | "evening" | "reminder"; workspaceId: string; at: string; text: string | null; status: string; delivery: string | null; snoozes: number };
 const occ = `id, kind, workspace_id "workspaceId", ring_at at, text, status, delivery, snoozes`, out = (o: Omit<Occurrence, "at"> & { at: Date }): Occurrence => ({ ...o, at: o.at.toISOString() });
 export async function riseView(userId: string, now = new Date()) {
   const [r, next, recent, device] = await Promise.all([routineRow(userId),
@@ -105,7 +105,7 @@ export async function answerWithKey(key: string, what: "snooze" | "dismiss", now
   if (v[2] < now.getTime()) throw new AppError("EXPIRED", "This alarm is over", 410); return answer(v[0], v[1], what, now);
 }
 /** What a locked phone may show: never a figure, a name or the person's own words. */
-export const lockText = (kind: Occurrence["kind"]) => ({ morning: "Good morning. Your briefing is ready.", evening: "Ready for a short check-in?", reminder: "You asked for a reminder. Open to read it." })[kind];
+export const lockText = (kind: Occurrence["kind"]) => ({ morning: "Good morning. Your coach is ready to talk.", checkin: "Time for a short check-in.", evening: "Ready for a short check-in?", reminder: "You asked for a reminder. Open to read it." })[kind];
 type Send = typeof pushTo;
 async function ring(o: { id: string; user_id: string; kind: Occurrence["kind"] }, silent: boolean, now: Date, send: Send): Promise<"phone" | "none"> {
   const d = await q1<{ endpoint: string; p256dh: string; auth: string }>(`SELECT endpoint, p256dh, auth FROM rise_devices WHERE user_id=$1`, [o.user_id]); if (!d) return "none";
@@ -125,8 +125,10 @@ export async function riseTick(o: { now?: Date; send?: Send } = {}) {
       const to = age > 6 * 3600_000 ? "none" : await ring(x, hush, now, send); n++; await q(`UPDATE rise_occurrences SET delivery=$2 WHERE id=$1 AND delivery='none'`, [x.id, to]);
     } catch (e) { log("warn", "rise ring failed", { id: x.id, err: (e as Error).message }); }
   }
-  for (const r of await q<Row>(`SELECT r.* FROM rise_routines r JOIN workspace_members m ON m.user_id=r.user_id AND m.workspace_id=r.workspace_id AND m.role<>'staff' JOIN users u ON u.id=r.user_id AND u.disabled_at IS NULL JOIN workspaces w ON w.id=r.workspace_id AND w.status='ACTIVE' WHERE r.active AND (SELECT count(DISTINCT o.kind) FROM rise_occurrences o WHERE o.user_id=r.user_id AND o.kind<>'reminder' AND o.status IN ('planned','snoozed')) < CASE WHEN r.evening_at IS NULL THEN 1 ELSE 2 END LIMIT 1000`)) try { await planAlone(r.user_id, now); } catch (e) { log("warn", "rise plan failed", { err: (e as Error).message }); }
+  for (const r of await q<Row>(`SELECT r.* FROM rise_routines r JOIN workspace_members m ON m.user_id=r.user_id AND m.workspace_id=r.workspace_id AND m.role<>'staff' JOIN users u ON u.id=r.user_id AND u.disabled_at IS NULL JOIN workspaces w ON w.id=r.workspace_id AND w.status='ACTIVE' WHERE r.active AND (SELECT count(DISTINCT o.kind) FROM rise_occurrences o WHERE o.user_id=r.user_id AND o.kind<>'reminder' AND o.status IN ('planned','snoozed')) < 1 + (r.evening_at IS NOT NULL)::int + (r.checkin_at IS NOT NULL)::int LIMIT 1000`)) try { await planAlone(r.user_id, now); } catch (e) { log("warn", "rise plan failed", { err: (e as Error).message }); }
   await q(`DELETE FROM rise_occurrences WHERE status NOT IN ('planned','snoozed') AND due_at < $1::timestamptz - interval '60 days'`, [now]);
+  // Conversations older than a month go, unless the person keeps them.
+  await q(`DELETE FROM rise_turns t WHERE t.created_at < $1::timestamptz - interval '30 days' AND NOT EXISTS (SELECT 1 FROM rise_coach s WHERE s.user_id=t.user_id AND s.keep='always')`, [now]);
   return n;
 }
 export async function testRing(userId: string, send: Send = pushTo) {

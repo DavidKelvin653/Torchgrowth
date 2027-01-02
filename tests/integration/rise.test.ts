@@ -77,7 +77,7 @@ describe("T22: what cannot be promised", () => {
 describe("T23: a locked phone", () => {
   it("shows no figure, name or words of the person", async () => {
     await saveRoutine(ws, owner, { ...base, eveningAt: "19:00" }, at("2027-01-04T04:00:00Z")); await chooseDevice(owner, device(1), "A"); await addReminder(ws, owner, "Pay Bola ₦50,000", at("2027-01-04T09:00:00Z"), at("2027-01-04T04:00:00Z")); for (const t of ["05:30", "09:00", "18:00"]) await tick(`2027-01-04T${t}:00Z`);
-    expect(sent.map((s) => s.m.body)).toEqual(["Good morning. Your briefing is ready.", "You asked for a reminder. Open to read it.", "Ready for a short check-in?"]); expect(JSON.stringify(sent)).not.toMatch(/Bola|50,000|Ada/);
+    expect(sent.map((s) => s.m.body)).toEqual(["Good morning. Your coach is ready to talk.", "You asked for a reminder. Open to read it.", "Ready for a short check-in?"]); expect(JSON.stringify(sent)).not.toMatch(/Bola|50,000|Ada/);
   });
   it("is quiet in the quiet hours, except for the wake time the person chose", async () => {
     await saveRoutine(ws, owner, { ...base, wakeAt: "04:30" }, at("2027-01-04T02:00:00Z")); await chooseDevice(owner, device(1), "A"); await addReminder(ws, owner, "x", at("2027-01-04T03:00:00Z"), at("2027-01-04T02:00:00Z")); await tick("2027-01-04T03:00:00Z"); await tick("2027-01-04T03:30:00Z"); expect(sent.map((s) => s.m.silent)).toEqual([true, false]);

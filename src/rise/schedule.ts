@@ -1,7 +1,7 @@
 import { DateTime } from "luxon";
 
 /** When a routine rings. Plain sums, so a worker that was down or a clock that changed always comes to the same moments. */
-export type Times = { days: number[]; wake_at: string; evening_at: string | null; timezone: string };
+export type Times = { days: number[]; wake_at: string; checkin_at?: string | null; evening_at: string | null; timezone: string };
 /** The next moment after `now` at this local time on one of these days. A time that a clock change skips moves to the first one that exists. */
 export function nextAt(days: number[], time: string, tz: string, now: Date): Date {
   const [hour, minute] = time.split(":").map(Number) as [number, number], local = DateTime.fromJSDate(now, { zone: tz });
@@ -20,5 +20,5 @@ export function calendarFile(r: Times & { id: string; travel: string }, url: str
     const at = DateTime.fromJSDate(nextAt(r.days, time, r.timezone, now), { zone: r.timezone }), f = (d: DateTime) => d.toFormat("yyyyMMdd'T'HHmmss"), zone = r.travel === "follow" ? "" : `;TZID=${r.timezone}`;
     return ["BEGIN:VEVENT", `UID:${kind}-${r.id}@torchrise`, `DTSTAMP:${stamp}`, `SEQUENCE:${Math.floor(now.getTime() / 1000)}`, `DTSTART${zone}:${f(at)}`, `DTEND${zone}:${f(at.plus({ minutes: 10 }))}`, `RRULE:FREQ=WEEKLY;BYDAY=${[...r.days].sort().map((d) => DAY[d]).join(",")}`, `SUMMARY:${title}`, `URL:${url}`, "BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${title}`, "TRIGGER:PT0M", "END:VALARM", "END:VEVENT"];
   };
-  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Torch Growth//TorchRise//EN", "CALSCALE:GREGORIAN", ...event("morning", r.wake_at, "TorchRise"), ...(r.evening_at ? event("evening", r.evening_at, "TorchRise check-in") : []), "END:VCALENDAR", ""].join("\r\n");
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Torch Growth//TorchRise//EN", "CALSCALE:GREGORIAN", ...event("morning", r.wake_at, "TorchRise"), ...(r.checkin_at ? event("checkin", r.checkin_at, "TorchRise check-in") : []), ...(r.evening_at ? event("evening", r.evening_at, "TorchRise check-in") : []), "END:VCALENDAR", ""].join("\r\n");
 }

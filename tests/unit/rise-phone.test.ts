@@ -10,7 +10,7 @@ function phone(ok = true) {
   const fire = async (k: string, e: object) => { let p: unknown; on[k]!({ ...e, waitUntil: (x: unknown) => { p = x; } }); await p; };
   return { shown, opened, fetched, push: (m: object) => fire("push", { data: { json: () => m } }), click: (action: string, data: object) => fire("notificationclick", { action, notification: { data, close() {} } }) };
 }
-const M = { title: "TorchRise", body: "Good morning. Your briefing is ready.", url: "/rise?o=1", tag: "rise-1", alarm: true, answer: "KEY" };
+const M = { title: "TorchRise", body: "Good morning. Your coach is ready to talk.", url: "/rise?o=1", tag: "rise-1", alarm: true, answer: "KEY" };
 it("an alarm sounds with two buttons, and one that arrives late stays silent", async () => {
   const p = phone(); await p.push({ ...M, until: Date.now() + 1000 }); await p.push({ ...M, until: Date.now() - 1000 }); await p.push({ ...M, alarm: false });
   expect(p.shown.map(([, o]) => [o.silent, o.tag, o.actions?.map((a) => a.action)])).toEqual([[false, "rise-1", ["snooze", "dismiss"]], [true, "rise-1", undefined], [true, "rise-1", undefined]]);
